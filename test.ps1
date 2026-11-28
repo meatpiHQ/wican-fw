@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -1139,6 +1139,7 @@ function Show-Inventory {
     Write-Host '  blesec     - BLE bonding + security (gate / pair / persist) on the Pi UB500'
     Write-Host '  blehttp    - the HTTP API over BLE: storage (/data + /sd), settings, UDS, errors (BLE API PASS + BLE STORAGE PASS)'
     Write-Host '  blej2534   - J2534 PassThru over BLE: CAN, filters, ISO15765, reflash gate, second tester refused'
+    Write-Host '  blej2534dll - the J2534 driver DLL over Bluetooth, called like an application from this PC''s own Bluetooth adapter (2026-11-29, driver 1.11): the unit prepared and paired as the WiCAN J2534 Configurator does it, PassThruOpen and the versions, 20 UDS requests each answered with the time from write to answer, close and reopen in one program, a program that leaves without PassThruClose and still ends, three 4000-byte requests, the link dropped mid-session, and what PassThruOpen says when Bluetooth is off on the PC, when the pairing is older than the J2534 server, and when there is no pairing; this PC''s Bluetooth and the unit''s settings put back (4 planned restarts, ~7 min)'
     Write-Host '  blecanraw  - binary CAN records over BLE (can <-raw-> ble bridge): live bus, answered requests, 29-bit'
     Write-Host '  bleoverload - the Bluetooth data pipe under overload (2026-11-18), slcan over BLE: a bus that makes three times what the link carries (what arrives is whole lines only, every byte that does not arrive is counted, a write during it is answered within 2 s), then writes while the unit cannot send (a write it accepts reaches the bus, one it cannot hold is refused with an ATT error and counted), the link up all through (needs: rpi001 with its Bluetooth adapter, the PCAN on the unit''s bus (WICAN_PCAN_DUT), ECU sim v2; prints BLE OVERLOAD PASS; about 3 min, two planned restarts)'
     Write-Host '  blephy     - BLE 5 settings: 1M vs 2M PHY throughput/RTT, legacy + extended advertising sets (-NoHandover keeps the station up across the link: needed on a DUT in station-only mode; the PC legs need this PC''s Bluetooth radio on and no stale Windows pairing record for the DUT)'
@@ -1353,6 +1354,37 @@ try {
                 foreach ($m in ($out | Select-String '^METRIC (\S+)=(\S+) (\S+)')) { Add-Metric $m.Matches[0].Groups[1].Value ([double]$m.Matches[0].Groups[2].Value) $m.Matches[0].Groups[3].Value }
                 if (-not ($out | Select-String -Quiet '^BLE J2534 PASS')) { throw 'no BLE J2534 PASS (j2534_server enabled? ECU sim on the bus? see the log)' }
                 $script:note = 'BLE J2534 PASS'
+            }
+        }
+        'blej2534dll' {
+            # The J2534 driver DLL over Bluetooth (wican-j2534-driver from
+            # 1.11), called like an application from THIS PC's own Bluetooth
+            # adapter (2026-11-29): the unit prepared and paired the way the
+            # WiCAN J2534 Configurator does it, an ISO15765 session, a close
+            # and reopen, a program that leaves without PassThruClose, long
+            # writes, a link that drops, and the text PassThruOpen gives for
+            # each way it cannot open (Bluetooth off on the PC, a pairing
+            # older than the J2534 server, no pairing). The DLL is the driver
+            # repo's build, or the one WICAN_J2534_DLL names. The tunnel
+            # carries the web API; this PC's Bluetooth is switched on for the
+            # run and put back; four planned restarts.
+            Invoke-Stage 'The J2534 driver DLL over Bluetooth from this PC' {
+                $py = 'C:\Espressif\tools\python\v5.5.3\venv\Scripts\python.exe'   # has bleak and the WinRT packages (pairing, the radio)
+                $dll = if ($env:WICAN_J2534_DLL) { $env:WICAN_J2534_DLL } else { Join-Path $repo '..\..\wican-j2534-driver\build\Release\wican_j2534.dll' }
+                if (-not (Test-Path $dll)) { throw "no driver DLL at $dll (build the driver repo with its build.ps1, or set WICAN_J2534_DLL)" }
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\ble\ble_j2534_dll_pc.py" --dut 'localhost:18081' --dll (Resolve-Path $dll).Path 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'ble_j2534_dll' $out
+                    foreach ($m in ($out | Select-String '^METRIC open_ms (\S+)')) { Add-Metric 'ble_dll_open' ([double]$m.Matches[0].Groups[1].Value) 'ms' }
+                    foreach ($m in ($out | Select-String '^METRIC request_to_answer_ms .*median=(\S+)')) { Add-Metric 'ble_dll_request_to_answer_median' ([double]$m.Matches[0].Groups[1].Value) 'ms' }
+                    if (-not ($out | Select-String -Quiet '^BLE J2534 DLL PASS')) { throw 'no BLE J2534 DLL PASS (a Bluetooth adapter on this PC? the 32-bit Python? the ECU simulator answering 7E0? a driver from 1.11? see the log)' }
+                    $script:note = 'BLE J2534 DLL PASS'
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                }
             }
         }
         'blecanraw' {
