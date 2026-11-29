@@ -11,6 +11,9 @@ access point, one TCP hop from the unit:
   flood   a client that stops reading its socket for a moment while the bus is busy, with
           a small receive buffer: the unit's send path backs up, its channel's receive
           queue runs over, and the client then reads everything and says what it was told.
+          With `iso` (a request id) the channel is an ISO15765 one with a flow control
+          filter for that ECU, and what runs over is its ISO-TP session: the messages
+          are single frames of five bytes, 7E and a counter, on the id + 8.
   idle    a session that is alive and silent: nothing either way for a while, then one
           request.
 
@@ -33,8 +36,9 @@ HDR = struct.Struct("<HBBHHI")          # magic, version, type, seq, channel, le
 MSG = struct.Struct("<IIIIII")          # protocol, rx_status, tx_flags, timestamp, extra, size
 HELLO, OPEN, CLOSE, CONNECT, START_FILTER, IOCTL = 0x01, 0x02, 0x03, 0x04, 0x11, 0x15
 ACK, RX_MSG, EVENT = 0x80, 0x81, 0x82
-PROT_CAN = 5
-PASS_FILTER = 1
+PROT_CAN, PROT_ISO15765 = 5, 6
+PASS_FILTER, FLOW_CONTROL_FILTER = 1, 3
+TX_PAD = 0x40
 READ_VBATT = 0x03
 TABLE = "j2534_session_bench"
 
@@ -154,6 +158,17 @@ def can_channel(link, pass_id=None):
     return st, ch
 
 
+def iso_channel(link, req_id):
+    """An ISO15765 channel with a FLOW_CONTROL filter for the ECU on req_id (it answers on the id + 8)."""
+    st, body = link.call(CONNECT, payload=struct.pack("<IIIII", PROT_ISO15765, 0, 500000, 0, 0))
+    ch = struct.unpack_from("<I", body, 0)[0] if st == 0 and len(body) >= 4 else 0
+    if st == 0:
+        m = MSG.pack(PROT_ISO15765, 0, TX_PAD, 0, 0, 4)
+        st, _b = link.call(START_FILTER, ch, struct.pack("<I", FLOW_CONTROL_FILTER) + m + b"\xFF\xFF\xFF\xFF" +
+                           m + struct.pack(">I", req_id + 8) + m + struct.pack(">I", req_id))
+    return st, ch
+
+
 def cmd_idle(c):
     """Alive and silent for c['secs'], then one request."""
     link = Link()
@@ -215,7 +230,9 @@ def cmd_flood(c):
     try:
         st, ver = link.hello(c.get("version", 2))
         st2, _b = link.call(OPEN)
-        st3, ch = can_channel(link, c["can_id"])
+        iso = c.get("iso")
+        st3, ch = iso_channel(link, iso) if iso else can_channel(link, c["can_id"])
+        at = 5 if iso else 4            # the counter: behind the id, and behind the 7E of an ISO15765 message
         if st != 0 or st2 != 0 or st3 != 0:
             say(ev="result", error="the session did not open: hello %s, open %s, channel %s" % (st, st2, st3))
             return
@@ -228,11 +245,11 @@ def cmd_flood(c):
             if f is None:
                 break
             rt, _seq, rch, body = f
-            if rt == RX_MSG and len(body) >= MSG.size + 8:
+            if rt == RX_MSG and len(body) >= MSG.size + at + 4:
                 size = MSG.unpack_from(body, 0)[5]
                 data = body[MSG.size:MSG.size + size]
-                if struct.unpack_from(">I", data, 0)[0] == c["can_id"]:
-                    counters.append(struct.unpack_from(">I", data, 4)[0])
+                if struct.unpack_from(">I", data, 0)[0] == c["can_id"] and len(data) >= at + 4:
+                    counters.append(struct.unpack_from(">I", data, at)[0])
                 else:
                     other += 1
             elif rt == EVENT:

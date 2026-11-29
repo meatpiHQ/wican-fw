@@ -45,6 +45,11 @@ Legs (one planned restart to configure, one to restore, when the J2534 server is
      back on the next channel that is connected, and its id is gone (SAE J2534-1 7.3.6)
   O  overflow: a client stops reading for 2.5 s while 2400 frames arrive; it then reads
      what is left and must have been told where frames are missing and how many
+  I  an ISO-TP session holds more unread than it keeps: a client stops reading for 3.4 s
+     while 3400 single-frame messages arrive on an ISO15765 channel's flow control id; it
+     then reads what is left and must have been told that messages are missing (the
+     session lets its oldest go, the ISO-TP provider counts them: until 2026-11-30 nobody
+     passed that count on)
   K  a session that is alive and silent for 32 s keeps its place (the keepalive probes are
      answered by the peer's TCP, the tool sends nothing)
   V  the peer vanishes: an idle session is given up after about 25 s (V1), one the unit is
@@ -59,7 +64,7 @@ usage (PC, PCAN wired to the DUT's bus, the tunnel of ports 80 and 6809 to the D
   python j2534_session_bench.py --dut localhost:18081 --j2534 localhost:18534
        --pi rpi001 --dut-ip 10.42.1.41 [--pcan PCAN_USBBUS1]
        [--dll <built wican_j2534.dll>] [--old-dll <a driver before 1.10>] [--py32 <32-bit python>]
-       [--legs ANLPOKVD] (a subset) [--repeat N] (the chosen legs N times) [--keep] (leave the settings)
+       [--legs ANLPOIKVD] (a subset) [--repeat N] (the chosen legs N times) [--keep] (leave the settings)
 """
 import argparse
 import json
@@ -91,6 +96,7 @@ FUNC_ID = 0x6F0             # leg L's periodic message on the ISO15765 channel: 
 PER_ID = 0x555              # leg L's periodic message on the raw CAN channel
 GONE_ID = 0x557             # leg P's periodic message, on a channel that is then disconnected
 FLOOD_ID = 0x444            # frames with a 32-bit counter in bytes 0..3
+ISO_FLOOD = 0x6E0           # leg I's ECU: its single-frame messages (7E and a counter) arrive on the id + 8
 NOISE_ID = 0x446            # leg V2's traffic
 # what a refused request is answered with, by wire version: a CONNECT at a bit rate the bus does not run at
 # (ERR_INVALID_BAUDRATE), a long ISO 15765 message to an id without a flow control filter
@@ -193,14 +199,16 @@ class Bus(threading.Thread):
                     return False
                 time.sleep(0.001)
 
-    def flood(self, can_id, n, gap_s, sent_at=None):
-        """n frames with a counter, gap_s apart. sent_at (a list) receives the time each one was handed over."""
+    def flood(self, can_id, n, gap_s, sent_at=None, sf=False):
+        """n frames with a counter, gap_s apart. sent_at (a list) receives the time each one was handed over.
+        sf: each frame is an ISO 15765-2 single frame, a message of five bytes (7E and the counter)."""
         nxt = time.perf_counter()
         for i in range(n):
             while time.perf_counter() < nxt:
                 if nxt - time.perf_counter() > 0.002:
                     time.sleep(0.001)
-            if not self.send(can_id, struct.pack(">I", i) + b"\xF1\x00\x0D\x00"):
+            data = (b"\x05\x7E" + struct.pack(">I", i) + b"\xAA\xAA") if sf else (struct.pack(">I", i) + b"\xF1\x00\x0D\x00")
+            if not self.send(can_id, data):
                 return i
             if sent_at is not None:
                 sent_at.append(time.perf_counter())
@@ -591,6 +599,50 @@ def leg_o(bus, dut, pi):
     check("O5 /api/j2534 counts them (rx_lost)", lost1 is not None and lost1 - (lost0 or 0) == missing, (lost0, lost1))
 
 
+def leg_i(bus, dut, pi):
+    """An ISO-TP session that holds more unread than it keeps (2026-11-30). A session of a J2534 channel keeps what
+    the provider has room for (16 KB with can_isotp_esp: about 2360 messages of five bytes) and lets the oldest go
+    beyond that. Until that day the provider counted what went and nobody told the tool."""
+    print("== I: an ISO-TP session holds more unread than it keeps", flush=True)
+    n = 3400
+    p0, j0 = (dut.get("/api/uds") or {}).get("provider_stats") or {}, dut.get("/api/j2534") or {}
+    pi.cmd(cmd="flood", iso=ISO_FLOOD, stall=3.4, rcvbuf=4096, can_id=ISO_FLOOD + 8, version=2, quiet=1.5)
+    if pi.wait("stalled", 15) is None:
+        check("I0 the client on the Pi opened its session", False, "no word from the helper")
+        return
+    time.sleep(0.15)
+    sent = bus.flood(ISO_FLOOD + 8, n, 0.00075, sf=True)
+    r = pi.wait("result", 30) or {"error": "no result from the helper"}
+    time.sleep(0.5)
+    p1, j1 = (dut.get("/api/uds") or {}).get("provider_stats") or {}, dut.get("/api/j2534") or {}
+    if r.get("error"):
+        check("I0 the client on the Pi ran the leg", False, r)
+        return
+    missing = sent - r["frames"]
+    dropped = (p1.get("rx_dropped") or 0) - (p0.get("rx_dropped") or 0)
+    check("I1 the flood ran the session over: %d single-frame messages on its id while the client did not read, fewer "
+          "arrived, and the ISO-TP provider counted every one that is missing (rx_dropped)" % n,
+          sent == n and 0 < missing == dropped,
+          {"sent": sent, "arrived": r["frames"], "missing": missing, "rx_dropped": (p0.get("rx_dropped"), p1.get("rx_dropped")),
+           "pdus_rx": (p0.get("pdus_rx"), p1.get("pdus_rx"))})
+    gaps, evs = r.get("gaps") or [], [e for e in (r.get("events") or []) if e[1] == r.get("channel") and e[2] == EVENT_RX_LOST]
+    # an earlier EVENT may stand in front of it: the channel's own bus queue ran over first, and its frames are told
+    # where the client reads on (they are the same messages, read by the session: nothing of them is missing)
+    at_gap = [e for e in evs if gaps and abs(e[0] - gaps[0][0]) <= 1]
+    check("I2 the unit told the client: an EVENT RX_LOST on the channel at the first message behind the gap, with at "
+          "least the messages that are missing there",
+          len(gaps) >= 1 and len(at_gap) >= 1 and at_gap[0][3] >= gaps[0][1],
+          {"gaps (index, missing)": gaps[:5], "events (index, channel, event, value)": (r.get("events") or [])[:5]})
+    told = sum(e[3] for e in evs)
+    check("I3 and what it told covers what is missing (the count also holds the frames the channel's own bus queue "
+          "dropped meanwhile, so it is that or more)", bool(evs) and told >= missing, {"told": told, "missing": missing})
+    lost0, lost1 = j0.get("rx_lost"), j1.get("rx_lost")
+    check("I4 /api/j2534 counts what was told (rx_lost)", lost1 is not None and lost1 - (lost0 or 0) == told, (lost0, lost1, told))
+    check("I5 what arrived is in order, and the newest are the ones that were kept: the last message is the last one sent",
+          r.get("last") == n - 1 and r.get("first") == 0 and r.get("n_gaps") == len(gaps) and all(g[1] > 0 for g in gaps),
+          {"first": r.get("first"), "last": r.get("last"), "gaps": gaps[:5]})
+
+
 def leg_k(pi, secs=32):
     print("== K: a session that is alive and silent", flush=True)
     pi.cmd(cmd="idle", secs=secs)
@@ -689,7 +741,7 @@ def main():
     ap.add_argument("--py32", default=r"C:\Users\Ali\idf_tmp\py32\python.exe")
     ap.add_argument("--dll", default=None, help="the built wican_j2534.dll (1.10 or later) for leg D")
     ap.add_argument("--old-dll", default=None, help="a wican_j2534.dll before 1.10: leg D3")
-    ap.add_argument("--legs", default="ANLPOKVD", help="the legs to run (C and X always run)")
+    ap.add_argument("--legs", default="ANLPOIKVD", help="the legs to run (C and X always run)")
     ap.add_argument("--repeat", type=int, default=1, help="run the chosen legs this many times (a soak)")
     ap.add_argument("--keep", action="store_true", help="leave the settings as the run set them (a second run follows)")
     a = ap.parse_args()
@@ -759,9 +811,10 @@ def main():
                     except Exception as e:
                         check("leg %s ran to the end" % leg, False, "%s: %s" % (type(e).__name__, e))
                         time.sleep(2.0)
-            if set("OKV") & set(a.legs):
+            if set("OIKV") & set(a.legs):
                 pi = pi or Pi(a.pi, a.dut_ip, 6809)
-                for leg, run in (("O", lambda: leg_o(bus, dut, pi)), ("K", lambda: leg_k(pi)),
+                for leg, run in (("O", lambda: leg_o(bus, dut, pi)), ("I", lambda: leg_i(bus, dut, pi)),
+                                 ("K", lambda: leg_k(pi)),
                                  ("V", lambda: leg_v(bus, dut, pi, host, jp))):
                     if leg in a.legs:
                         try:
