@@ -225,6 +225,17 @@
        on the home WiFi and WiCAN joined it) */
     offline: false,
     linkAnswers: false,
+    /* the app tokens of the admin password (2026-11-29, GitHub issue #1106):
+       appTokens = what GET /api/auth/tokens lists (a probe presets
+       __mockPreset.appTokens; null = a firmware without the routes, 404),
+       appTokenLists counts the reads, appTokenDeletes keeps the query of
+       every DELETE /api/auth/token as it was sent (the name's encoding), and
+       appTokenRefuse = {status, error} answers the DELETEs with that (403:
+       the browser is signed in with a token, not with the password) */
+    appTokens: (window.__mockPreset || {}).appTokens !== undefined ? window.__mockPreset.appTokens : [],
+    appTokenLists: 0,
+    appTokenDeletes: [],
+    appTokenRefuse: null,
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -583,6 +594,12 @@
     "/api/faults": () => J({ faults: S.__faults || (S.__faults = (window.__mockPreset || {}).faults || [
       { code: "registry_headroom", detail: "bridge_tr at 3/4", count: 1,
         first_time: 1784400000, last_time: 1784400000 }]) }),
+    /* the apps that hold an app token (2026-11-29, issue #1106): never a secret */
+    "/api/auth/tokens": () => {
+      state.appTokenLists++;
+      if (state.appTokens === null) return J({ error: "mock: no such route" }, 404);
+      return J({ auth_enabled: !!(S.http_server_manager && S.http_server_manager.values.auth_enabled), cap: 8, tokens: state.appTokens });
+    },
     "/api/wifi/try": (path, method, body) => {
       if (method === "POST") {
         const b = body || {};   /* handle() parsed it already */
@@ -1175,6 +1192,19 @@
     if (method === "DELETE" && path === "/api/restart/report") {
       state.crashReport = null; state.crashReportClears = (state.crashReportClears || 0) + 1;
       return J({ cleared: true });
+    }
+    /* an app token revoked by name (2026-11-29, issue #1106): the firmware's
+       answers, 200 / 400 / 404, and whatever a probe makes it refuse with */
+    if (method === "DELETE" && path === "/api/auth/token") {
+      state.appTokenDeletes.push((full || "").split("?")[1] || "");
+      if (state.appTokens === null) return J({ error: "mock: no such route" }, 404);
+      if (state.appTokenRefuse) return J({ error: state.appTokenRefuse.error }, state.appTokenRefuse.status);
+      const n = q.get("name") || "";
+      if (!n) return J({ error: "?name=<the token's name>" }, 400);
+      const i = state.appTokens.findIndex((t) => t.name === n);
+      if (i < 0) return J({ error: "no token of that name" }, 404);
+      state.appTokens.splice(i, 1);
+      return J({ ok: true });
     }
     if (method === "DELETE" && path === "/api/fs/file") {
       const p = q.get("path") || "";
