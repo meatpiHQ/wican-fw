@@ -485,7 +485,7 @@ hours (hourly resolution; nothing is replayed as live state). Every export
 read that carried rows pushes a running sleep countdown out a minute at a
 time, ten minutes at most, so the pull finishes before the entry (6e8). A
 params stream in `sqlite` or `binary` cannot be pulled this way: the
-integration says so in its diagnostics. Bench: `.	est.ps1 habackfill`.
+integration says so in its diagnostics. Bench: `.\test.ps1 habackfill`.
 
 Config = `/api/settings/data_logger` (v2): per-stream engine choice
 (`format` = params: sqlite|csv|binary|jsonl; `can_format` = CAN:
