@@ -113,9 +113,22 @@ byte-exact request and replies of the wire protocol's section 3.
   (`2026-11-30_0039_j2534vbat_driver.md`). The installer itself was not
   run (it asks for administrator rights). The Bluetooth transport has its
   own stage: [blej2534dll.md](blej2534dll.md).
+- 2026-11-30 03:02, 6.0.0-beta.16 (the release image) and driver 1.11
+  (`WICAN_J2534_DLL` at the build of installer 1.11.0): the whole stage
+  PASS. The wire read 13,590 and 14,580 mV at the two supply steps, the
+  DLL 13,586 and 14,577; the three fake devices, the settings and the
+  supply restored (`2026-11-30_0302_j2534vbat.md`). The run before it at
+  02:48, without the variable, was red in every DLL leg: see the traps.
 
 ## Traps
 
+Without `WICAN_J2534_DLL` the bench takes the DLL that is INSTALLED on the
+PC (`C:\Program Files (x86)\WiCAN\wican_j2534.dll`). On the bench PC that
+is the one of installer 1.6.0 (2026-11-06), which answers 12,000 mV by
+itself and asks the device nothing (`wire reads=[]`): every DLL leg is red
+for a reason that says nothing about the firmware or the driver under test
+(2026-11-30, five legs). Name the build in the same command:
+`$env:WICAN_J2534_DLL = <driver repo>\build\Release\wican_j2534.dll`.
 Installer 1.6.0 and earlier contain the nominal-voltage implementation;
 firmware alone cannot change a value fabricated in that DLL. Installer
 1.7.0 (in `drivers/j2534` since 2026-11-14) carries the measured reading.
