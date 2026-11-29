@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -89,7 +89,9 @@ param(
                               # sleep/wake cycle of the DUT)
     [string]$DriveArgs = ''   # hadrive stage: arguments for the drive bench in
                               # one string, e.g. '--drive-min 90 --trips 2
-                              # --park-min 8' (testing/hadrive.md lists them)
+                              # --park-min 8' (testing/hadrive.md lists them);
+                              # hapassword stage: its bench's arguments, e.g.
+                              # '--integration C:\path\to\wican'
 )
 
 # 'Continue', not 'Stop': PS 5.1 turns redirected native stderr into
@@ -1153,7 +1155,7 @@ function Show-Inventory {
     Write-Host '  canbusoff  - the CAN transmitter after bus-off, again and again (2026-11-18): 18 real bus-offs made with the PCAN, every frame sent or counted lost after each, 20 frames on the bus after the last, no reset of the unit (needs: the PCAN on the unit''s bus; prints CAN BUSOFF SLOTS PASS; ~40 s; it logs one E line per bus-off on purpose)'
     Write-Host '  logtail    - the TCP log tail and a client whose link stalls (2026-11-18): ACKs late by 2 s cost nothing, by 8 s cost lines that are counted, a client that keeps up is not held back, a client that takes nothing for 10 s is closed with a line in the log (needs: rpi001 with sudo, tc netem, nft; prints LOG TAIL STALL PASS; ~3.5 min, two planned restarts)'
     Write-Host '  usbobd     - the usb_obd jack as a pipe (2026-11-18): a short write from the PC is on its way in 2 ms, every byte of a stream arrives, the bytes the UART loses during a flash write are counted (rx_overruns) (needs: the unit''s USB-C cabled to this PC; prints USB OBD PIPE PASS, or SKIP without the cable; ~50 s, two planned restarts)'
-    Write-Host '  httpauth   - the admin password (2026-11-18): the bench switches it on with a password of its own, then: a request without it is 401 with the Basic prompt, with Basic or the wican_auth cookie 200, a wrong one 401; a WebSocket handshake without it is refused; a WebSocket session opened with it stays a WebSocket (the data frames used to be answered with an HTTP 401 written into the stream); the password off again (needs: rpi001; prints HTTP AUTH PASS; about 1 min, two planned restarts; a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only)'
+    Write-Host '  httpauth   - the admin password (2026-11-18): the bench switches it on with a password of its own, then: a request without it is 401 with the Basic prompt, with Basic or the wican_auth cookie 200, a wrong one 401; a WebSocket handshake without it is refused; a WebSocket session opened with it stays a WebSocket (the data frames used to be answered with an HTTP 401 written into the stream); the app tokens (issue #1106, 2026-11-29): one handed out for the password and accepted as Bearer, Basic and the cookie, the list without a secret, a token cannot create tokens, the same name again replaces its token, a restart asked for with the token, eight names and the ninth refused, a token revokes only itself, a change of the admin password revokes them all; the password off again (needs: rpi001; prints HTTP AUTH PASS; about 1 min, four planned restarts; a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only)'
     Write-Host '  uploadconfirm - a firmware file installed by upload is confirmed at its first start, before the OBD chip is brought up, and nothing puts the device to sleep while it is received (2026-11-21, GitHub issue #1075; it was "once it has settled" since 2026-11-18): the bench uploads build\wican-fw_obd_pro.bin to POST /api/ota/upload, reads the new slot as valid at the first status read, finds the confirm ahead of the chip''s first word in the log ring, cuts the supply inside the first minute (the same slot comes back), then lets the sleep countdown run to 22 s from its end and uploads again (the upload ends well, the unit restarts into the image) (needs: rpi001, the simulator''s supply, a unit whose bootloader can fall back; prints UPLOAD CONFIRM PASS; about 9 min with a 5 min sleep delay)'
     Write-Host '  j2534auto  - a tester states the bit rate on a silent bus (2026-10-17): with Automatic and a bus that only answers when asked, a J2534 CONNECT at a rate the node does not know is refused and said so (tx_refused, the W lines), a CONNECT at 500k is taken (adopted, writes and the ISO15765 reply flow, frames then prove it), after a restart an slcan client''s S6 does the same through the bridge, restore (3 planned restarts, ~4 min)'
     Write-Host '  j2534std   - a standard J2534 tool through the PassThru server (2026-10-19): udsoncan''s byte stream through the DLL replayed byte-exact (the 4-byte id first, the pad flag per message, TxDone and START_OF_MESSAGE indications, a multi-frame VIN, two ECUs on one channel, functional 7DF through a PASS filter, the reflash gate behind the id), then the installed wican_j2534.dll driven by udsoncan under the 32-bit Python; restore (2 planned restarts, ~1 min)'
@@ -1182,6 +1184,7 @@ function Show-Inventory {
     Write-Host '  pushreply  - Settings in the reply to a push (2026-11-14): a stand-in for Home Assistant on the Pi answers the DUT''s pushes with webhook settings; taken and reported as the new revision, the same again without a flash write, refused when not JSON, too long, a bad field, pinned, or from a server a registration would not be taken from (plain http or https by IP to a public address); the revision gone after a change through the settings route; restored afterwards (~7 min, 3 planned restarts; -Untrusted adds the station''s network marked untrusted, the DUT''s USB-C on this PC, 3 more restarts)'
     Write-Host '  habackfill - Store and forward (2026-11-06): a drive recorded on the SD card as JSON lines reaches the bench Home Assistant''s long-term statistics once the pushes return, through the export route and its cursor; the Catch up history button, nothing imported twice, the sleep countdown pushed out while the log is read (the supply at 12.5 V), everything restored (~12 min, 2 planned restarts; needs the bench HA on rpi001, the simulator answering 010C, internal/bench_ha_credentials.json)'
     Write-Host '  hadrive    - A drive in real time, start to finish (2026-11-22, the users'' reports of holes after a drive): at home on the bench AP, the AP off for the drive while ECU sim v2 plays a drive profile, home again, the integration''s pull, the follow-up past the hour; then every value set in the simulator against what the WiCAN recorded against what Home Assistant holds (hourly statistics, states), per parameter and per period, with a chart per parameter in report.html; -DriveArgs takes the bench''s own arguments (drive length, trips, a park with the supply down, the settle, Home Assistant''s unit system); prints HA DRIVE PASS (the default: 3 min at home, 20 min away, then up to an hour for the hour to end; 2 planned restarts; needs the P4 bench AP, ECU sim v2, the fresh Home Assistant on rpi001)'
+    Write-Host '  hapassword - Home Assistant and a device with its admin password on (issue #1106, 2026-11-29): the bench switches the password on, adds the device to the Home Assistant on rpi001 (the config flow asks for the password, a wrong one is refused, the right one is exchanged for an app token: the entry keeps the token and no password), the probe finds firmware 6, the webhook registers, the Catch up history button imports a seeded hour exactly; then the token is revoked on the device: ONE re-authentication flow, the capabilities kept, no unreachable repair, the pushes go on, the dialog takes the password and the catch-up runs again; removing the entry gives the token back; -DriveArgs takes the bench''s arguments (--integration <folder> runs a copy of the integration under test, --ha-install bench|fresh); prints HA PASSWORD PASS (2 planned restarts, ~8 min; needs ECU sim v2 answering 010C and a Home Assistant on rpi001)'
     Write-Host '  espnleasy  - the ESPNetLink easy-setup surfaces on the DUT (2026-10-13): the usb summary on /api/status against /api/espnetlink, the sim_pin key (a no-op PUT, no restart), the UI doors in the served page, the GPS hint counting away from home (ap off on the P4 for 100 s, home again) (~6 min; needs the P4 daemon)'
     Write-Host '  espnlapn   - the carrier settings relay in the USB modes (2026-10-28): a bench APN set on the WiCAN reaches the dongle through the share pass (one planned dongle restart), a plain WiCAN restart writes nothing, the APN restored as found and the LTE back (~8 min, 3 to 4 planned WiCAN restarts, 2 dongle restarts; the dongle on the connector in a USB mode with its console on; its LTE is down while the bench APN is on it)'
     Write-Host '  garage     - the garage story with the ESPNetLink (2026-10-12): home WiFi on the P4, away on the dongle LTE with the VPN to betty, home again, flaps, a dongle reboot away, sleep/wake both ways; the data path judged at a receiver on betty by the source address of every POST; the default legs in usb_rndis with VPN variant A (~35 min; wifi_modem, variant B, g9 and g11 by hand)'
@@ -1747,6 +1750,9 @@ try {
             # check ran again for every data frame of an open WebSocket session
             # and wrote an HTTP 401 into the stream). The bench switches the
             # password on with one of its own and off again at the end.
+            # Since 2026-11-29 (issue #1106) also the app tokens: handed
+            # out for the password, accepted wherever it is, revoked by
+            # name and by a change of the password (four planned restarts).
             Invoke-Stage 'admin password' {
                 $py = $script:BenchPy
                 $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
@@ -2587,6 +2593,32 @@ try {
                     $out = & $py -u "$repo\tools\testbench\ha\ha_drive_backfill_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'ha_drive' $out
                     if (-not ($out | Select-String -Quiet 'HA DRIVE PASS')) { throw 'no HA DRIVE PASS (report.md and report.html in the run''s log dir name the parameter and the period; testing/hadrive.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                    Stop-ConsoleTail $con
+                }
+            }
+        }
+        'hapassword' {
+            # Home Assistant and a device with its admin password on (issue
+            # #1106, 2026-11-29): the config flow asks for the password and
+            # keeps an app token, the catch-up runs with it, a revoked token
+            # opens one re-authentication flow, the removal gives the token
+            # back. The bench switches the password on with one of its own
+            # and off again. -DriveArgs carries the bench's own arguments
+            # (--integration <folder>). testing/hapassword.md.
+            Invoke-Stage 'Home Assistant and the admin password: the app token' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18086:${DutIp}:80", $BenchHost)
+                $con = Start-ConsoleTail 'ha_password'
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18086 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18086', '--dut-ip', $DutIp, '--pi', $BenchHost)
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\ha\ha_admin_password_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'ha_password' $out
+                    if (-not ($out | Select-String -Quiet 'HA PASSWORD PASS')) { throw 'no HA PASSWORD PASS (a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only; testing/hapassword.md)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con

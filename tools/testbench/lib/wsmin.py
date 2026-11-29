@@ -21,14 +21,17 @@ OP_TEXT, OP_BIN, OP_CLOSE, OP_PING, OP_PONG = 1, 2, 8, 9, 10
 
 
 class WS:
-    def __init__(self, host, port=80, path="/ws/can", timeout=5):
+    def __init__(self, host, port=80, path="/ws/can", timeout=5, headers=None):
+        """`headers` ({name: value}) go into the handshake: a unit with its
+        admin password on wants `Authorization` there (2026-11-29)."""
         self.s = socket.create_connection((host, port), timeout=timeout)
         self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         key = base64.b64encode(os.urandom(16)).decode()
+        extra = "".join("{}: {}\r\n".format(k, v) for k, v in (headers or {}).items())
         req = ("GET {} HTTP/1.1\r\nHost: {}:{}\r\n"
                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
                "Sec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n"
-               "\r\n").format(path, host, port, key)
+               "{}\r\n").format(path, host, port, key, extra)
         self.s.sendall(req.encode())
         resp = b""
         while b"\r\n\r\n" not in resp:

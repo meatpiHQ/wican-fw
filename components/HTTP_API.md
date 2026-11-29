@@ -73,6 +73,18 @@
   register their own `httpd_uri_t` tables at init (§9.1).
 - Auth/session handling is out of scope for v1 (AP-mode setup UI); the
   namespace choice keeps a later auth middleware to one prefix.
+- **The admin password (2026-07-19) and app tokens (2026-11-29, GitHub
+  issue #1106).** With `http_server_manager.auth_enabled` on, every route
+  of this document, the web page and every WebSocket handshake ask for a
+  secret: the admin password or an app token, as `Authorization: Bearer
+  <secret>`, as the password part of `Authorization: Basic` (any user
+  name) or as the cookie `wican_auth=<secret>`. Without one the answer is
+  `401` with `WWW-Authenticate: Basic realm="WiCAN"` and
+  `{"error":"password required"}`. A client that sees that 401 on
+  `/api/status` is talking to a device that wants a secret, not to an old
+  firmware. An app does not keep the password: it sends it once to `POST
+  /api/auth/token` and keeps the token it gets back (section 1b). Off (the
+  default) the device is open and nothing of this applies.
 - **Every `/api/*` route is also reachable over BLE (2026-09-21):** the
   `ble_http` component carries framed HTTP requests on a BLE stream
   channel (FFF3/FFF4) and replays them against this server over loopback,
@@ -82,6 +94,29 @@
   `X-WiCAN-Transport: ble`. Contract: `ble_http/BLE_HTTP_PROTOCOL.md`;
   GATT surface: `ble_manager/BLE_API.md`. Nothing outside `/api/` (UI
   assets, `/ws/*`) is tunnelled.
+
+## 1b. App tokens: `http_server_manager` registers its own routes (2026-11-29, GitHub issue #1106)
+
+For an app that talks to a device with the admin password on (the Home
+Assistant integration: its catch-up, its buttons, its firmware update and
+its webhook registration were all refused with 401, and it had no way to
+send a password). The app asks the user for the password once, exchanges
+it for a token and stores the token; the password is never kept outside
+the device. `http_server_manager/README.md` "App tokens" has the design.
+
+| Route | Method | Request / Response |
+|---|---|---|
+| `/api/auth/token` | POST | `{"name":"Home Assistant 1a2b3c4d"}` (1 to 31 printable ASCII characters, no `"`, no `\`) → `200 {"name":"...","token":"wct_<32 hex>"}`. **The token is shown this one time**; the device keeps its SHA-256. The request must carry the **admin password itself** (`Authorization: Bearer <password>`): `403` when it carries an app token (a token cannot create tokens), `401` without a secret or with a wrong one. The same `name` again replaces that name's token (the old one stops working at once), so an app that asks again does not fill the table. `400` a name that is none or a body that is not JSON; `409 {"error":"the admin password is off: no token is needed"}` on an open device; `507` when eight other names hold the table; `405` on a firmware before 6.0.0-beta.16 (the route is not there) |
+| `/api/auth/tokens` | GET | `{"auth_enabled":true,"cap":8,"tokens":[{"name":"Home Assistant 1a2b3c4d","created":1795933663,"uses":4}]}`: `created` = epoch seconds by the device's clock, `uses` = requests the device let pass on that token since boot. Never a token or its hash. Any request that passes the gate may ask (the password, a token, or anybody on an open device) |
+| `/api/auth/token?name=<name>` | DELETE | revokes that name's token: `200 {"ok":true}`; `404` no token of that name; `400` no `name`. With the admin password any name; with an app token only its own (`403` otherwise): an app that is removed takes its token along |
+
+A token is accepted wherever the password is (Bearer, Basic, the cookie, a
+WebSocket handshake) and opens the same routes. It survives restarts and
+firmware updates (an NVS record). It stops working when it is revoked,
+when its name is given a new token, and when the admin password is changed
+or removed: the next boot then drops every token (one W line in the log),
+and a client holding one gets `401` and has to ask for the password again.
+The console's `http tokens` lists the names; the web page lists them under All Settings > Web server and revokes one by name.
 
 ## 2. Settings (all components), via `api_http`
 
@@ -803,6 +838,7 @@ Config strictly via `/api/settings/wifi_manager`: no bespoke config routes.
 | Routes | Implemented by | Depends on |
 |---|---|---|
 | `/api/settings/*`, `/api/status`, `/api/status/tasks`, `/api/info`, `/api/faults`, `/api/faults/clear`, `/api/restart*`, `/api/logs/*`, `/api/fs/*`, `/api/ota/*` | **`api_http` glue** (Phase 7; supersedes the `settings_http` plan) | settings_manager, dev_status_manager, restart_tracker, log_manager, filesystem, ota_manager, multipart_upload, http_server_manager |
+| `/api/auth/token`, `/api/auth/tokens` | `http_server_manager` itself (the app tokens, section 1b) | settings_manager, flash_jobs, nvs_flash, mbedtls (private) |
 | `/api/wifi/*` | `wifi_manager` (feature layer) | http_server_manager (private) |
 | `/api/battery` | `battery_monitor` (feature layer) | http_server_manager (private) |
 | `/api/rtc` (GET/POST) | `rtc_manager` (service layer) | http_server_manager (private) |
