@@ -1,14 +1,15 @@
 # WiCAN J2534 PassThru driver (Windows)
 
-`wican_j2534_setup_1.10.0.exe` installs the WiCAN SAE J2534-1 (04.04) PassThru
+`wican_j2534_setup_1.11.0.exe` installs the WiCAN SAE J2534-1 (04.04) PassThru
 driver: a 32-bit `wican_j2534.dll` that lets Windows diagnostic and reflash
-tools drive a vehicle's bus through a WiCAN PRO, over USB or WiFi.
+tools drive a vehicle's bus through a WiCAN PRO, over USB, WiFi or (since
+1.11, for diagnostics) Bluetooth LE.
 
 | | |
 |---|---|
-| Version | 1.10.0 (the DLL reports itself as `WiCAN J2534 1.10`; 2026-11-18: the return codes carry SAE J2534-1's numbers and `PassThruReadMsgs` reports lost messages with `ERR_BUFFER_OVERFLOW`, see below; 1.9, 2026-11-17: a tool's `ISO15765_BS` and `ISO15765_STMIN` reach the WiCAN and read back from it, see below; 1.8, the same day: VW TP 2.0 as its own protocol, `TP2_0_PS`, and `PassThruReadMsgs` no longer waits out its timeout once it holds a message, see below; 1.7, 2026-11-14: `READ_VBATT` returns the battery voltage the WiCAN measures instead of a fixed 12.0 V, the driver is under the GNU GPL version 3 and the installer opens with a disclaimer to accept, see below; 1.6, 2026-11-06: `PassThruWriteMsgs` sends every message of a call in one request and, with `Timeout` 0, returns as soon as it is on the link instead of waiting for the WiCAN's answer, see below; 1.5, 2026-10-27: `PassThruGetLastError` explains every device refusal in words; 1.4, the same day: `PassThruReadMsgs` waits on an event instead of a `Sleep(1)` poll, and the driver log is on by default at `C:\Users\Public\Documents\WiCAN\wican_j2534.log` with every message in full both ways; 1.3: accepts the J1850 VPW protocol; 1.2: event-driven ACK wait, GET_CONFIG answers, requests serialized across threads) |
-| SHA-256 | `0d606eedefac64e9fa2b8f2ca596147ea6d101c68856accd5f75a2648f53c1b4` |
-| Requires | WiCAN PRO on firmware v6 (a build of 2026-10-20 or later for ISO15765 and J1850 VPW, 6.0.0-beta.10 or later for the measured battery voltage, a firmware after 6.0.0-beta.11 for TP 2.0, for the ISO 15765 flow control values and for the report of messages lost inside the WiCAN: see below), Windows 10 or 11 |
+| Version | 1.11.0 (the DLL reports itself as `WiCAN J2534 1.11`; 2026-11-30: Bluetooth LE is a third connection beside WiFi and the USB cable, and the installer brings the WiCAN J2534 Configurator that sets it up, see below; 1.10, 2026-11-18: the return codes carry SAE J2534-1's numbers and `PassThruReadMsgs` reports lost messages with `ERR_BUFFER_OVERFLOW`, see below; 1.9, 2026-11-17: a tool's `ISO15765_BS` and `ISO15765_STMIN` reach the WiCAN and read back from it, see below; 1.8, the same day: VW TP 2.0 as its own protocol, `TP2_0_PS`, and `PassThruReadMsgs` no longer waits out its timeout once it holds a message, see below; 1.7, 2026-11-14: `READ_VBATT` returns the battery voltage the WiCAN measures instead of a fixed 12.0 V, the driver is under the GNU GPL version 3 and the installer opens with a disclaimer to accept, see below; 1.6, 2026-11-06: `PassThruWriteMsgs` sends every message of a call in one request and, with `Timeout` 0, returns as soon as it is on the link instead of waiting for the WiCAN's answer, see below; 1.5, 2026-10-27: `PassThruGetLastError` explains every device refusal in words; 1.4, the same day: `PassThruReadMsgs` waits on an event instead of a `Sleep(1)` poll, and the driver log is on by default at `C:\Users\Public\Documents\WiCAN\wican_j2534.log` with every message in full both ways; 1.3: accepts the J1850 VPW protocol; 1.2: event-driven ACK wait, GET_CONFIG answers, requests serialized across threads) |
+| SHA-256 | `75ee001cf8017dd8b031e5b5062d60fdc7f3d808845539f5166f2c012f54f5f8` |
+| Requires | WiCAN PRO on firmware v6 (a build of 2026-10-20 or later for ISO15765 and J1850 VPW, 6.0.0-beta.10 or later for the measured battery voltage, a firmware after 6.0.0-beta.11 for TP 2.0, for the ISO 15765 flow control values and for the report of messages lost inside the WiCAN: see below), Windows 10 or 11 with the Visual C++ x86 redistributable. The WiCAN J2534 Configurator (only needed for Bluetooth) runs on 64-bit Windows with the .NET Desktop Runtime 10 or later |
 | Licence | GNU General Public License, version 3. Used at your own risk: the installer shows the disclaimer and installs only when you accept it. |
 | Protocols | CAN, ISO15765 (ISO-TP) and VW TP 2.0 (`TP2_0_PS`, SAE J2534-2) on the CAN controller, and J1850 VPW (GM Class 2) on the device's OBD chip. J1850 PWM, ISO9141 and ISO14230 return `ERR_NOT_SUPPORTED`. |
 
@@ -171,6 +172,65 @@ tool holds over USB serial or Bluetooth returns `ERR_DEVICE_IN_USE` with
 the reason as text, where it returned `ERR_FAILED`. Everything else
 behaves as in 1.9.
 
+Driver 1.11 (2026-11-30) adds Bluetooth LE as a third connection, beside
+WiFi and the USB cable, contributed by Elias Kotlyar. With it comes the
+**WiCAN J2534 Configurator** (also his), a small program the installer
+puts into the Start menu and offers to open when you chose Bluetooth LE
+on its connection page. Its three buttons, in order:
+
+1. **Prepare WiCAN for Bluetooth.** It asks for the WiCAN's address on
+   WiFi or USB (this step does not go over Bluetooth), says what it will
+   change, and then switches the WiCAN's Bluetooth and J2534 server on;
+   the WiCAN restarts. One of the changes is felt by phone apps too: the
+   WiCAN no longer asks for the pairing by itself when something connects
+   (Windows pairs reliably only that way). The dialog says so, and the
+   setting can be put back on the WiCAN's web page.
+2. **Pair device.** It pairs the WiCAN with this PC, with the WiCAN's own
+   Bluetooth passkey (123456 unless you changed it). The driver itself
+   does not pair.
+3. **Save settings.** It stores the WiCAN's Bluetooth address for the
+   driver.
+
+The order matters: the WiCAN offers J2534 over Bluetooth only while its
+J2534 server is on, and Windows remembers what a device offered when it
+was paired. A PC that paired earlier is told "The WiCAN does not offer
+J2534 over Bluetooth" until the pairing is removed and made again (Pair
+device does that).
+
+Bluetooth is the slow connection. Measured on a WiCAN PRO from Windows 11
+with an Intel adapter: `PassThruOpen` takes 1 to 2 seconds, a UDS request
+(`22 F1 90`, a 20-byte answer) is answered 225 ms after
+`PassThruWriteMsgs`, where WiFi and USB answer in a few milliseconds,
+and requests of 4000 bytes pass at about 2 kB/s. That reads and clears
+fault codes and reads data, with a tool whose timeouts allow it (a tool
+with a 50 ms UDS P2 needs the registry value `WriteWait` = 1 or a higher
+P2). **To reprogram an ECU use the USB cable or WiFi**: Bluetooth is
+slow, and a step out of range ends the session. A second program cannot
+open the WiCAN while another one has it, and for up to about 20 seconds
+after that one closed (Windows keeps the link that long).
+
+When an open over Bluetooth fails, `PassThruOpen` returns
+`ERR_DEVICE_NOT_CONNECTED` and `PassThruGetLastError` names the cause
+and what to do: Bluetooth switched off on the PC, the WiCAN not paired,
+paired but not answering, its J2534 server off or the pairing older than
+it, the pairing gone on the WiCAN's side, another program holding the
+link. Every step of an open is in the driver log as a `ble:` line.
+
+Two things reach every user of the driver, whatever the connection. With
+Bluetooth in it the DLL needs `MSVCP140.dll` beside the `VCRUNTIME140.dll`
+it needed before (the Visual C++ x86 redistributable has both), and it
+loads on Windows 8 and later only (the manual has always asked for
+Windows 10 or 11). And the installer is 6.2 MB instead of 2.4, because it
+carries the configurator; the configurator is installed on 64-bit Windows
+only, and Windows offers the .NET Desktop Runtime download when it is
+missing. Also in 1.11: the `ERR_INVALID_MSG` text of
+`PassThruGetLastError` no longer says extended addressing is not
+supported, `ERR_EXCEEDED_LIMIT` names the limits of both firmware
+generations, and the installer and the manual name the two settings of
+the WiCAN's USB page as the page does. The WiCAN needs no new firmware
+for Bluetooth: it is measured with 6.0.0-beta.15 and 6.0.0-beta.16.
+Everything else behaves as in 1.10.
+
 The installer is not code-signed, so Windows SmartScreen may ask you to
 confirm before it runs. The same file is attached to each firmware release.
 
@@ -180,8 +240,9 @@ confirm before it runs. The same file is attached to each firmware release.
    accept it (the setup goes no further without that).
 2. Pick how the PC reaches the WiCAN: USB cable in network mode
    (recommended, the WiCAN is `192.168.82.1`), USB cable in COM-port mode,
-   the WiCAN's own WiFi hotspot (`192.168.80.1`), or a custom IP for a WiCAN
-   on your network.
+   the WiCAN's own WiFi hotspot (`192.168.80.1`), a custom IP for a WiCAN
+   on your network, or Bluetooth LE (then go on in the WiCAN J2534
+   Configurator, see "Driver 1.11" above).
 3. The DLL is copied to `C:\Program Files (x86)\WiCAN\` and the device is
    registered in both the 32-bit and the 64-bit registry view, so any J2534
    tool lists a device named "WiCAN".
@@ -224,7 +285,8 @@ bindings). Besides TCP the WiCAN serves it over the USB COM port (CDC-ACM)
 and, since 2026-09-21, over **BLE** for mobile apps (stream channel
 FFF5/FFF6, see
 [BLE_API.md](https://github.com/meatpiHQ/meatpi-components/blob/main/components/ble_manager/BLE_API.md));
-one tool at a time across all of them.
+since driver 1.11 this DLL uses that channel too. One tool at a time
+across all of them.
 
 ## Source and licence
 

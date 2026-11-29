@@ -104,6 +104,15 @@ byte-exact request and replies of the wire protocol's section 3.
   driver up to 1.9 returned 0x19; the bench takes either. The legs at 13.5
   and 14.5 V were not rerun for this driver, and the installer itself was
   not run.
+- 2026-11-30 00:39, driver 1.11 (the DLL of installer 1.11.0, `WiCAN J2534
+  1.11`, a build from scratch of the driver repository's tree at its tag
+  `v1.11.0`, sha256 `4053b47d...`; 1.11 adds the Bluetooth transport and
+  touches READ_VBATT in nothing): the driver half alone (`.\test.ps1
+  j2534vbat driver -SkipBenchCheck` with `WICAN_J2534_DLL` at the build,
+  PC only): PASS, the three fake devices as before
+  (`2026-11-30_0039_j2534vbat_driver.md`). The installer itself was not
+  run (it asks for administrator rights). The Bluetooth transport has its
+  own stage: [blej2534dll.md](blej2534dll.md).
 
 ## Traps
 
