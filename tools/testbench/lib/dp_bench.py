@@ -200,7 +200,9 @@ class Staged:
         return json.loads(json.dumps(self.found[comp]))
 
     def submit(self, changes, why):
-        """PUT each component's whole object, then the one submit that applies."""
+        """PUT each component's whole object, then the one submit that applies.
+        True when the unit restarted for it (a submit that changes nothing
+        does not)."""
         for comp, obj in changes.items():
             self.dut.api("/api/settings/" + comp, "PUT", obj)
         self.e_new += (self.dut.health()["log_errors"] or 0) - self._e_base
@@ -208,8 +210,25 @@ class Staged:
         if isinstance(r, dict) and r.get("reboot"):
             self.restarted(why)
             self._e_base = 0
-        else:
-            self._e_base = self.dut.health()["log_errors"] or 0
+            return True
+        self._e_base = self.dut.health()["log_errors"] or 0
+        return False
+
+    def restart(self, why):
+        """A planned restart without a settings change (POST /api/restart)."""
+        self.e_new += (self.dut.health()["log_errors"] or 0) - self._e_base
+        self.dut.api("/api/restart", "POST", {})
+        self.restarted(why)
+        self._e_base = 0
+
+    def woke(self, why, errors_last_read):
+        """A restart the unit made itself in a run that asked for it (the wake
+        from a sleep): counted with the planned ones. @p errors_last_read is
+        the E count of the boot that ended, at its last read that answered."""
+        self.e_new += (errors_last_read or 0) - self._e_base
+        self.planned += 1
+        self._e_base = 0
+        print("restart %d (%s)" % (self.planned, why), flush=True)
 
     def restarted(self, why):
         self.planned += 1
