@@ -92,7 +92,7 @@ from the removal to the tunnel and MQTT back (the keys expire 180 s after the la
 3808 B, internal heap floor 53,424 B. Log
 `test-reports/logs/2026-11-09_1722_wgcycle_peer_hold_fix/`.
 
-**2026-11-09 17:27 (`.	est.ps1 wgcycle` on the same fix image, the release configuration):
+**2026-11-09 17:27 (`.\test.ps1 wgcycle` on the same fix image, the release configuration):
 PASS**, 10 of 10 teardowns under the `wifi` trigger, worst cycle 27 s, 213 s in all, MQTT back
 every time, no reboot, no E line, `vpn_state` headroom 3712 B, internal heap floor 53,700 B.
 Report `test-reports/2026-11-09_1727_wgcycle.md`.
