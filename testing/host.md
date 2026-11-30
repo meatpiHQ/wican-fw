@@ -42,6 +42,20 @@ Ours, on top:
   an HTTP worker) is capped at 120 s whatever `max_runtime_ms` says; an async one gets the
   setting.
 
+**2026-11-30 10:03, `.\test.ps1 host mqtt_manager`: PASS, 15 tests (2 new)**
+(`test-reports/2026-11-30_1003_host_mqtt_manager.md`), the status topic when the device ends its
+broker session itself (GitHub issue 1111: the topic kept `online` through a sleep; the device half
+and its records are in [mqttstatus.md](mqttstatus.md)). The suite's own header still said 11 tests
+(it ran 13 before this change); it says 15 now. In `test_main.c`:
+
+- `test_status_payloads_are_the_legacy_bytes`: `{"status": "online"}` and `{"status": "offline"}`,
+  byte for byte (the space after the colon included): dashboards and availability templates match
+  on them since the 4.x firmware.
+- `test_bye_waits_for_its_own_ack`: the rule of the wait behind the `offline` the manager publishes
+  before it stops its client (`mm_bye_step()`): another message's acknowledgement keeps it waiting,
+  its own ends the wait, and a session that went away, or a publish that gave no message id, ends
+  it as lost (the broker then publishes the will itself).
+
 **2026-11-27 12:48, `.\test.ps1 host autopid`: PASS, 209 tests (1 new)**
 (`test-reports/2026-11-27_1248_host_autopid.md`; the same sources green at 12:27 too), a
 parameter's `min` / `max` written as a string is a bound. Every published vehicle profile writes
