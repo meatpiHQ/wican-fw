@@ -366,6 +366,9 @@
        },
        "enabled": {
         "type": "boolean"
+       },
+       "can_ids": {
+        "type": "string"
        }
       },
       "required": [
@@ -379,7 +382,8 @@
       "a": "",
       "b": "",
       "translator": "raw",
-      "enabled": false
+      "enabled": false,
+      "can_ids": ""
      }
     }
    }

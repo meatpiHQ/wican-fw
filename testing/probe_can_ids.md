@@ -1,0 +1,13 @@
+# CAN IDs of a connection row, the page
+
+Command: `cd tools/webui_preview && MEATPI_COMPONENTS_PATH=<live components tree> python make_preview.py --fresh && node probe_can_ids.mjs`
+
+Needs: PC, node + jsdom
+
+The index row and the other stages: [../TESTING.md](../TESTING.md).
+
+**CAN IDs probe** (prints `CAN IDS PROBE PASS`, 28 checks, 2026-11-30). The list of CAN IDs of a connection row (Settings > Connections, a bridge row's `can_ids`; the firmware side is leg F of [slcan.md](slcan.md)). The probe seeds four rows over the mock API: two of the OBD chip, `br_slcan` on the CAN bus with the list `0C0, 1F9, 7E8-7EF`, and `br_can` on the CAN bus with none. The button: rows of the CAN bus carry it and it says what is set (`CAN IDs: 3`, `CAN IDs: All`), rows of the OBD chip carry none, the field is closed until asked for, and nothing is staged by looking. The list travels with its row: a change of the port on `br_slcan` compiles the row again and the staged row still carries the list (until that day the card wrote a row back as name, a, b, translator and enabled alone, so a list set through the API would have been lost at the next edit of the page); rows without a list are staged without the key. The field: a click opens it under that row alone; an empty one says that the connection gets every frame; the count follows the typing; a list is staged trimmed. A list that does not read is said under the field while typing, in the firmware's own words (`'7F0-900' mixes an 11-bit and a 29-bit ID`, the larger ID first, a range cut short, nine digits, an ID above 29 bits), the card names the connection, nothing new is staged, and the button reads `CAN IDs: check`. The shapes the firmware takes are taken (`7`, `07E8`, `0x7FF`, `800`, `000007E8`, both kinds of range). Clear empties the list and the key leaves the staged row. A row moved to the OBD chip carries no button and no key, and moved back to the CAN bus its list is there again.
+
+**2026-11-30: PASS**, 28 checks, on the plain page and on the minified one (`make_preview.py --fresh --min`), with `CONNECTIONS PROBE PASS`, `SOCKETS NOTE PROBE PASS` and `SMOKE PASS: 24 routes, 0 errors` beside it (the card's second line was regrouped that day: each label and its field are one group, the button sits at the right edge). Uncommitted.
+
+Trap: the page's check of a list (`canIdsCheck` in `web/index.html`) is a second reading of the grammar of `can_manager/can_id_list.c`. The firmware stays the authority (a PUT it refuses is shown as Rejected at Submit); a change of the grammar has to be made in both, and this probe and the host test `test_id_list.c` use the same examples for that reason.

@@ -56,6 +56,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from wsmin import WS  # noqa: E402
+from slcan_filter_legs import legs_filter  # noqa: E402
 
 GEN_ID = 0x123
 HELLO = b"C\rS6\r\rO\r"  # python-can 4.6 on open: close, S6, an empty line, O
@@ -911,6 +912,13 @@ def legs_bridged(a, dut, pcan, found, br, submit, sl_host, sl_port, ws_host, ws_
     check("B2 /api/sockets and /api/ws name the bridges", row.get("bridge") == "br_slcan" and wrow.get("bridge") == "br_can",
           {"slcan0": row.get("bridge"), "ws_can": wrow.get("bridge")})
 
+    # WICAN_SLCAN_LEGS=filter: the two filter legs alone (the trap and the
+    # restore still run), for work on them; the stage's verdict needs them all
+    if os.environ.get("WICAN_SLCAN_LEGS") == "filter":
+        print("WICAN_SLCAN_LEGS=filter: legs B3 to W are left out of this run", flush=True)
+        legs_filter(a, dut, pcan, submit, sl_host, sl_port, ws_host, ws_port, check, WsClient, Stream)
+        return
+
     stats0 = {s["name"]: s.get("stats", {}) for s in sk.get("servers", [])}
     can0 = dut.get("/api/can") or {}
     pyc = PyCanClient(sl_host, sl_port)
@@ -1042,6 +1050,9 @@ def legs_bridged(a, dut, pcan, found, br, submit, sl_host, sl_port, ws_host, ws_
 
     legs_stall(a, dut, pcan, sl_host, sl_port)
     legs_ws_stall(a, dut, pcan)
+    # legs M and F (2026-11-30): a client's own acceptance filter, and a list
+    # of CAN IDs on the connection row (slcan_filter_legs.py)
+    legs_filter(a, dut, pcan, submit, sl_host, sl_port, ws_host, ws_port, check, WsClient, Stream)
 
 
 # ---- leg W: a WebSocket client that stalls ---------------------------------------------

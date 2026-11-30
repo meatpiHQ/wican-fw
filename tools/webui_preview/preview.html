@@ -370,6 +370,9 @@
        },
        "enabled": {
         "type": "boolean"
+       },
+       "can_ids": {
+        "type": "string"
        }
       },
       "required": [
@@ -383,7 +386,8 @@
       "a": "",
       "b": "",
       "translator": "raw",
-      "enabled": false
+      "enabled": false,
+      "can_ids": ""
      }
     }
    }
@@ -4029,6 +4033,16 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-of
 .brline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .brline>select{width:auto;flex:1 1 160px;min-width:150px}
 .brline .brarrow{font-size:16px;color:var(--text-3);flex:none}
+/* a row's second line: each label with its field as one group, the CAN IDs button at the right edge */
+.brdetail{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;margin-top:9px}
+.brdetail .brf{display:inline-flex;align-items:center;gap:7px}
+.brdetail .brf>input,.brdetail .brf>select{width:auto}
+.brdetail .bridsbtn{margin-left:auto}
+.bridsbtn.on{background:var(--primary-tint);border-color:var(--primary);color:var(--primary);font-weight:600}
+.bridsbox{margin-top:10px;padding:11px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.bridsbox .bridshead{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+.bridsbox .bridsfoot{display:flex;align-items:center;gap:8px;min-height:22px}
+.bridsbox .bridsfoot .err{color:var(--danger)}
 input,select,textarea{width:100%;height:37px;color:var(--text);background:var(--surface-2);
   border:1px solid var(--border);border-radius:8px;padding:0 11px;font-size:13.5px}
 textarea{height:auto;min-height:70px;padding:9px 11px;font-family:var(--mono);font-size:12.5px;line-height:1.5;resize:vertical}
@@ -6355,6 +6369,28 @@ const brOrphans=(servers,bridges)=>servers.filter(s=>s.enabled&&!bridges.some(b=
 const brWhere=s=>s.name+" ("+String(s.proto||"tcp").toUpperCase()+" "+s.port+")";
 const BR_CONNS=[["tcp","TCP server"],["udp","UDP server"],["ws","WebSocket"],["ble","Bluetooth (BLE)"],["usb","USB serial"]];
 const BR_PROTOS=["raw","slcan","gvret","realdash"];
+/* A connection row's list of CAN IDs (`can_ids`, 2026-11-30), read as the firmware reads
+   it (can_manager/can_id_list.c): entries apart by commas or spaces, an ID or first-last,
+   hex with or without 0x, up to 32. {n} entries, or {err} with the firmware's own words. */
+function canIdsCheck(text){
+  const t=String(text||"");
+  if(t.length>600)return{err:"the list is too long"};
+  const id=s=>{const m=/^(?:0[xX])?([0-9a-fA-F]{1,8})$/.exec(s);if(!m)return null;
+    const v=parseInt(m[1],16);return v>0x1FFFFFFF?null:{v,ext:v>0x7FF||m[1].length===8};};
+  const parts=t.split(/[\s,]+/).filter(Boolean);
+  for(const p of parts){
+    const ends=p.split("-");
+    if(ends.length>2||(ends.length===2&&(!id(ends[0])||!id(ends[1]))))
+      return{err:"'"+p+"' is not a range of CAN IDs (first-last, hex)"};
+    const a=id(ends[0]),b=ends.length===2?id(ends[1]):a;
+    if(!a)return{err:"'"+p+"' is not a CAN ID (hex, up to 1FFFFFFF)"};
+    if(a.ext!==b.ext)return{err:"'"+p+"' mixes an 11-bit and a 29-bit ID"};
+    if(b.v<a.v)return{err:"'"+p+"' has its larger ID first"};
+  }
+  return parts.length>32?{err:"more than 32 entries"}:{n:parts.length};
+}
+const canIdsHint=c=>c.err?c.err+".":c.n?c.n+(c.n===1?" entry":" entries")+" of 32. Everything else stays on the bus.":"Empty: this connection gets every frame.";
+const CANIDS_INFO="List the CAN IDs this connection should get; leave it empty to send everything. Write them in hex with commas or spaces between: 0C0, 1F9, 280. A range is first-last: 7E8-7EF. An ID above 7FF, or one written with eight digits (000007E8), is a 29-bit ID. Up to 32 entries. The list is for what the CAN bus sends to this connection: other connections and the CAN monitor still see the whole bus, and what this connection sends is not filtered. An slcan program can also set a filter of its own with the M, m and W commands.";
 async function bridgesCard(){
   const[bm,sm,wm]=await Promise.all(["bridge_manager","socket_manager","websocket_manager"].map(c=>api("/api/settings/"+c)));
   [bm,sm,wm].forEach(o=>{delete o.degraded;delete o.pending_reboot;});
@@ -6384,7 +6420,9 @@ async function bridgesCard(){
     if(IF.has(b.a)){iface=b.a;conn=b.b;}else if(IF.has(b.b)){iface=b.b;conn=b.a;}
     if(!iface){passthru.push(b);continue;}
     const sv=servers.find(s=>s.name===conn),ch=channels.find(c=>c.name===conn);
-    const r={name:b.name,iface,translator:b.translator||"raw",enabled:b.enabled!==false};
+    /* can_ids (2026-11-30): the row's list of CAN IDs travels with the row: a row that is
+       read here and written back by compile() must not lose it */
+    const r={name:b.name,iface,translator:b.translator||"raw",enabled:b.enabled!==false,can_ids:b.can_ids||""};
     if(sv){r.conn=sv.proto==="udp"?"udp":"tcp";r.port=sv.port;}
     else if(ch){r.conn="ws";r.path=ch.path;}
     else if(conn==="ble")r.conn="ble";
@@ -6446,7 +6484,15 @@ async function bridgesCard(){
       const name=r.name||("br"+(i+1));
       const tr=r.iface==="can"?(r.translator||"raw"):"raw";
       claim(r.iface,name,r.enabled);claim(jack,name,r.enabled);
-      bridges.push({name,a:r.iface,b:jack,translator:tr,enabled:!!r.enabled});
+      const row={name,a:r.iface,b:jack,translator:tr,enabled:!!r.enabled};
+      /* the list of CAN IDs belongs to the CAN bus end: written only where there is one,
+         and only a list that reads (the device refuses any other at the Submit) */
+      if(r.iface==="can"&&r.can_ids){
+        const c=canIdsCheck(r.can_ids);
+        if(c.err){errs.push(label+": CAN IDs: "+c.err+".");return;}
+        row.can_ids=r.can_ids;
+      }
+      bridges.push(row);
     });
     return{bridges,srv,chn,errs,canUsed};
   }
@@ -6475,21 +6521,41 @@ async function bridgesCard(){
         if((v==="tcp"||v==="udp")&&!r.port)r.port=3300+i;},"conn"),
       switchCtl(!!r.enabled,v=>{r.enabled=v;edit();},{sm:true,yes:"Enabled",no:"Disabled",title:"Enable or pause this connection"}),
       h("button",{class:"btn sm gh danger","data-remove":r.name||"",type:"button",title:"Remove this connection",onclick:()=>{rows.splice(i,1);edit();}},ic("trash")));
-    const detail=h("div",{class:"rowflex",style:"gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center"});
-    if(r.conn==="tcp"||r.conn==="udp")detail.append(
-      h("span",{class:"help"},"Port"),
-      h("input",{type:"number","data-port":"",min:1,max:65535,value:r.port??"",style:"max-width:110px",onchange:e=>{r.port=Number(e.target.value);edit();}}));
-    if(r.conn==="ws")detail.append(
-      h("span",{class:"help"},"Path"),
-      h("input",{class:"mono","data-path":"",value:r.path||"",placeholder:"/ws/mybridge",style:"max-width:200px",onchange:e=>{r.path=e.target.value;edit();}}));
-    if(r.iface==="can")detail.append(
-      h("span",{class:"help"},"Protocol"),
-      sel(BR_PROTOS.map(x=>[x,x]),r.translator||"raw",v=>{r.translator=v;},"translator"));
+    /* the second line (2026-11-30): each label and its field one group, so a wrapped line
+       never parts them, and the CAN IDs button at the right edge under the switch */
+    const fld=(label,ctl)=>h("span",{class:"brf"},h("span",{class:"help"},label),ctl);
+    const detail=h("div",{class:"brdetail"});
+    if(r.conn==="tcp"||r.conn==="udp")detail.append(fld("Port",
+      h("input",{type:"number","data-port":"",min:1,max:65535,value:r.port??"",style:"max-width:110px",onchange:e=>{r.port=Number(e.target.value);edit();}})));
+    if(r.conn==="ws")detail.append(fld("Path",
+      h("input",{class:"mono","data-path":"",value:r.path||"",placeholder:"/ws/mybridge",style:"max-width:200px",onchange:e=>{r.path=e.target.value;edit();}})));
+    if(r.iface==="can")detail.append(fld("Protocol",
+      sel(BR_PROTOS.map(x=>[x,x]),r.translator||"raw",v=>{r.translator=v;},"translator")));
     if(r.conn==="ble")detail.append(h("span",{class:"help"},"Uses the BLE data pipe (pair from the app)."));
     if(r.conn==="usb")detail.append(h("span",{class:"help"},"USB port-B serial channel."));
+    /* the row's list of CAN IDs (2026-11-30, Ali: behind a button). The button says what
+       is set; the field opens under the row. A list that does not read opens by itself */
+    let idsBox=null;
+    if(r.iface==="can"){
+      const chk=canIdsCheck(r.can_ids);
+      if(chk.err)r.idsOpen=true;
+      detail.append(h("button",{class:"btn sm bridsbtn"+(chk.n||chk.err?" on":""),"data-ids-btn":"",type:"button","aria-expanded":r.idsOpen?"true":"false",
+        title:"Send this connection only some of the CAN IDs",onclick:()=>{r.idsOpen=!r.idsOpen;refresh();}},
+        "CAN IDs: "+(chk.err?"check":chk.n?chk.n:"All")));
+      if(r.idsOpen){
+        const hint=h("span",{class:"help"+(chk.err?" err":""),"data-ids-hint":""},canIdsHint(chk));
+        idsBox=h("div",{class:"bridsbox","data-ids-box":""},
+          h("div",{class:"bridshead"},"Send this connection only these CAN IDs",infoBtn("About CAN IDs","CAN IDs",CANIDS_INFO)),
+          h("input",{class:"mono","data-ids":"",value:r.can_ids||"",placeholder:"All. To pick some: 0C0, 1F9, 280, 7E8-7EF",spellcheck:"false",autocomplete:"off","aria-label":"CAN IDs",
+            oninput:e=>{const c=canIdsCheck(e.target.value);hint.textContent=canIdsHint(c);hint.classList.toggle("err",!!c.err);},
+            onchange:e=>{r.can_ids=e.target.value.trim();edit();}}),
+          h("div",{class:"bridsfoot"},hint,h("span",{class:"grow"}),
+            r.can_ids?h("button",{class:"btn sm gh","data-ids-clear":"",type:"button",onclick:()=>{r.can_ids="";edit();}},"Clear"):null));
+      }
+    }
     const why=r.missing?"":reasonOf(r.name);
     return h("div",{"data-row":r.name||"new","data-missing":r.missing||"",style:"border:1px solid var(--border);border-radius:9px;padding:10px 12px;background:var(--surface-2)"},
-      line1,detail.childNodes.length?detail:null,
+      line1,detail.childNodes.length?detail:null,idsBox,
       r.missing?h("div",{style:"margin-top:8px"},banner("warn","alert",h("b",{},r.missing+" does not exist on this device. "),
         "The server this connection used was renamed or removed. Submit re-creates it as "+String(r.conn).toUpperCase()+" "+r.port+", or remove the connection.")):null,
       why?h("div",{class:"help",style:"margin-top:6px"},"Not running since the last restart: "+why+"."):null);
