@@ -42,7 +42,9 @@ goes to sleep in v6 against v4.52p, internal/OBD_CHIP_SLEEP_V6_VS_V4.md):
                 obd_chip or sleep_manager
   stand-in      the wire probe sends VTPPSW2F (the pin cannot sleep the
                 chip: one EEPROM write of that cell; 1F when 2F is refused)
-                and reads it back; then the word alone, no naps: STSLEEP0
+                and reads it back; then the word alone, no naps: an app's
+                ATI on /ws/obd first (the poller yields the chip for 10 s
+                behind an app's byte; see below), STSLEEP0
                 over the probe must answer OK with a prompt, and an ATI 3 s
                 later must get nothing (the command sleep holds while the
                 device is awake, a UART word does not wake the chip); then
@@ -64,6 +66,18 @@ goes to sleep in v6 against v4.52p, internal/OBD_CHIP_SLEEP_V6_VS_V4.md):
                 ppsw_e2_e3a.log, E3a, and this stage's first run on the
                 unchanged HEAD): the red run of the change.
   end           the chip ready, VTPPSWS 10, the wakes counted
+
+  the falling-asleep time (2026-11-30). The chip answers the word with OK
+  and sleeps two to three seconds later, and a word that reaches it in
+  between undoes the sleep: one ATI right behind the OK, then 3.8 s of
+  silence, and the chip still answered. A chip that has slept stays asleep
+  whatever is written to it (the poller's ATM0 got no answer in 8 s and the
+  next sleep entry found the chip asleep). The probe gives the wire back at
+  the prompt, so with AutoPID on the poller's next request (about two a
+  second on the bench) kept the chip awake and the word-alone check was red
+  whenever AutoPID was on (2026-11-16, 2026-11-30). The firmware's own
+  sleep entry stops the poller before the word. The bench now holds the
+  poller off the way an app does, with no setting changed.
 
 usage: obd_sleep_word_bench.py [--dut localhost:18081] [--port auto|COMx]
                                [--wake 20] [--skip-ppsw] [--log-dir DIR]
@@ -88,6 +102,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "wifi"))
 import bench_ports  # noqa: E402
 import chip_faults  # noqa: E402  (the chip's device fault codes)
 from wican_fresh_bench import Console  # noqa: E402  (DTR/RTS off before the open)
+from wsmin import WS, OP_TEXT  # noqa: E402  (an app's word on /ws/obd)
 
 ARGS = sys.argv[1:]
 FOUND = {}                      # what leg_as_found read, for the end
@@ -161,13 +176,21 @@ def wait_dut(limit):
     return False
 
 
+def unheld(oc):
+    """nobody holds the chip: no monitor, no exclusive job. With AutoPID on
+    the poller's own claim ("command") comes and goes, and on a busy table
+    nearly every look meets it (2026-11-30: 29 rows, about two polls a
+    second, 40 looks in 20 s without one "none")."""
+    return oc.get("claim") == "none" or (bool(FOUND.get("autopid")) and oc.get("claim") == "command")
+
+
 def wait_ready(limit):
-    """GET /api/obd_chip once the chip is ready and unclaimed"""
+    """GET /api/obd_chip once the chip is ready and nobody holds it"""
     t0 = time.time()
     oc = {}
     while time.time() - t0 < limit:
         oc = chip()
-        if oc.get("ready") and oc.get("claim") == "none":
+        if oc.get("ready") and unheld(oc):
             return oc
         time.sleep(0.5)
     return oc
@@ -211,6 +234,23 @@ def probe(word):
         if ln.get("cmd") == word:
             return ln, [(x.get("cmd"), x.get("prompt"), x.get("text"), x.get("hex")) for x in lines]
     return None, [(x.get("cmd"), x.get("prompt"), x.get("text"), x.get("hex")) for x in lines]
+
+
+def app_word(word):
+    """one word as an app on /ws/obd, the socket left open: (ws, the answer).
+    The poller yields the chip to an app for 10 s behind its last byte
+    (autopid's AP_CLIENT_YIELD_MS): the firmware's own rule, no setting."""
+    host, port = DUT_HP.rsplit(":", 1)
+    ws = WS(host, int(port), "/ws/obd", timeout=6)
+    ws.send((word + "\r").encode(), opcode=OP_TEXT)
+    ws.settimeout(0.2)
+    got = b""
+    t0 = time.time()
+    while time.time() - t0 < 2.0 and b">" not in got:
+        for _op, payload in ws.pump():
+            got += payload
+        time.sleep(0.05)
+    return ws, got.decode("latin-1").replace("\r", ".")
 
 
 def newest_restart():
@@ -303,8 +343,10 @@ def faults():
 
 
 def leg_as_found():
+    st, ap = http(DUT, "/api/settings/autopid")
+    FOUND["autopid"] = bool(isinstance(ap, dict) and ap.get("enabled"))
     oc = wait_ready(20)
-    check("the chip ready and unclaimed as found", oc.get("ready") and oc.get("claim") == "none",
+    check("the chip ready and unclaimed as found (the poller's passing claim aside)", oc.get("ready") and unheld(oc),
           json.dumps({k: oc.get(k) for k in ("ready", "claim", "baud")}))
     FOUND["faults"] = faults()
     cf = chip_faults.chip(FOUND["faults"])
@@ -313,10 +355,8 @@ def leg_as_found():
     check("the report's VTPPSWS reads 10 as found", p == "10", p)
     st, sl = http(DUT, "/api/sleep")
     print("%s sleep: %s" % (now(), json.dumps({k: sl.get(k) for k in ("enabled", "state", "voltage", "sleep_v", "wake_v")}) if isinstance(sl, dict) else sl), flush=True)
-    st, ap = http(DUT, "/api/settings/autopid")
-    enabled = bool(isinstance(ap, dict) and ap.get("enabled"))
-    print("%s AutoPID %s (left as found)" % (now(), "on" if enabled else "off"), flush=True)
-    return enabled
+    print("%s AutoPID %s (left as found)" % (now(), "on" if FOUND["autopid"] else "off"), flush=True)
+    return FOUND["autopid"]
 
 
 def leg_healthy():
@@ -359,12 +399,30 @@ def leg_stand_in():
     ln, detail = probe("VTPPSWS")
     check("the probe reads PPSW %s after the fault" % value, ln is not None and value in str(ln.get("text")), detail)
     wait_ready(20)
-    # the word alone, no naps
-    ln, detail = probe("STSLEEP0")
-    check("STSLEEP0 over the wire answered OK with a prompt (the chip's bytes recorded)",
-          ln is not None and ln.get("prompt") and "OK" in str(ln.get("text")), detail)
-    time.sleep(3)
-    ln, detail = probe("ATI")
+    # the word alone, no naps. The chip must be left alone while it falls
+    # asleep (two to three seconds behind its OK: a word in between undoes
+    # the sleep), and the probe gives the wire back at the prompt. An app's
+    # word holds the poller off for the 10 s behind it.
+    ws = None
+    try:
+        try:
+            ws, ans = app_word("ATI")
+        except Exception as exc:  # noqa: BLE001
+            ans = "no /ws/obd: %s" % exc
+        st, ap = http(DUT, "/api/autopid")
+        paused = bool(isinstance(ap, dict) and (ap.get("stats") or {}).get("paused_client"))
+        on = bool(FOUND.get("autopid"))
+        check("an app's word on /ws/obd is answered%s: the wire is the bench's for the word-alone check"
+              % (", and the poller yields to it" if on else " (AutoPID off: no poller to hold)"),
+              ws is not None and ">" in ans and (paused or not on), "%s, paused_client %s" % (ans, paused))
+        ln, detail = probe("STSLEEP0")
+        check("STSLEEP0 over the wire answered OK with a prompt (the chip's bytes recorded)",
+              ln is not None and ln.get("prompt") and "OK" in str(ln.get("text")), detail)
+        time.sleep(3)
+        ln, detail = probe("ATI")
+    finally:
+        if ws is not None:
+            ws.close()
     silent = ln is not None and not ln.get("prompt") and not str(ln.get("text") or "")
     if value == "2F":
         check("ATI 3 s later gets nothing: the command sleep holds while the device is awake, a UART word does not wake the chip",
@@ -432,7 +490,7 @@ def main():
         print("OBD SLEEP WORD FAIL (no DUT)")
         sys.exit(1)
     try:
-        leg_as_found()
+        FOUND["autopid"] = leg_as_found()
         leg_healthy()
         if not SKIP_PPSW:
             leg_stand_in()
