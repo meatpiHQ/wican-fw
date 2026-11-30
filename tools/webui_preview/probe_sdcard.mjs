@@ -16,6 +16,10 @@ const html = readFileSync(join(here, "preview.html"), "utf-8");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const check = (n, ok, extra) => { console.log((ok ? "PASS " : "FAIL ") + n + (extra ? "  (" + String(extra).slice(0, 200) + ")" : "")); if (!ok) fails++; };
+/* a fixed sleep samples the page at one instant: two checks lost that race
+   (2026-11-30: the page's 3 s read of the device against the mock's 600 ms
+   format, 30 ms apart; the File Manager tile against a fixed 1.8 s). They wait. */
+const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await sleep(100); } return !!fn(); };
 
 function boot(hash, preset) {
   const errs = [];
@@ -105,12 +109,14 @@ function boot(hash, preset) {
     p.click(p.modalBtn("Continue")); await sleep(2000);
     const m = p.modal();
     check("a failed format: the error named, Try again offered", !!m && /The format failed/.test(m.textContent) && /write error at sector 2048/.test(m.textContent) && !!p.modalBtn("Try again") && !!p.modalBtn("Close"), m && m.textContent.slice(0, 200));
-    check("the bar stays for the still unreadable card", !p.bar().hidden);
+    /* the bar hides while the card formats; it is back at the page's next read of the device */
+    check("the bar is there for the still unreadable card (the page's next read at the latest)", await until(() => !p.bar().hidden, 4500));
   }
   { /* the File Manager tile */
     const p = boot("#/files", { sd: "exfat" });
-    await sleep(1800);
-    const tile = p.$$(".fm-mount").find((t) => /\/sd/.test(t.textContent));
+    const sdTile = () => p.$$(".fm-mount").find((t) => /\/sd/.test(t.textContent));
+    await until(() => { const t = sdTile(); return !!t && /not readable/.test(t.textContent); }, 6000);
+    const tile = sdTile() || p.w.document.createElement("div");
     check("File Manager: the SD card tile reads not readable, names the card and what it holds", !!tile && /not readable/.test(tile.textContent) && /SD64G/.test(tile.textContent) && /exFAT/.test(tile.textContent) && !/Insert an SD card/.test(tile.textContent), tile && tile.textContent.slice(0, 200));
     check("the tile carries a Format button at the right and is not greyed out", !!tile && !!tile.querySelector("button") && /Format/.test(tile.querySelector("button").textContent) && !tile.classList.contains("off"));
     p.click(tile.querySelector("button")); await sleep(300);
