@@ -286,6 +286,9 @@
     polls: 1200, groupOn: true,
     files: { "/data/scripts/hello.be": "# hello.be\nlog('hello from the mock')\n" },   /* /api/fs upload/download/delete of small text files (dashboard layout, scripts) */
     scriptBusy: false, runs: 0, checks: 0, stops: 0,   /* the Scripts page */
+    /* the ECU flash lock (2026-11-30): what GET /api/scripts/status?brief=1 says. null: a device
+       without the route (404). releaseKept: the record could not be erased, the lock opens for this start */
+    flashLock: { lock: "idle", commit: "", running: false }, flashStatusReads: 0, flashReleases: [], flashReleaseKept: false,
     gateCalls: 0, loggerFile: "",   /* the dashboard history pauses the gate to read the active file */
     logEpoch: Math.floor(Date.now() / 1000) - 7200,   /* the fresh log files' epoch, fixed at load */
     /* the configuration backup (issue #979, 2026-10-11): /api/backup/*. A probe
@@ -852,6 +855,12 @@
     "/api/scripts": () => J({
       scripts: Object.keys(state.files).filter((p) => p.startsWith("/data/scripts/") && p.endsWith(".be")).map((p) => ({ name: p.slice(14), size: state.files[p].length })),
       dir: "/data/scripts", busy: state.scriptBusy, enabled: !!(S.script_engine && S.script_engine.values.enabled), max_runtime_ms: 10000 }),
+    /* the ECU flash lock, in the brief form the bar on every view asks for (2026-11-30) */
+    "/api/scripts/status": () => {
+      state.flashStatusReads++;
+      if (state.flashLock === null) return J({ error: "mock: no such route" }, 404);
+      return J({ lock: state.flashLock.lock, commit: state.flashLock.commit, running: !!state.flashLock.running });
+    },
     /* the engine's self-description (a subset of the firmware's tables; shapes identical) */
     "/api/scripts/reference": () => J({
       language: "Berry 1.1.0", enabled: !!(S.script_engine && S.script_engine.values.enabled), allow_reflash: false,
@@ -1229,6 +1238,16 @@
       return /syntax/.test((body && body.src) || "") ? J({ ok: false, error: "syntax_error: string:2: unexpected symbol near 'end'\n" }) : J({ ok: true });
     }
     if (method === "POST" && path === "/api/scripts/stop") { state.stops++; return J({ ok: true }); }
+    /* leave a failed (or restart-interrupted) flash's lock: the firmware's answers */
+    if (method === "POST" && path === "/api/scripts/release") {
+      state.flashReleases.push(body);
+      if (!(body && body.ack === true)) return J({ ok: false, error: "{\"ack\": true} confirms the ECU may not start" }, 400);
+      const st = state.flashLock ? state.flashLock.lock : "idle";
+      if (st !== "failed" && st !== "recovery") return J({ ok: false, error: "nothing to release (a running flash is never released)" }, 409);
+      state.flashLock = { lock: "idle", commit: "", running: false };
+      if (state.flashReleaseKept) return J({ ok: true, record_kept: true, note: "released for this start; the record could not be erased (ESP_ERR_NVS_NOT_ENOUGH_SPACE), so the next start locks again" });
+      return J({ ok: true });
+    }
     if (method === "GET" && path === "/api/logger/export") {
       /* the params stream: 120 points, 30 s apart, for the requested name, NDJSON or CSV rows */
       const fmt = S.data_logger && S.data_logger.values.format;

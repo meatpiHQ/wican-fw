@@ -232,6 +232,9 @@ void app_main(void)
     main_boot_init("can_isotp_esp_init", can_isotp_esp_init);
     main_boot_init("uds_manager_init", uds_manager_init);
     main_boot_init("script_engine_init", script_engine_init);
+    /* its ECU flash lock, read from NVS just above, reaches the CAN
+       transmit path, the web server and the sleep entry from here on */
+    main_glue_wire_flash_lock();
     main_boot_init("led_manager_init", led_manager_init);
     main_boot_init("rtc_manager_init", rtc_manager_init);
     main_boot_init("imu_manager_init", imu_manager_init);

@@ -1407,7 +1407,7 @@
     "max_runtime_ms": {
      "type": "integer",
      "minimum": 100,
-     "maximum": 120000
+     "maximum": 3600000
     },
     "allow_reflash": {
      "type": "boolean"
@@ -2419,6 +2419,9 @@
     polls: 1200, groupOn: true,
     files: { "/data/scripts/hello.be": "# hello.be\nlog('hello from the mock')\n" },   /* /api/fs upload/download/delete of small text files (dashboard layout, scripts) */
     scriptBusy: false, runs: 0, checks: 0, stops: 0,   /* the Scripts page */
+    /* the ECU flash lock (2026-11-30): what GET /api/scripts/status?brief=1 says. null: a device
+       without the route (404). releaseKept: the record could not be erased, the lock opens for this start */
+    flashLock: { lock: "idle", commit: "", running: false }, flashStatusReads: 0, flashReleases: [], flashReleaseKept: false,
     gateCalls: 0, loggerFile: "",   /* the dashboard history pauses the gate to read the active file */
     logEpoch: Math.floor(Date.now() / 1000) - 7200,   /* the fresh log files' epoch, fixed at load */
     /* the configuration backup (issue #979, 2026-10-11): /api/backup/*. A probe
@@ -2985,6 +2988,12 @@
     "/api/scripts": () => J({
       scripts: Object.keys(state.files).filter((p) => p.startsWith("/data/scripts/") && p.endsWith(".be")).map((p) => ({ name: p.slice(14), size: state.files[p].length })),
       dir: "/data/scripts", busy: state.scriptBusy, enabled: !!(S.script_engine && S.script_engine.values.enabled), max_runtime_ms: 10000 }),
+    /* the ECU flash lock, in the brief form the bar on every view asks for (2026-11-30) */
+    "/api/scripts/status": () => {
+      state.flashStatusReads++;
+      if (state.flashLock === null) return J({ error: "mock: no such route" }, 404);
+      return J({ lock: state.flashLock.lock, commit: state.flashLock.commit, running: !!state.flashLock.running });
+    },
     /* the engine's self-description (a subset of the firmware's tables; shapes identical) */
     "/api/scripts/reference": () => J({
       language: "Berry 1.1.0", enabled: !!(S.script_engine && S.script_engine.values.enabled), allow_reflash: false,
@@ -3362,6 +3371,16 @@
       return /syntax/.test((body && body.src) || "") ? J({ ok: false, error: "syntax_error: string:2: unexpected symbol near 'end'\n" }) : J({ ok: true });
     }
     if (method === "POST" && path === "/api/scripts/stop") { state.stops++; return J({ ok: true }); }
+    /* leave a failed (or restart-interrupted) flash's lock: the firmware's answers */
+    if (method === "POST" && path === "/api/scripts/release") {
+      state.flashReleases.push(body);
+      if (!(body && body.ack === true)) return J({ ok: false, error: "{\"ack\": true} confirms the ECU may not start" }, 400);
+      const st = state.flashLock ? state.flashLock.lock : "idle";
+      if (st !== "failed" && st !== "recovery") return J({ ok: false, error: "nothing to release (a running flash is never released)" }, 409);
+      state.flashLock = { lock: "idle", commit: "", running: false };
+      if (state.flashReleaseKept) return J({ ok: true, record_kept: true, note: "released for this start; the record could not be erased (ESP_ERR_NVS_NOT_ENOUGH_SPACE), so the next start locks again" });
+      return J({ ok: true });
+    }
     if (method === "GET" && path === "/api/logger/export") {
       /* the params stream: 120 points, 30 s apart, for the requested name, NDJSON or CSV rows */
       const fmt = S.data_logger && S.data_logger.values.format;
@@ -3844,6 +3863,16 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-of
 /* the SD card bar (2026-10-25): a card that does not answer at all reads as a fault */
 #sdbar.dead{background:var(--danger-tint);border-bottom-color:color-mix(in srgb,var(--danger) 35%,transparent)}
 #sdbar.dead svg{color:var(--danger)}
+/* the ECU flash lock bar (2026-11-30): a script is writing an ECU (a warning),
+   or a flash did not finish and the vehicle bus is locked (a fault) */
+#flashbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:9px 32px;font-size:13px;font-weight:550;
+  color:var(--text-2);background:var(--warning-tint);border-bottom:1px solid color-mix(in srgb,var(--warning) 35%,transparent)}
+#flashbar[hidden]{display:none}
+#flashbar svg{width:16px;height:16px;flex:none;color:var(--warning)}
+#flashbar b{color:var(--text)}
+#flashbar .sb-hold{margin-left:auto;white-space:nowrap}
+#flashbar.dead{background:var(--danger-tint);border-bottom-color:color-mix(in srgb,var(--danger) 35%,transparent)}
+#flashbar.dead svg{color:var(--danger)}
 /* the new-car bar (2026-10-26): the live tables belong to a car whose setup never finished */
 #vehbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:9px 32px;font-size:13px;font-weight:550;
   color:var(--text-2);background:var(--warning-tint);border-bottom:1px solid color-mix(in srgb,var(--warning) 35%,transparent)}
@@ -4392,7 +4421,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
     </button>
   </header>
   <nav class="app-nav" id="menu"></nav>
-  <main class="content"><div id="sleepbar" role="status" hidden></div><div id="nlbar" role="status" hidden></div><div id="sdbar" role="status" hidden></div><div id="vehbar" role="status" hidden></div><div class="page" id="view"><div class="loading"><div class="spinner"></div></div></div></main>
+  <main class="content"><div id="sleepbar" role="status" hidden></div><div id="nlbar" role="status" hidden></div><div id="sdbar" role="status" hidden></div><div id="flashbar" role="status" hidden></div><div id="vehbar" role="status" hidden></div><div class="page" id="view"><div class="loading"><div class="spinner"></div></div></div></main>
 </div>
 <div id="offline"><span class="d"></span><span id="offtx"></span></div>
 <div id="toasts"></div>
@@ -4800,6 +4829,54 @@ const sdFormatLink=txt=>h("a",{href:"#",class:"sd-fmt-link",onclick:e=>{e.preven
 function sdRowValue(mountedWord){const s=sdSummary();if(!sdAttention(s))return mountedWord;
   if(s.state==="failed")return h("span",{class:"rowflex",style:"gap:8px;flex-wrap:wrap;align-items:center"},chip(sdShort(s),"crit"),h("span",{class:"help"},s.reason));
   return h("span",{class:"rowflex",style:"gap:8px;flex-wrap:wrap;align-items:center"},chip(sdShort(s),"warn"),sdFormatLink());}
+/* the ECU flash lock bar (2026-11-30). A script that flashes an ECU locks the
+   device from its point of no return (the script engine's flash_commit()). A
+   run that fails, or a restart in the middle, keeps the vehicle bus locked
+   until a recovery run ends well or somebody releases the lock: no polling,
+   no OBD app, and until now no word of it on any page. The script engine's
+   own status says it, in its brief form; asked at the start, when the device
+   comes back and every 30 s. A device without the route shows nothing. */
+const flashLock={st:null,at:0,busy:false};
+async function refreshFlashLock(){
+  flashLock.at=Date.now();
+  const s=await tryGet("/api/scripts/status?brief=1");
+  flashLock.st=s&&typeof s.lock==="string"?s:null;paintFlashBar();
+}
+function flashLockWords(s){
+  const label=s.commit?" (\""+s.commit+"\")":"";
+  if(s.lock==="committed")return{lead:"A script is writing an ECU"+label+".",why:" Settings cannot be saved and WiCAN cannot be restarted until it ends."};
+  return{lead:"An ECU flash did not finish"+label+".",why:" The vehicle bus is locked: no polling and no OBD apps until the flashing tool recovers it, or you release the lock."};
+}
+function paintFlashBar(){
+  const el=$("#flashbar");if(!el)return;
+  const s=flashLock.st;
+  const on=conn.state==="online"&&!!s&&s.lock!=="idle";
+  el.hidden=!on;if(!on){el.dataset.kind="";return;}
+  const kind=s.lock+":"+(s.commit||"");
+  if(el.dataset.kind===kind)return;
+  el.dataset.kind=kind;
+  const writing=s.lock==="committed";
+  el.classList.toggle("dead",!writing);
+  const w=flashLockWords(s);
+  el.replaceChildren(ic("alert"),h("span",{},h("b",{},w.lead),h("span",{class:"sb-why"},w.why)),
+    writing?null:h("button",{class:"btn sm sb-hold",onclick:flashReleaseDialog},"Release…"));
+}
+function flashReleaseDialog(){
+  const s=flashLock.st||{};
+  const what=(s.lock==="recovery"?"WiCAN restarted while a script was writing an ECU":"A script started writing an ECU and did not finish")+(s.commit?" (\""+s.commit+"\")":"")+". That ECU may not start.";
+  modal({title:"Release the lock?",
+    body:h("div",{},h("p",{},what),
+      h("p",{},"The flashing tool that started it can usually finish the job: run its recovery first. Releasing leaves the ECU as it is and opens the vehicle bus again.")),
+    actions:[{label:"Cancel"},{label:"Release the lock",kind:"danger",fn:flashRelease}]});
+}
+async function flashRelease(){
+  if(flashLock.busy)return;flashLock.busy=true;
+  try{const r=await api("/api/scripts/release",{method:"POST",body:{ack:true}});
+    if(r&&r.record_kept)modal({title:"Released for now",body:r.note||"The lock is open until the next restart.",actions:[{label:"OK",kind:"pri"}]});
+    else toast("Lock released","ok");
+  }catch(e){toast("Not released: "+(e.message||"the device refused"),"err");}
+  flashLock.busy=false;refreshFlashLock();
+}
 function paintSdBar(){
   const el=$("#sdbar");if(!el)return;
   const s=sdSummary();
@@ -5053,8 +5130,8 @@ function setConn(s,txt){
   if(s==="online"||s==="connecting")off.style.display="none";
   else{off.style.display="flex";off.dataset.k=s==="reboot"?"reboot":"offline";$("#offtx").textContent=txt||"Device offline, reconnecting…";}
   paintPill();paintSleepSoon();
-  if(prev==="reboot"&&s==="online"){toast("Device back online","ok");refreshSleep();route();}
-  else if(prev==="offline"&&s==="online"){refreshSleep();route();}
+  if(prev==="reboot"&&s==="online"){toast("Device back online","ok");refreshSleep();refreshFlashLock();route();}
+  else if(prev==="offline"&&s==="online"){refreshSleep();refreshFlashLock();route();}
 }
 async function refreshSettingsList(){const list=await tryGet("/api/settings");if(list&&list.components)conn.settings=list.components;}
 /* a request that dies with the connection is the restart itself; a 409 is the
@@ -5067,6 +5144,8 @@ async function ping(){
     conn.wifi=await tryGet("/api/wifi/status");
     paintApWarn();paintNlBar();paintSdBar();paintVehBar();
     setConn("online");
+    /* the ECU flash lock: at the start and every 30 s (setConn asks behind a restart) */
+    if(Date.now()-flashLock.at>30000)refreshFlashLock();else paintFlashBar();
     /* under the sleep voltage, or a countdown on the bar: keep it honest */
     if((st&&st.bits&&st.bits.wake_voltage_ok===false)||sleepSoon.cause!=="none")refreshSleep();
   }catch{if(conn.state==="reboot"&&Date.now()<conn.rebootUntil){/*hold*/}

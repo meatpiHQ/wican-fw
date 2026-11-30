@@ -56,3 +56,14 @@ void main_glue_wire_factory_reset(void);
  *  hold. The restart route answers 409 meanwhile, every restart the
  *  firmware plans itself waits for the write to end. */
 void main_glue_wire_restart_hold(void);
+
+/** The script engine's ECU flash lock (2026-11-27) reaches the rest of the
+ *  device through three gates, wired here since 2026-11-30 (the script
+ *  engine's init called the three setters itself): only the script runner
+ *  transmits on the CAN bus while the lock holds, changes over HTTP are
+ *  refused while a script is past its flash_commit(), and no sleep entry
+ *  starts under such a run (the restart hold above asks the same
+ *  question). Right behind script_engine_init(), which has read the lock's
+ *  record by then, and before any component starts: a start that follows a
+ *  restart in the middle of a flash is locked from its first frame. */
+void main_glue_wire_flash_lock(void);

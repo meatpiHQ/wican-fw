@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -1152,6 +1152,7 @@ function Show-Inventory {
     Write-Host '  slcan      - slcan over TCP 3333 (2026-10-16): first the trap (the server on with no connection row: client connected, nothing arrives, the W line and bridge:null say why), then the bridged path: python-can on the PC and on rpi001, slcand + SocketCAN, the /ws/can monitor beside the TCP client, exactly-N with PCAN as the generator, TX both ways, restore (2 to 3 planned restarts, ~3 min)'
     Write-Host '  canmax     - the most frames a CAN bus can carry (2026-11-18): the bus kept full (one frame after the other) at 500 and 1000 kbit/s with three frame shapes (8 data bytes, no data = the most frames, 29-bit), exactly N frames each; the CAN driver must count every one and a slcan client on TCP 3333 must get every one, once and in order; the most classic CAN can carry (20,833 frames a second at 1000 kbit/s) is above what the unit takes, and there every lost frame must be in a counter (needs: PCAN on the DUT bus (WICAN_PCAN_DUT) + ECU sim v2 + rpi001; prints CAN MAX RATE PASS; about 3 min, three planned restarts)'
     Write-Host '  mqttbatch  - CAN over MQTT with a small batch on a busy bus (2026-11-18): every MQTT message is one JSON object, every frame once and in order, and a loss on this path is on /api/bridges (losses) (needs: the PCAN on the unit''s bus, rpi001 with mosquitto; prints MQTT CAN BATCH PASS; ~2 min, four planned restarts)'
+    Write-Host '  flashlock  - the script engine''s ECU flash lock on the device (2026-11-30, meatpi-components pull request 18 and our four points on top): a committed run refuses changes with 423 and other senders at the transmit gate and the chip''s bus lock, the chip''s own words still pass; a failed flash keeps the bus locked and the device manageable; the chip is put to sleep by its word under a held lock; a restart comes back in recovery; release with the acknowledgement; Stop inside a 20 s wait ends the run within 1.5 s; a recovery run opens the lock; a sleep entry waits while a flash is being written (needs: the unit''s own CAN node on, the simulator answering 7E0 01 00; prints FLASH LOCK PASS; ~1.5 min, four planned restarts, two test sleeps of 8 s; -SkipSleep leaves those out)'
     Write-Host '  canbusoff  - the CAN transmitter after bus-off, again and again (2026-11-18): 18 real bus-offs made with the PCAN, every frame sent or counted lost after each, 20 frames on the bus after the last, no reset of the unit (needs: the PCAN on the unit''s bus; prints CAN BUSOFF SLOTS PASS; ~40 s; it logs one E line per bus-off on purpose)'
     Write-Host '  logtail    - the TCP log tail and a client whose link stalls (2026-11-18): ACKs late by 2 s cost nothing, by 8 s cost lines that are counted, a client that keeps up is not held back, a client that takes nothing for 10 s is closed with a line in the log (needs: rpi001 with sudo, tc netem, nft; prints LOG TAIL STALL PASS; ~3.5 min, two planned restarts)'
     Write-Host '  usbobd     - the usb_obd jack as a pipe (2026-11-18): a short write from the PC is on its way in 2 ms, every byte of a stream arrives, the bytes the UART loses during a flash write are counted (rx_overruns) (needs: the unit''s USB-C cabled to this PC; prints USB OBD PIPE PASS, or SKIP without the cable; ~50 s, two planned restarts)'
@@ -1677,6 +1678,35 @@ try {
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
+                }
+            }
+        }
+        'flashlock' {
+            # The script engine's ECU flash lock (2026-11-30): the contract of
+            # meatpi-components pull request 18 (a committed run locks the
+            # device, a failed one keeps the bus locked, a restart comes back
+            # in recovery, release wants an acknowledgement) and the four
+            # points our review fixed on top (the chip's own words pass the
+            # bus lock, sleep word included; a failed flash leaves the device
+            # manageable; Stop is served inside a long wait). The simulator
+            # answers the script's 7E0 01 00 on the unit's bus. No console
+            # capture: the test sleeps' naps kill the port. Four planned
+            # restarts (the staged settings, two wakes, the restore): the
+            # second wake is leg F, a sleep entry that waited for a flash
+            # being written (the sleep manager's busy check, the third gate).
+            Invoke-Stage 'ECU flash lock of the script engine' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18081')
+                    if ($SkipSleep) { $benchArgs += '--skip-sleep' }
+                    $out = & $py -u "$repo\tools\testbench\obd\flash_lock_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'flashlock' $out
+                    if (-not ($out | Select-String -Quiet '^FLASH LOCK PASS')) { throw 'no FLASH LOCK PASS (can_manager enabled on the unit? the simulator answering on its bus? the script engine''s routes there?)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
             }
         }

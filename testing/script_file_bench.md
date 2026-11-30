@@ -32,3 +32,5 @@ deleted, no unexpected reset, no E line of `script_engine` / `flash_jobs` /
   legs, the engine back off, no own E line, `httpd` headroom 8932 B, internal floor
   49,572 B. The run before it had passed every functional leg and failed its own reset
   count (the baseline status read after the staging restart: fixed).
+
+- 2026-11-30, between 13:45 and 13:47, on the image with meatpi-components pull request 18 and our changes on top (the script engine's ECU flash lock; sha256 `511a0474...135a4400`): **`SCRIPT FILE PASS`**, 6 marshalled jobs, `httpd` headroom 8844 B, internal floor 42,760 B.

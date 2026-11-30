@@ -57,6 +57,8 @@ The other stages on that image (2026-11-26, 00:11 to 00:31): `multibus` 135 chec
 
 Not on a bench: the Bluetooth jack's `peers` (one line in the glue, `ble_manager_is_connected()`), and the USB serial jack, which has none and keeps the two minutes.
 
+**2026-11-30 13:47, meatpi-components pull request 18 (the ECU flash lock) with our changes on top, image sha256 `511a0474...135a4400`: PASS, 49 of 49 with `-SkipCap`**, 226 s (`test-reports/2026-11-30_1347_appchip.md`). The lock's check sits in front of both ways into the chip (an app's bytes, the firmware's own requests); with no lock held it lets everything through: every app's first command was answered (13 of 13), no E line, no fault.
+
 ## Traps
 
 - **The simulator answers 7E0, 7E2 and 7E3 only.** A row on 7E1 gets `NO DATA`, and half the bench's rows then fail (the first cut of the table, 2026-11-25).

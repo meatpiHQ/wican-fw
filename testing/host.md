@@ -10,6 +10,38 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-11-30 13:02 and 13:12, `.\test.ps1 host obd_chip`: PASS, 83 tests (3 new); `host script_engine`:
+PASS, 51 tests (15 new)** (`test-reports/2026-11-30_1302_host_obd_chip.md`,
+`2026-11-30_1312_host_script_engine.md`). The ECU flash lock of the script engine (meatpi-components
+pull request 18, by bachajon) with our fixes on top; the device half and its records are in
+[flashlock.md](flashlock.md). `sleep_manager` is at 34 with the pull request's two tests (the busy check).
+Run again 14:24 to 14:27 on the final code, all PASS: `script_engine` 51, `obd_chip` 83,
+`can_manager` 53, `sleep_manager` 34, `http_server_manager` 27
+(`test-reports/2026-11-30_1424_host_script_engine.md` to `2026-11-30_1426_host_http_server_manager.md`).
+
+The pull request's, in `script_engine`'s `test_flash.c` (11): the lock's states and their strings, the transmit
+rule, the HTTP rule, the ISO-TP framing of the flash transport. In `obd_chip`'s `test_bus_lock.c`
+(1): a request is refused while the lock is held.
+
+Ours, on top:
+
+- `obd_chip`, `test_bus_lock_lets_the_chips_own_words_through` and `test_bus_lock_word_classes`:
+  `obd_parse_bus_lock_refuses()`. Under the lock a request, a protocol switch and the wake-up
+  message words are kept from the chip; `STSLEEP0`, `ATI`, `ATWS`, the reads and the resets pass.
+  The lock refused every word before: a unit with a held lock could not put its chip to sleep by
+  command.
+- `script_engine`, `test_lock_http_gate` (rewritten) and
+  `test_lock_http_gate_leaves_a_failed_flash_manageable`: `se_lock_http_allowed()` refuses changes
+  only while a run is writing (`committed`), not in `failed` or `recovery`.
+- `test_lock_record_verdict`: `se_lock_record_found()`. A record that reads, and a record that
+  fails to read, lock the start; "not found" and a device with no NVS at all do not (a unit
+  without NVS used to start locked for good).
+- `test_lock_refused_commit_keeps_a_held_locks_record`: a commit refused while a lock is held
+  must not erase that lock's record.
+- `test_run_budget_long_only_for_async_runs`: `se_run_budget_ms()`. A synchronous run (it holds
+  an HTTP worker) is capped at 120 s whatever `max_runtime_ms` says; an async one gets the
+  setting.
+
 **2026-11-27 12:48, `.\test.ps1 host autopid`: PASS, 209 tests (1 new)**
 (`test-reports/2026-11-27_1248_host_autopid.md`; the same sources green at 12:27 too), a
 parameter's `min` / `max` written as a string is a bound. Every published vehicle profile writes

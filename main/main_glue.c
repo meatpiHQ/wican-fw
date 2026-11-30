@@ -21,17 +21,20 @@
 #include "battery_monitor.h"
 #include "ble_manager.h"
 #include "button_manager.h"
+#include "can_manager.h"
 #include "cmdline_manager.h"
 #include "data_logger.h"
 #include "external_storage.h"
 #include "filesystem.h"
 #include "fw_update.h"
 #include "ha_webhooks.h"
+#include "http_server_manager.h"
 #include "led_manager.h"
 #include "obd_chip.h"
 #include "ota_manager.h"
 #include "restart_tracker.h"
 #include "script_engine.h"
+#include "sleep_manager.h"
 #include "usb_acm_cli.h"
 #include "espnetlink_link.h"
 #include "wifi_manager.h"
@@ -561,4 +564,23 @@ static const char *restart_hold(void)
 void main_glue_wire_restart_hold(void)
 {
     restart_tracker_set_hold(restart_hold);
+}
+
+/* ---- the script engine's ECU flash lock reaches the rest of the device ------------ */
+
+/* GET, HEAD and OPTIONS change nothing: the script engine is asked about
+   the rest (it refuses them while a script is past its flash_commit()) */
+static bool flash_lock_http_gate(int method, const char *uri)
+{
+    bool read_only = method == HTTP_GET || method == HTTP_HEAD ||
+                     method == HTTP_OPTIONS;
+
+    return script_engine_http_allowed(read_only, uri);
+}
+
+void main_glue_wire_flash_lock(void)
+{
+    can_manager_set_tx_gate(script_engine_tx_allowed);
+    (void)http_server_manager_set_lock_gate(flash_lock_http_gate);
+    sleep_manager_set_busy_check(script_engine_busy_reason);
 }
