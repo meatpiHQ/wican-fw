@@ -1,18 +1,69 @@
 {
   "car_model": "VW: e-Up",
+  "note": "Same platform as the Seat Mii electric and Skoda Citigo-e iV. Each PID sets its own request and response header, because the profile reads both the battery management (7E5/7ED) and the charge management (765/7CF) ECUs.",
   "init": "ATSP6;ATST96;",
   "pids": [
     {
       "pid": "22028C1",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
       "parameters": {
         "SOC": "B4/2.5"
       }
     },
     {
       "pid": "2202BD",
-      "pid_init": "ATSH7E5;",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
       "parameters": {
         "ODOMETER": "((B6*65536)+(B7*256)+B9)"
+      }
+    },
+    {
+      "pid": "221E3B",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
+      "parameters": {
+        "HV_V": "[B4:B5]/4"
+      }
+    },
+    {
+      "pid": "221E3D",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
+      "parameters": {
+        "HV_A": "(2044-[B4:B5])/4"
+      }
+    },
+    {
+      "pid": "222A0B",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
+      "parameters": {
+        "BATT_TEMP": "[S4:S5]/64"
+      }
+    },
+    {
+      "pid": "221E33",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
+      "parameters": {
+        "HV_C_V_MAX": "[B4:B5]/4096"
+      }
+    },
+    {
+      "pid": "221E34",
+      "pid_init": "ATSH7E5;ATCRA7ED;",
+      "parameters": {
+        "HV_C_V_MIN": "[B4:B5]/4096"
+      }
+    },
+    {
+      "pid": "221DD0",
+      "pid_init": "ATSH765;ATCRA7CF;",
+      "parameters": {
+        "SOC_D": "B4/2"
+      }
+    },
+    {
+      "pid": "221DDA",
+      "pid_init": "ATSH765;ATCRA7CF;",
+      "parameters": {
+        "CHARGER_CONNECTED": "B5:0"
       }
     }
   ]
