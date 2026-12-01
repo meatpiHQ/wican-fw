@@ -71,7 +71,14 @@
     if (sp && !sp.t0) sp.t0 = Date.now();
     const left = sp ? Math.max(0, Math.ceil(sp.in_s - (Date.now() - sp.t0) / 1000)) : 0;
     const hold = sp && state.holdUntil > Date.now() ? Math.ceil((state.holdUntil - Date.now()) / 1000) : 0;
-    return { enabled: sm.enabled !== false, state: sp && sm.enabled !== false ? "low_voltage" : "normal", voltage: state.batteryV,
+    /* a client's requests (2026-12-01): state.keepAwake = { until: ms, by } is a
+       keep-awake lease; a sleep that was asked for is state.sleepPending =
+       { cause: "request", in_s, wake_after_s, by } */
+    const ka = state.keepAwake && state.keepAwake.until > Date.now() ? state.keepAwake : null;
+    const asked = sp && sp.cause === "request" ? sp : null;
+    return { enabled: sm.enabled !== false, state: sp && !asked && sm.enabled !== false ? "low_voltage" : "normal", voltage: state.batteryV,
+      keep_awake_s: ka ? Math.ceil((ka.until - Date.now()) / 1000) : 0, keep_awake_by: ka ? ka.by || "" : "",
+      wake_after_s: asked ? asked.wake_after_s || 0 : 0, request_by: asked ? asked.by || "" : "",
       sleep_v: (sm.sleep_mv || 13100) / 1000, wake_v: (sm.wake_mv || 13200) / 1000, naps: 0,
       pending: sp ? sp.cause : "none", sleep_in_s: left, critical_v: 11.9, critical_s: 300,
       hold_s: hold, holds_left: 3 - state.holds, holds_max: 3,
@@ -247,6 +254,7 @@
     tryPosts: 0,
     holds: 0,                 /* POST /api/sleep/hold presses this boot (three allowed) */
     holdUntil: 0,
+    keepAwake: null,          /* a client's keep-awake lease: { until: ms, by } (2026-12-01) */
     /* the CAN link and autopid's bus guard (2026-10-03): null = a healthy 500k bus, nothing parked */
     canLink: (window.__mockPreset || {}).can || null,
     busGuard: (window.__mockPreset || {}).busGuard || null,
@@ -582,7 +590,7 @@
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
       vehicle: vehicleSummary(),
-      bits: { awake: true, sleep: false, sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !state.sleepPending, eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
+      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
       network_connected: true, uptime: "02:14:09", version: "v6.0.0-preview", partition: "ota_0",
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */

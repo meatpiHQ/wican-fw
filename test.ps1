@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -574,7 +574,7 @@ function Invoke-BenchCheck {
     if ($b.TwinActive.Count -gt 0) { $apTxt += " + TWIN $($b.TwinActive -join '/')" }
     Write-Host "bench: serial=$serialTxt  pi=$($b.PiOk)  dut=$dutTxt  broker=$($b.Broker)  ncm=$($b.UsbNcm)  ap=$apTxt" -ForegroundColor Cyan
     Write-Host "bench: $wiring; ecu_sim=$simTxt (console $ecuTxt)  supply=$supplyTxt" -ForegroundColor Cyan
-    if (-not $b.Supply -and $What -in @('sleep', 'sleepmatrix', 'mqttstatus', 'crashnote', 'logclock', 'sleeptrig', 'release', 'usbdetach', 'habackfill', 'attpstore')) {
+    if (-not $b.Supply -and $What -in @('sleep', 'sleepmatrix', 'mqttstatus', 'sleepapi', 'hasleep', 'crashnote', 'logclock', 'sleeptrig', 'release', 'usbdetach', 'habackfill', 'attpstore')) {
         Write-Host "bench: WARNING the DUT's supply (ECU sim v2 /api/power) did not answer: this stage moves or reads it" -ForegroundColor Yellow
     }
     # a warning for what needs a look: resets added since the last look, a
@@ -1152,6 +1152,7 @@ function Show-Inventory {
     Write-Host '  slcan      - slcan over TCP 3333 (2026-10-16): first the trap (the server on with no connection row: client connected, nothing arrives, the W line and bridge:null say why), then the bridged path: python-can on the PC and on rpi001, slcand + SocketCAN, the /ws/can monitor beside the TCP client, exactly-N with PCAN as the generator, TX both ways, restore (2 to 3 planned restarts, ~3 min)'
     Write-Host '  canmax     - the most frames a CAN bus can carry (2026-11-18): the bus kept full (one frame after the other) at 500 and 1000 kbit/s with three frame shapes (8 data bytes, no data = the most frames, 29-bit), exactly N frames each; the CAN driver must count every one and a slcan client on TCP 3333 must get every one, once and in order; the most classic CAN can carry (20,833 frames a second at 1000 kbit/s) is above what the unit takes, and there every lost frame must be in a counter (needs: PCAN on the DUT bus (WICAN_PCAN_DUT) + ECU sim v2 + rpi001; prints CAN MAX RATE PASS; about 3 min, three planned restarts)'
     Write-Host '  mqttbatch  - CAN over MQTT with a small batch on a busy bus (2026-11-18): every MQTT message is one JSON object, every frame once and in order, and a loss on this path is on /api/bridges (losses) (needs: the PCAN on the unit''s bus, rpi001 with mosquitto; prints MQTT CAN BATCH PASS; ~2 min, four planned restarts)'
+    Write-Host '  sleepapi   - a client''s sleep requests (2026-12-01, Ali: apps and Home Assistant keep the device awake, put it to sleep, put it to sleep with a wake time, and hear that it is going to sleep): what is refused (a sleep without a wake time above the wake voltage, times out of range); a keep-awake lease asked for ahead holds the 1 min sleep delay, is renewed shorter and runs out by itself; one ended by its owner; under the critical floor a lease of an hour does not move the floor''s 5 min; a sleep with a wake time asked for above the wake voltage sleeps at 14 V and comes back at its time (timer_wake), or earlier once the battery dropped and rose; a sleep without a wake time with sleep mode off; and in every leg the last push to a stand-in for Home Assistant says sleeping with the cause and the wake time; a stand-in that answers that push late: asleep when the push''s own 6 s are over, no E line (needs: the ECU sim v2 supply, rpi001 with python3; prints SLEEP API PASS; ~15 min, ten planned restarts; -DriveArgs ''--skip-floor'' drops the floor leg, ''--only A,E'' picks legs)'
     Write-Host '  mqttstatus - the MQTT status topic says offline when the unit ends its broker session itself (2026-11-30, GitHub issue 1111: the topic kept online through a sleep): offline then online across a planned restart, a retained offline by the sleep entry and while the unit sleeps, online after the wake, and with the broker frozen for 7 s a restart that waits its 2 s, says so at W and logs no E line (needs: the ECU sim v2 supply, rpi001 with mosquitto and sudo -n, the unit''s mqtt_manager on that broker; prints MQTT STATUS PASS; ~3 min, four planned restarts)'
     Write-Host '  flashlock  - the script engine''s ECU flash lock on the device (2026-11-30, meatpi-components pull request 18 and our four points on top): a committed run refuses changes with 423 and other senders at the transmit gate and the chip''s bus lock, the chip''s own words still pass; a failed flash keeps the bus locked and the device manageable; the chip is put to sleep by its word under a held lock; a restart comes back in recovery; release with the acknowledgement; Stop inside a 20 s wait ends the run within 1.5 s; a recovery run opens the lock; a sleep entry waits while a flash is being written (needs: the unit''s own CAN node on, the simulator answering 7E0 01 00; prints FLASH LOCK PASS; ~1.5 min, four planned restarts, two test sleeps of 8 s; -SkipSleep leaves those out)'
     Write-Host '  canbusoff  - the CAN transmitter after bus-off, again and again (2026-11-18): 18 real bus-offs made with the PCAN, every frame sent or counted lost after each, 20 frames on the bus after the last, no reset of the unit (needs: the PCAN on the unit''s bus; prints CAN BUSOFF SLOTS PASS; ~40 s; it logs one E line per bus-off on purpose)'
@@ -1186,6 +1187,7 @@ function Show-Inventory {
     Write-Host '  pushreply  - Settings in the reply to a push (2026-11-14): a stand-in for Home Assistant on the Pi answers the DUT''s pushes with webhook settings; taken and reported as the new revision, the same again without a flash write, refused when not JSON, too long, a bad field, pinned, or from a server a registration would not be taken from (plain http or https by IP to a public address); the revision gone after a change through the settings route; restored afterwards (~7 min, 3 planned restarts; -Untrusted adds the station''s network marked untrusted, the DUT''s USB-C on this PC, 3 more restarts)'
     Write-Host '  habackfill - Store and forward (2026-11-06): a drive recorded on the SD card as JSON lines reaches the bench Home Assistant''s long-term statistics once the pushes return, through the export route and its cursor; the Catch up history button, nothing imported twice, the sleep countdown pushed out while the log is read (the supply at 12.5 V), everything restored (~12 min, 2 planned restarts; needs the bench HA on rpi001, the simulator answering 010C, internal/bench_ha_credentials.json)'
     Write-Host '  hadrive    - A drive in real time, start to finish (2026-11-22, the users'' reports of holes after a drive): at home on the bench AP, the AP off for the drive while ECU sim v2 plays a drive profile, home again, the integration''s pull, the follow-up past the hour; then every value set in the simulator against what the WiCAN recorded against what Home Assistant holds (hourly statistics, states), per parameter and per period, with a chart per parameter in report.html; -DriveArgs takes the bench''s own arguments (drive length, trips, a park with the supply down, the settle, Home Assistant''s unit system); prints HA DRIVE PASS (the default: 3 min at home, 20 min away, then up to an hour for the hour to end; 2 planned restarts; needs the P4 bench AP, ECU sim v2, the fresh Home Assistant on rpi001)'
+    Write-Host '  hasleep    - Home Assistant and the sleep requests (2026-12-01, Ali: Home Assistant keeps the device awake, puts it to sleep, puts it to sleep with a wake time, and knows that it goes to sleep): on a real Home Assistant on rpi001 and the bench unit, the integration''s Keep awake switch holds a 15 min lease on the device, the unit under the sleep voltage stays awake under it and Home Assistant says countdown; switched off, the unit sleeps within seconds and Home Assistant says asleep and not connected within seconds of that, with one info line and nothing at warning or error; the wake; wican.sleep with a wake time at 14 V comes back as timer_wake; the Sleep now button at 14 V is refused in plain words; a keep-awake asked for while the unit sleeps is set after its first push (needs: the ECU sim v2 supply, a Home Assistant on rpi001, -DriveArgs ''--integration <folder>'' for the integration under test; prints HA SLEEP PASS; ~6 min, two planned restarts and three wakes)'
     Write-Host '  hapassword - Home Assistant and a device with its admin password on (issue #1106, 2026-11-29): the bench switches the password on, adds the device to the Home Assistant on rpi001 (the config flow asks for the password, a wrong one is refused, the right one is exchanged for an app token: the entry keeps the token and no password), the probe finds firmware 6, the webhook registers, the Catch up history button imports a seeded hour exactly; then the token is revoked on the device: ONE re-authentication flow, the capabilities kept, no unreachable repair, the pushes go on, the dialog takes the password and the catch-up runs again; removing the entry gives the token back; -DriveArgs takes the bench''s arguments (--integration <folder> runs a copy of the integration under test, --ha-install bench|fresh); prints HA PASSWORD PASS (2 planned restarts, ~8 min; needs ECU sim v2 answering 010C and a Home Assistant on rpi001)'
     Write-Host '  espnleasy  - the ESPNetLink easy-setup surfaces on the DUT (2026-10-13): the usb summary on /api/status against /api/espnetlink, the sim_pin key (a no-op PUT, no restart), the UI doors in the served page, the GPS hint counting away from home (ap off on the P4 for 100 s, home again) (~6 min; needs the P4 daemon)'
     Write-Host '  espnlapn   - the carrier settings relay in the USB modes (2026-10-28): a bench APN set on the WiCAN reaches the dongle through the share pass (one planned dongle restart), a plain WiCAN restart writes nothing, the APN restored as found and the LTE back (~8 min, 3 to 4 planned WiCAN restarts, 2 dongle restarts; the dongle on the connector in a USB mode with its console on; its LTE is down while the bench APN is on it)'
@@ -1703,6 +1705,36 @@ try {
                     $out = & $py -u "$repo\tools\testbench\sleep\mqtt_status_bench.py" --dut 'localhost:18081' --pi $BenchHost 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'mqttstatus' $out
                     if (-not ($out | Select-String -Quiet '^MQTT STATUS PASS')) { throw 'no MQTT STATUS PASS (mqtt_manager enabled and pointed at the Pi''s broker? the ECU sim v2 supply answering? mosquitto clients on the Pi?)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                }
+            }
+        }
+        'sleepapi' {
+            # A client's sleep requests (2026-12-01, Ali: apps and Home
+            # Assistant keep the device awake, put it to sleep, put it to
+            # sleep with a wake time, and hear that it is going to sleep).
+            # The bench is the client: it calls POST / DELETE
+            # /api/sleep/keep_awake and POST /api/sleep/now through the
+            # tunnel, moves the battery voltage with the simulator's supply,
+            # reads "asleep" from the supply current and the pushes on a
+            # receiver on the Pi that stands in for Home Assistant. No
+            # console capture: what the unit said on its way down is read
+            # from its log ring after the wake. Ten planned restarts (seven
+            # of them wakes), the settings, the webhook and the supply back
+            # as found. -DriveArgs carries the bench's own arguments
+            # (--skip-floor, --only A,E).
+            Invoke-Stage 'sleep requests of a client: keep awake, sleep now, a wake time' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18081', '--pi', $BenchHost, '--pi-ip', '10.42.1.1')
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\sleep\sleep_api_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'sleepapi' $out
+                    if (-not ($out | Select-String -Quiet '^SLEEP API PASS')) { throw 'no SLEEP API PASS (the ECU sim v2 supply answering? python3 on the Pi and its port 8199 free? the DUT on the bench AP? testing/sleepapi.md)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
@@ -2679,6 +2711,36 @@ try {
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
+                }
+            }
+        }
+        'hasleep' {
+            # Home Assistant and the sleep requests (2026-12-01, Ali: Home
+            # Assistant keeps the device awake, puts it to sleep, puts it to
+            # sleep with a wake time, and knows that it goes to sleep). The
+            # integration's side of `sleepapi`, on a real Home Assistant on
+            # rpi001 and the bench unit: the Keep awake switch holds a lease
+            # on the device, the unit sleeps seconds after it is switched
+            # off and Home Assistant says `asleep` within seconds of that,
+            # `wican.sleep` with a wake time comes back as timer_wake, the
+            # button's refusal reads in plain words, and a keep-awake asked
+            # for while the unit sleeps is set at its first push. The supply
+            # moves; two planned restarts and three wakes. -DriveArgs
+            # carries the bench's own arguments (--integration <folder>).
+            # testing/hasleep.md.
+            Invoke-Stage 'Home Assistant and the sleep requests' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18088:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18088 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18088', '--dut-ip', $DutIp, '--pi', $BenchHost)
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\ha\ha_sleep_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'ha_sleep' $out
+                    if (-not ($out | Select-String -Quiet '^HA SLEEP PASS')) { throw 'no HA SLEEP PASS (the integration on the Pi without the sleep requests? pass -DriveArgs ''--integration <folder>''; the ECU sim v2 supply answering? testing/hasleep.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
             }
         }

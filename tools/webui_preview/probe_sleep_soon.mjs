@@ -138,6 +138,35 @@ $$("#modal-root .acts button").find((b) => b.textContent === "Let it sleep").cli
 M().batteryV = 14.1; M().sleepPending = null;
 await until(() => !shown(), 4500);
 
+/* a client's requests (2026-12-01): a keep-awake lease holds the sleep delay,
+   so the countdown runs to the lease's end and the bar says who keeps it awake */
+M().batteryV = 12.4; M().holds = 0; M().holdUntil = 0;
+M().keepAwake = { until: Date.now() + 5400000, by: "Home Assistant" };
+M().sleepPending = { cause: "delay", in_s: 5400 };
+check("a lease of an hour and a half: the bar counts in hours", await until(() => /Going to sleep in 1:(29|30):\d\d\./.test(text()), 4500), text().slice(0, 40));
+check("it says who keeps WiCAN awake, then why it will sleep", /Kept awake by Home Assistant\. The battery reads 12\.4 V, below the sleep voltage \(13\.1 V\)\. It wakes above 13\.2 V\./.test(text()), text());
+M().keepAwake = { until: Date.now() + 600000, by: "" }; M().sleepPending = { cause: "delay", in_s: 600 };
+check("a lease nobody put a name to is an app's", await until(() => /Kept awake by an app\./.test(text()), 4500), text().slice(0, 80));
+w.location.hash = "#/power"; await sleep(1500);
+check("Power Saving shows the lease as a chip", /kept awake by an app, \d:\d\d left/.test(($("#view") || {}).textContent || ""), (($("#view") || {}).textContent || "").slice(0, 120));
+w.location.hash = "#/status"; await sleep(600);
+M().keepAwake = null; M().batteryV = 14.1; M().sleepPending = null;
+await until(() => !shown(), 4500);
+
+/* a sleep that was asked for, on a healthy battery: seconds away, no hold
+   button, no question, and the pill says who asked and when it wakes */
+M().sleepPending = { cause: "request", in_s: 6, wake_after_s: 1800, by: "Home Assistant" };
+check("a sleep that was asked for shows on the bar at once", await until(() => shown() && /Asked for by Home Assistant\./.test(text()), 4500), text());
+check("with its wake time", /It wakes after 30 minutes or above 13\.2 V\./.test(text()), text());
+check("no Keep awake button and no dialog for it", holdBtn() && holdBtn().hidden && !modalOn(), { hidden: holdBtn() && holdBtn().hidden, modal: modalOn() });
+check("the device drops off: the pill says it was asked for, and when it wakes", await until(() => /WiCAN went to sleep \(asked for by Home Assistant\)\. It wakes after 30 minutes or above 13\.2 V\./.test(off()), 14000), off());
+M().sleepPending = null; M().asleep = false;
+await until(() => off() === "" && !shown(), 6000);
+M().batteryV = 12.4; M().sleepPending = { cause: "request", in_s: 5, wake_after_s: 0, by: "" };
+check("without a wake time it wakes by the voltage, and an app asked", await until(() => /Asked for by an app\. It wakes above 13\.2 V\./.test(text()), 4500), text());
+M().sleepPending = null; M().asleep = false; M().batteryV = 14.1;
+await until(() => off() === "" && !shown(), 8000);
+
 /* Power Saving names the floor as a rule of its own */
 w.location.hash = "#/power"; await sleep(1500);
 const view = () => ($("#view") || {}).textContent || "";
@@ -145,6 +174,7 @@ check("Power Saving names the floor with the sleep switch on", /Critical battery
 const dRow = $$("#view .frow").find((r) => /^Sleep after \(min\)/.test((r.querySelector("label") || {}).textContent || ""));
 check("the Sleep after help says the floor is the latest", !!dRow && /Under 11\.9 V it sleeps after 5 minutes at the latest, whatever this says\./.test(dRow.textContent), dRow && dRow.textContent.slice(0, 160));
 check("Power Saving explains the hold", /Keep awake: while a countdown runs, the bar at the top offers ten more minutes/.test(view()) && /three times per start/.test(view()));
+check("Power Saving says what an app or Home Assistant may ask", /Apps and Home Assistant: an app or Home Assistant can keep WiCAN awake for a time \(24 hours at most a request\) or put it to sleep/.test(view()) && /never the critical battery floor/.test(view()));
 check("no page errors", errs.length === 0, errs.slice(0, 2));
 console.log(fails ? fails + " check(s) FAILED" : "SLEEP SOON PROBE PASS");
 process.exit(fails ? 1 : 0);

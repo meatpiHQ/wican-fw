@@ -18,6 +18,7 @@
 #include "led_manager.h"
 #include "uds_manager.h"
 #include "external_storage.h"
+#include "ha_webhooks.h"
 #include "j1939.h"
 #include "mdns_manager.h"
 #include "mqtt_manager.h"
@@ -33,6 +34,14 @@
 
 static void on_prepare_sleep(void)
 {
+    /* 2026-12-01: Home Assistant hears "going to sleep" from the device (the
+       push's `sleep_state: sleeping`, the cause, the wake time) while
+       everything is still up; INVALID_STATE = no webhook, nothing waited
+       for. A Home Assistant on the LAN answers in tens of ms; one that
+       answers late or not at all (the car is away from home) holds the way
+       down for the wait at most, and the push ends by itself inside it: the
+       radios never go down under a push (IDF's own E line otherwise) */
+    (void)ha_webhooks_flush(HA_WEBHOOKS_FLUSH_MS);
     (void)fw_update_stop(); /* a download in flight is dropped first */
     (void)autopid_stop();
     (void)j1939_stop(); /* gives its bus subscription back first */

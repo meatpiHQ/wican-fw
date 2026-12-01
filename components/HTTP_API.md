@@ -566,6 +566,24 @@ GETs; sending `""` on PUT keeps the stored value.
 | `/api/sleep` | GET | `{"enabled","state":"normal\|low_voltage\|sleeping\|wake_pending","voltage","sleep_v","wake_v","naps","pending":"none\|delay\|critical","sleep_in_s","critical_v","critical_s","hold_s","holds_left","holds_max","activity_s","activity_why"}`; `activity_s` (2026-11-06) = the seconds left of the extension a log read gave (0 = none), `activity_why` (2026-11-08) = what gave it, `log` (a log read) or `chip_update` (the OBD chip firmware update: a running countdown is pushed out the same way while the chip is written and brought up again, and the sleep entry waits for the whole job), "" with none: while the Home Assistant backfill or the dashboard reads `/api/logger/export`, a running countdown is pushed out a minute at a time, ten minutes at most past the first read of that countdown (`sleep_manager_activity()`, wired from data_logger's reader hook by main; sleep_manager/README.md "The activity hold") |
 | `/api/sleep` | GET (note, 2026-11-21, GitHub issue #1075) | `"activity_why":"fw_update"`: the countdown is held while the device's own firmware image is being received (an upload to `POST /api/ota/upload` or an update job's download, from the session's first byte until the restart into the image), a minute at a time under the same 10 minute cap as a log read and the OBD chip's update (`chip_update`). A sleep entry that begins all the same (the critical battery floor) waits for the session, 180 s at most. Before: a countdown that ran out in the middle of an upload put the device to sleep, the session was aborted and it woke on the old image. |
 | `/api/sleep/hold` | POST | `{"minutes":1..30}` (no body = 10) -> the same status after the hold (2026-10-06, the web UI's Keep awake button): the sleep delay and the critical floor both move out to now + minutes where that is later; `400` out of range, `409 {"error":"nothing is counting"}` on a healthy battery or asleep, `409 {"error":"hold limit reached"}` past the third hold of the boot |
+| `/api/sleep` | GET (note, 2026-12-01) | four more keys and one more word, for a client's requests below: `"keep_awake_s"` (seconds left of a keep-awake lease, 0 = none), `"keep_awake_by"` (who asked for it, "" with none), `"wake_after_s"` (the wake time of a sleep that was asked for, 0 = none or by voltage only), `"request_by"` (who asked for that sleep), and `"pending":"request"` in the seconds between a sleep request and its entry. With a lease that runs past the sleep delay, `pending` is `delay` and `sleep_in_s` counts to the lease's end |
+| `/api/sleep/keep_awake` | POST | `{"seconds":1..86400,"by"?:"Home Assistant"}` -> the status. **Keep the device awake** (2026-12-01, Ali: Home Assistant and apps). A lease over the sleep delay: while it runs the device is not put to sleep for a battery under the sleep voltage; it may be asked for at any time (also on a healthy battery, ahead of the engine going off), it ends by itself, and a new call replaces it, so the caller renews it. **The critical floor is not held:** under 11.90 V for 300 s the device sleeps all the same. Runtime only: never saved, a restart drops it. `400 {"error":"seconds must be 1..86400"}`, `409 {"error":"going to sleep"}` in the seconds before a sleep that was asked for, `409 {"error":"asleep or not started"}` |
+| `/api/sleep/keep_awake` | DELETE | -> the status; the lease ends now (200 with none running too). The sleep delay is the rule again: a device whose delay ran out under the lease goes to sleep within a second or two |
+| `/api/sleep/now` | POST | `{"wake_after_s"?:10..604800,"by"?:"Home Assistant"}` (no body = no wake time) -> the status, with `"pending":"request"` and `sleep_in_s` 3 or less. **Put the device to sleep** (2026-12-01), whatever the `enabled` setting says; the entry begins 3 s after the answer, a keep-awake lease ends with it. With `wake_after_s` (10 s to 7 days, counted from the entry) it wakes at that time (restart reason `timer_wake`; not while the battery reads under the critical floor) or earlier by the voltage rule. That rule needs the battery to have read at least 0.1 V under the wake voltage first, so a request made with the engine running or on a charger does not wake at once. `400 {"error":"wake_after_s must be 0 or 10..604800"}`; `409 {"error":"the battery is not under the wake voltage: give wake_after_s"}` for a request without a wake time while that voltage wake is not armed (nothing would wake the device on a steady supply); `409 {"error":"firmware is being written"}` (the OBD chip's, the device's own image, an ECU); `409 {"error":"asleep or not started"}` |
+
+A client's requests (2026-12-01). `by` says who asks, for the log, the status
+and the page's bar: 23 characters at most, letters, digits, space and `_ . -`
+(anything else is dropped). An app token's holder passes the gate like the
+admin password, so Home Assistant and an app call these routes with their
+token; over Bluetooth they go through the HTTP tunnel like every other route.
+The device says that it is going to sleep on three ways: this route's
+`pending` and `sleep_in_s` (poll), the push to Home Assistant (`sleep_state`,
+`sleep_cause`, `sleep_in_s`, `keep_awake_s`, `wake_after_s` in every push's
+status and one last push at the sleep entry: `ha_webhooks/HTTP_API.md`), and
+the event `sleep.entering {volts, cause, wake_after_s}` for rules, MQTT and
+scripts. Examples: `curl -X POST -d '{"seconds":3600,"by":"my app"}'
+http://<device>/api/sleep/keep_awake`, `curl -X POST -d
+'{"wake_after_s":1800}' http://<device>/api/sleep/now`.
 
 The countdown (2026-10-06): `pending` names the rule that will put the awake
 device to sleep first and `sleep_in_s` the seconds to that entry (rounded up;
@@ -598,8 +616,10 @@ Config = `/api/settings/sleep_manager` (v3 since 2026-10-01: `wake_mv`
 migrates to `sleep_mv + 100`; the applied `wake_v` is never under
 `sleep_v + 0.1`; v4 the same day: `wake_delay_ms` 100..5000, default 500,
 how long the battery must stay above `wake_v` before the wake reboot, older
-documents get the default). No HTTP mutation: forcing a sleep is a bench affair
-(`sleep test <secs>` CLI). The wizard's Battery and sleep step polls
+documents get the default). The settings are not changed over this route; a
+sleep is asked for with `POST /api/sleep/now` since 2026-12-01 (`sleep test
+<secs>` on the console stays the bench's forced sleep, which ignores the
+voltage). The wizard's Battery and sleep step polls
 `GET /api/battery` once a second and stages this document with Finish.
 
 ## 6e9. USB host: `usb_host_manager` registers its own route (2026-07-07)
@@ -881,6 +901,8 @@ Config strictly via `/api/settings/wifi_manager`: no bespoke config routes.
 | `/api/vpn*` | `vpn_manager` (feature layer) | http_server_manager (private) |
 | `/api/sleep` | `sleep_manager` (feature layer) | http_server_manager (private) |
 | `/api/sleep/hold` | `sleep_manager` (feature layer) | http_server_manager (private) |
+| `/api/sleep/keep_awake` | `sleep_manager` (feature layer) | http_server_manager (private) |
+| `/api/sleep/now` | `sleep_manager` (feature layer) | http_server_manager (private) |
 | `/api/usb` | `usb_host_manager` (feature layer) | http_server_manager (private) |
 | `/api/usb/acm*` | `usb_acm_cli` (feature layer) | http_server_manager (private) |
 | `/api/espnetlink*` | `espnetlink_link` (feature layer) | http_server_manager (private) |

@@ -145,16 +145,33 @@ def set_autopid_enabled(want):
 
 # ---- receiver ------------------------------------------------------------------
 
+# One thread per connection and a read timeout (2026-12-01): until then one
+# client that connected and sent nothing, or half a request (a unit whose
+# radios stopped under a push), held the only thread for ever; the unit's
+# pushes then failed and the bench's own reads came back empty, which read
+# as "0 posts". POST /__hold {"s": N} makes it answer every push whose
+# status says `sleeping` N seconds late (a Home Assistant that is slow at
+# the moment the unit goes to sleep); 0 ends that.
 RECEIVER_SRC = r'''
 import http.server, json, sys, time
 PORT = int(sys.argv[1])
 posts = []
+hold = {"s": 0.0}
 class H(http.server.BaseHTTPRequestHandler):
+    timeout = 20
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
-        posts.append({"t": time.strftime("%H:%M:%S"), "path": self.path,
-                      "body": self.rfile.read(n).decode("utf-8", "replace")})
-        self.send_response(204); self.end_headers()
+        body = self.rfile.read(n).decode("utf-8", "replace")
+        if self.path == "/__hold":
+            hold["s"] = float(json.loads(body or "{}").get("s", 0))
+        else:
+            posts.append({"t": time.strftime("%H:%M:%S"), "path": self.path, "body": body})
+            if hold["s"] > 0 and '"sleeping"' in body:
+                time.sleep(hold["s"])
+        try:
+            self.send_response(204); self.end_headers()
+        except OSError:
+            pass
     def do_GET(self):
         payload = json.dumps(posts).encode()
         self.send_response(200)
@@ -163,7 +180,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
     def log_message(self, *a): pass
-http.server.HTTPServer(("0.0.0.0", PORT), H).serve_forever()
+http.server.ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
 '''
 
 _posts = []
@@ -243,11 +260,17 @@ def stop_receiver(args):
 
 
 def received(dump_url):
+    return fetch(dump_url) or []
+
+
+def fetch(dump_url):
+    """The receiver's posts (the JSON bodies), or None when it did not
+    answer: a bench that must tell "no posts" from "no receiver" asks here."""
     try:
         with urllib.request.urlopen(dump_url, timeout=6) as r:
             arr = json.loads(r.read().decode())
     except Exception:
-        return []
+        return None
     out = []
     for p in arr:
         body = p.get("body", "").strip()

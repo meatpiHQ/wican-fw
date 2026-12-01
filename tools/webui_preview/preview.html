@@ -2208,7 +2208,14 @@
     if (sp && !sp.t0) sp.t0 = Date.now();
     const left = sp ? Math.max(0, Math.ceil(sp.in_s - (Date.now() - sp.t0) / 1000)) : 0;
     const hold = sp && state.holdUntil > Date.now() ? Math.ceil((state.holdUntil - Date.now()) / 1000) : 0;
-    return { enabled: sm.enabled !== false, state: sp && sm.enabled !== false ? "low_voltage" : "normal", voltage: state.batteryV,
+    /* a client's requests (2026-12-01): state.keepAwake = { until: ms, by } is a
+       keep-awake lease; a sleep that was asked for is state.sleepPending =
+       { cause: "request", in_s, wake_after_s, by } */
+    const ka = state.keepAwake && state.keepAwake.until > Date.now() ? state.keepAwake : null;
+    const asked = sp && sp.cause === "request" ? sp : null;
+    return { enabled: sm.enabled !== false, state: sp && !asked && sm.enabled !== false ? "low_voltage" : "normal", voltage: state.batteryV,
+      keep_awake_s: ka ? Math.ceil((ka.until - Date.now()) / 1000) : 0, keep_awake_by: ka ? ka.by || "" : "",
+      wake_after_s: asked ? asked.wake_after_s || 0 : 0, request_by: asked ? asked.by || "" : "",
       sleep_v: (sm.sleep_mv || 13100) / 1000, wake_v: (sm.wake_mv || 13200) / 1000, naps: 0,
       pending: sp ? sp.cause : "none", sleep_in_s: left, critical_v: 11.9, critical_s: 300,
       hold_s: hold, holds_left: 3 - state.holds, holds_max: 3,
@@ -2384,6 +2391,7 @@
     tryPosts: 0,
     holds: 0,                 /* POST /api/sleep/hold presses this boot (three allowed) */
     holdUntil: 0,
+    keepAwake: null,          /* a client's keep-awake lease: { until: ms, by } (2026-12-01) */
     /* the CAN link and autopid's bus guard (2026-10-03): null = a healthy 500k bus, nothing parked */
     canLink: (window.__mockPreset || {}).can || null,
     busGuard: (window.__mockPreset || {}).busGuard || null,
@@ -2719,7 +2727,7 @@
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
       vehicle: vehicleSummary(),
-      bits: { awake: true, sleep: false, sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !state.sleepPending, eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
+      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
       network_connected: true, uptime: "02:14:09", version: "v6.0.0-preview", partition: "ota_0",
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
@@ -4656,16 +4664,36 @@ function paintSleepWarn(){
    Let it sleep closes it, Keep awake posts /api/sleep/hold, which moves the
    sleep delay and the floor out by ten minutes, three times per boot. After
    a press the bar says so and the button reads 10 min more; with the three
-   used the bar says so instead of a button and the page does not ask. */
+   used the bar says so instead of a button and the page does not ask.
+   A client's requests (Ali, 2026-12-01: Home Assistant and apps): a
+   keep-awake lease (`keep_awake_s`, `keep_awake_by`) holds the sleep delay,
+   so the countdown runs to the lease's end and the bar says who keeps the
+   device awake; a sleep that was asked for is `pending: "request"`, seconds
+   away, with who asked (`request_by`) and its wake time (`wake_after_s`):
+   the bar says so, without the hold button and without the question. */
 const sleepSoon={cause:"none",until:0,st:null,prompted:0,busy:false,closePrompt:null,promptTime:null};
-function fmtMS(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");}
-function fmtSpan(s){return s%60===0?(s/60)+" minute"+(s===60?"":"s"):s+" seconds";}
+function fmtMS(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60);
+  return(m>=60?Math.floor(m/60)+":"+String(m%60).padStart(2,"0"):m)+":"+String(s%60).padStart(2,"0");}
+/* a span in the largest unit that divides it: 300 = "5 minutes", 1800 = "30 minutes",
+   7200 = "2 hours", 45 = "45 seconds"; 0 stays "0 minutes" (days and hours since
+   2026-12-01, for the wake time of a sleep that was asked for) */
+function fmtSpan(s){const u=s&&s%86400===0?[86400," day"]:s&&s%3600===0?[3600," hour"]:s%60===0?[60," minute"]:[1," second"];
+  return(s/u[0])+u[1]+(s===u[0]?"":"s");}
+/* who asked (a keep-awake, a sleep): the name the client gave, if any */
+function sleepBy(n){return n?n:"an app";}
+function sleepWakeText(){
+  const st=sleepSoon.st;
+  return sleepSoon.cause==="request"&&st.wake_after_s>0
+    ?" It wakes after "+fmtSpan(st.wake_after_s)+" or above "+st.wake_v.toFixed(1)+" V."
+    :" It wakes above "+st.wake_v.toFixed(1)+" V.";
+}
 /* one decimal like every battery voltage in the UI, two when one decimal
    would print the same number as the threshold it is compared with */
 function voltVs(v,ref){const a=v.toFixed(1);return a===ref.toFixed(1)?v.toFixed(2):a;}
 function sleepSoonLeft(){return Math.max(0,Math.ceil((sleepSoon.until-Date.now())/1000));}
 function sleepSoonWhy(){
   const st=sleepSoon.st;
+  if(sleepSoon.cause==="request")return"Asked for by "+sleepBy(st.request_by)+".";
   return sleepSoon.cause==="critical"
     ?"The battery reads "+voltVs(st.voltage,st.critical_v)+" V, under the "+st.critical_v.toFixed(1)+" V critical floor: WiCAN sleeps after "+fmtSpan(st.critical_s)+" there, whatever the sleep delay and the sleep switch say."
     :"The battery reads "+voltVs(st.voltage,st.sleep_v)+" V, below the sleep voltage ("+st.sleep_v.toFixed(1)+" V).";
@@ -4676,13 +4704,14 @@ function sleepHoldText(){
   const st=sleepSoon.st;if(!st||typeof st.holds_left!=="number")return"";
   /* a log read in progress (the Home Assistant backfill, the dashboard's
      history) pushes the countdown out a minute at a time (2026-11-06) */
-  const act=st.activity_s>0?(st.activity_why==="chip_update"?"Kept awake while the OBD chip firmware is updated. ":st.activity_why==="fw_update"?"Kept awake while the firmware is updated. ":"Kept awake while the log is being read. "):"";
+  const act=(st.keep_awake_s>0?"Kept awake by "+sleepBy(st.keep_awake_by)+". ":"")+
+    (st.activity_s>0?(st.activity_why==="chip_update"?"Kept awake while the OBD chip firmware is updated. ":st.activity_why==="fw_update"?"Kept awake while the firmware is updated. ":"Kept awake while the log is being read. "):"");
   if(st.hold_s>0)return act+"Kept awake on your request ("+st.holds_left+" of "+st.holds_max+" holds left). ";
   return act+(st.holds_left===0?"Kept awake "+st.holds_max+" times: no further extension. ":"");
 }
 function applySleepStatus(st){
   if(st&&typeof st.enabled==="boolean")conn.sleepEnabled=st.enabled;
-  if(st&&(st.pending==="delay"||st.pending==="critical")){
+  if(st&&(st.pending==="delay"||st.pending==="critical"||st.pending==="request")){
     const until=Date.now()+1000*(st.sleep_in_s||0);
     /* a deadline that moved out by more than a read's jitter is a new
        countdown (a hold, from here or from the console): ask about it again */
@@ -4731,8 +4760,10 @@ function paintSleepSoon(){
   }
   const left=sleepSoonLeft();const st=sleepSoon.st;
   el.querySelector("b").textContent=left>0?"Going to sleep in "+fmtMS(left)+".":"Going to sleep now.";
-  el.querySelector(".sb-why").textContent=sleepHoldText()+sleepSoonWhy()+" It wakes above "+st.wake_v.toFixed(1)+" V.";
-  const btn=el.querySelector(".sb-hold");const holds=sleepHoldsLeft();
+  /* a sleep that was asked for is not held: no button, no question */
+  const asked=sleepSoon.cause==="request";
+  el.querySelector(".sb-why").textContent=(asked?"":sleepHoldText())+sleepSoonWhy()+sleepWakeText();
+  const btn=el.querySelector(".sb-hold");const holds=asked?0:sleepHoldsLeft();
   btn.hidden=holds===0;btn.disabled=sleepSoon.busy;btn.textContent=st.hold_s>0?"10 min more":"Keep awake 10 min";
   if(sleepSoon.promptTime)sleepSoon.promptTime.textContent=fmtMS(left);
   /* once per deadline: a refresh moves `until` by a second or so, a hold by minutes */
@@ -4743,6 +4774,7 @@ function paintSleepSoon(){
 function sleepSoonGone(){
   if(sleepSoon.cause==="none"||!sleepSoon.st||Date.now()<sleepSoon.until-8000)return null;
   const st=sleepSoon.st;
+  if(sleepSoon.cause==="request")return"WiCAN went to sleep (asked for by "+sleepBy(st.request_by)+")."+sleepWakeText();
   return"WiCAN went to sleep (battery under "+(sleepSoon.cause==="critical"?st.critical_v:st.sleep_v).toFixed(1)+" V). It wakes above "+st.wake_v.toFixed(1)+" V.";
 }
 async function refreshSleep(){
@@ -5160,8 +5192,9 @@ async function ping(){
     setConn("online");
     /* the ECU flash lock: at the start and every 30 s (setConn asks behind a restart) */
     if(Date.now()-flashLock.at>30000)refreshFlashLock();else paintFlashBar();
-    /* under the sleep voltage, or a countdown on the bar: keep it honest */
-    if((st&&st.bits&&st.bits.wake_voltage_ok===false)||sleepSoon.cause!=="none")refreshSleep();
+    /* under the sleep voltage, a countdown on the bar, or the sleep entry
+       under way (a sleep an app asked for comes with no countdown): keep it honest */
+    if((st&&st.bits&&(st.bits.wake_voltage_ok===false||st.bits.sleep===true))||sleepSoon.cause!=="none")refreshSleep();
   }catch{if(conn.state==="reboot"&&Date.now()<conn.rebootUntil){/*hold*/}
     /* on the wizard's reconnect screen the phone has usually LEFT the access
        point this page came from: not a device that went down */
@@ -6168,6 +6201,7 @@ const PAGES={};
    previous run announced (sleep_manager: power_wake = the battery recovered,
    periodic_wake = the check-in timer); anything else is the chip's own reset cause. */
 const WAKE_PLANNED={power_wake:"Battery voltage recovered, woke from sleep",periodic_wake:"Periodic check-in, woke from sleep",
+  timer_wake:"Wake time of a sleep request, woke from sleep",
   user_request:"Restart requested",config_apply:"Settings applied",config_recovery:"Settings recovery",ota_apply:"Firmware update",
   factory_reset:"Factory reset",safe_mode:"Safe mode",internal_recovery:"Internal recovery restart",
   park_retry:"Start after a crash park",partition_migrate:"Partition layout updated after a firmware update",
@@ -8011,13 +8045,15 @@ PAGES.power=async(view)=>{
     wrap.append(cardTools("Sleep Mode","battery",[],
       st?h("div",{class:"rowflex",style:"gap:8px;margin-bottom:10px;flex-wrap:wrap"},
         chip(st.state||"normal",st.state==="normal"?"ok":"warn"),
-        st.voltage!=null?chip(st.voltage.toFixed(1)+" V","info"):null):null,
+        st.voltage!=null?chip(st.voltage.toFixed(1)+" V","info"):null,
+        st.keep_awake_s>0?chip("kept awake by "+sleepBy(st.keep_awake_by)+", "+fmtMS(st.keep_awake_s)+" left","info"):null):null,
       ...rows,
       /* the floor is a rule of its own, not a footnote of the sleep switch
          (meatpi 2026-10-06): it cuts a longer sleep delay short too */
       note("","Critical battery floor: under "+(st&&st.critical_v?st.critical_v.toFixed(1):"11.9")+" V for "+fmtSpan(st&&st.critical_s?st.critical_s:300)+" WiCAN goes to sleep without waiting for a longer sleep delay, and with sleep mode off too. It wakes at the wake-up voltage."),
       note("","Keep awake: while a countdown runs, the bar at the top offers ten more minutes, and the page asks one minute before the entry. A press moves the sleep delay and the critical floor out by ten minutes, three times per start; nothing is saved and a restart drops it."),
       note("","Reading the log: while Home Assistant backfills a drive's parameters from the SD card (Automate > Home Assistant > Store and forward), or the dashboard reads its history, a running countdown is pushed out a minute at a time, ten minutes at most past the first read. Nothing is saved."),
+      note("","Apps and Home Assistant: an app or Home Assistant can keep WiCAN awake for a time (24 hours at most a request) or put it to sleep, with a wake time when it gives one. A keep-awake holds the sleep delay only, never the critical battery floor. Nothing is saved and a restart drops it."),
       note("warn","Disabling sleep continuously drains the vehicle battery when the engine is off. Only disable for testing.")));
   }catch(e){wrap.append(banner("crit","alert",e.message));}
   return null;
