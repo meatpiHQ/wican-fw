@@ -1,9 +1,9 @@
 /* Probe (2026-12-02, GitHub issue #1114): the Test dialog of a PID whose reply
-   is longer than a PID reads. The firmware answers `cut` with a sentence
-   (`note`); the dialog says so in one line, shows the values in front of the
-   cut and "-" for the ones behind it, and keeps the reply's bytes in a box
-   that scrolls. A reply that came whole shows no such line. Runs over the
-   mock API.
+   was not whole: longer than a PID reads, or ended early by the OBD chip. The
+   firmware answers `cut` with a sentence (`note`); the dialog shows that
+   sentence in one line, the values in front of the reply's end and "-" for
+   the ones behind it, and keeps the reply's bytes in a box that scrolls. A
+   reply that came whole shows no such line. Runs over the mock API.
    usage: node probe_test_cut.mjs   (python make_preview.py first; npm i jsdom; node >= 20) */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -67,8 +67,8 @@ async function run(preset) {
   check("cut: the row and its Test button are there", !!r.row && !!r.test);
   check("cut: the dialog opens", !!r.dlg && /Test: DoorLog/.test(r.body), r.body.slice(0, 80));
   const line = r.dlg && r.dlg.querySelector("[data-test-cut]");
-  check("cut: one line says the reply was cut, with the firmware's sentence",
-    !!line && line.textContent === "The reply was cut: the reply is longer than a row reads (1280 bytes, 160 frames of 8): what is behind B1279 is not read",
+  check("cut: one line says it, in the firmware's own sentence",
+    !!line && line.textContent === "The reply is longer than a row reads (1280 bytes, 160 frames of 8): what is behind B1279 is not read",
     line && line.textContent);
   check("cut: the line is a warning, not an error", !!line && /var\(--warning\)/.test(line.getAttribute("style") || ""));
   const vals = r.dlg ? [...r.dlg.querySelectorAll("b.mono")].map((b) => b.textContent) : [];
@@ -79,10 +79,21 @@ async function run(preset) {
   check("cut: the Test call asked with both expressions", ((r.p.M().lastTest || {}).expressions || []).length === 2);
   check("cut: no script error", r.p.errs.length === 0, r.p.errs.slice(0, 2));
 
+  /* ---- a reply the chip ended early ---- */
+  r = await run({ testCut: "early" });
+  const early = r.dlg && r.dlg.querySelector("[data-test-cut]");
+  check("early: one line says how much came and what sets the chip's wait",
+    !!early && early.textContent === "The reply ended early: 13 of 483 bytes came (the next frame did not come within the OBD chip's wait: ATST in the row's init sets it, ATAT0 keeps it from shrinking)",
+    early && early.textContent);
+  check("early: a warning too", !!early && /var\(--warning\)/.test(early.getAttribute("style") || ""));
+  const ev = r.dlg ? [...r.dlg.querySelectorAll("b.mono")].map((b) => b.textContent) : [];
+  check("early: the value in front of the end is shown, the one behind it is \"-\"", ev.length === 2 && ev[0] === "1700000000" && ev[1] === "-", ev);
+  check("early: no script error", r.p.errs.length === 0, r.p.errs.slice(0, 2));
+
   /* ---- a reply that came whole ---- */
   r = await run({});
   check("whole: the dialog opens", !!r.dlg && /Test: DoorLog/.test(r.body));
-  check("whole: no line about a cut", !!r.dlg && !r.dlg.querySelector("[data-test-cut]") && !/The reply was cut/.test(r.body));
+  check("whole: no line about a cut", !!r.dlg && !r.dlg.querySelector("[data-test-cut]") && !/longer than a row reads|ended early/.test(r.body));
   check("whole: no script error", r.p.errs.length === 0, r.p.errs.slice(0, 2));
 
   console.log(fails ? "PROBE TEST CUT FAIL (" + fails + ")" : "PROBE TEST CUT PASS");

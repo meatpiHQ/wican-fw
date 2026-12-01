@@ -10,6 +10,32 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-02 08:03, `.\test.ps1 host obd_chip`: PASS, 86 tests (3 new); 08:09, `host autopid`:
+PASS, 216 tests (1 new)** (`test-reports/2026-12-02_0803_host_obd_chip.md`,
+`2026-12-02_0809_host_autopid.md`). How long a request waits for the chip, and a reply the chip
+ended early (GitHub issue #1114, the second change of that day; the device half is legs L6 and L7
+of [longreply.md](longreply.md)). **Red on the old request loop, 08:04: 2 failures of 86**
+(`test-reports/2026-12-02_0804_host_obd_chip.md`: `Expected 0 Was 263`, the timeout, for the
+answer that keeps arriving, and the timing check of the pause).
+
+In `obd_chip`'s `test_reply_time.c`, on the production request engine with a slow ECU behind the
+fake chip (its frames come one by one, as the chip prints them):
+
+- `test_reply_time_an_answer_that_keeps_arriving_is_read_whole`: ten frames 30 ms apart, 300 ms
+  on the wire, asked by a caller with 60 ms: `ESP_OK` and all ten in the answer.
+- `test_reply_time_silence_ends_it`: a pause of 200 ms behind the fourth frame ends the request
+  at four frames plus the caller's 60 ms, and the next word is answered.
+- `test_reply_time_the_rule`: `obd_reply_deadline()`: the caller's time again behind a chunk,
+  never past the cap of ten seconds.
+
+In `autopid`'s `test_cut.c`, `test_cut_a_reply_that_ended_early`: the chip's own print of the
+bench (two frames of a reply that announced 483 bytes) reads as 16 good bytes with 13 of 483
+announced bytes, and the sentence says so; the same behind a 29-bit id, with headers off (the
+length line) and behind an extended address byte (5 of 9, then 9 of 9 with the second frame); a
+reply of one frame announces nothing; longer than a row reads comes first in the sentence; a
+raw row's cleared count and no answer at all are whole. `test_cut_a_row_is_named_once` also
+keeps the last reply's own figures for the status.
+
 **2026-12-02 02:13, `.\test.ps1 host autopid`: PASS, 215 tests (6 new)**
 (`test-reports/2026-12-02_0213_host_autopid.md`), a reply longer than a row reads (GitHub issue
 #1114: a record of 483 bytes, 70 frames, gave values for its first 32 frames and nothing for the

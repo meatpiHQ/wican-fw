@@ -12,8 +12,18 @@ the first 32 frames had values and the others never got one.
 Since 2026-12-02 a row reads 160 frames (6144 characters, 160 lines, 1280
 bytes), and a reply beyond that is REPORTED: the values in front of the cut
 are published as before, `POST /api/autopid/test` answers `"cut": true` with
-a `note`, the poller counts it (`stats.replies_cut`, `replies_cut_row` on
-`GET /api/autopid`) and names the row once in the log (a W line).
+a `note`, the poller counts it (`stats.replies_cut`, `replies_cut_row` and
+`replies_cut_note` on `GET /api/autopid`) and names the row once in the log
+(a W line).
+
+Two more things of that day. The whole reply had to arrive within the 1.5 s
+a request waited, although the OBD chip ends a reply by itself (`ATST` is its
+wait for the NEXT frame): 70 frames with 25 ms between them, 1.8 s on the
+wire, failed as `request failed/timeout`. A request now waits while the chip
+keeps printing (1.5 s of silence, ten seconds in all). And a reply the chip
+ended early (the ECU paused longer than the chip waits) reached a row as a
+short reply with no word about it: it is reported like a cut one, with how
+many of the announced bytes came.
 
 One ECU is played on the PCAN (`actors/pcan_profile_ecu.py`, real ISO
 15765-2 with flow control) on 745 / 765 and on 18DA40F1 / 18DAF140. Its
@@ -22,6 +32,7 @@ records are `62 <did>` and time stamps of four bytes, one hour apart:
   22 0125  1119 bytes, 160 frames   what a row reads to
   22 0124  1126 bytes, 161 frames   one frame more
   22 0126  1500 bytes, 215 frames   far beyond (asked on the 29-bit ids)
+  22 0127    34 bytes,   5 frames   a short one, for the reply that ends early
 
 Legs:
   L0 preflight: the device answers, no app or diagnostic tool holds the
@@ -40,7 +51,17 @@ Legs:
      publishes the ones in front of the cut and never the one behind it, is
      counted in `replies_cut` and named by `replies_cut_row`, and the log
      names it ONCE however often it was polled. No poll fails, no E line.
-  L6 restore: the table as found, `0100` answered by the simulator.
+  L6 a slow ECU: the 70 frames with 25 ms between them (1.8 s on the wire)
+     are read whole through the test route, `cut` false.
+  L7 a reply that ended early: the ECU pauses 300 ms between its frames and
+     the row tells the chip to wait 100 ms (`ATAT0;ATST19` in its init), so
+     the chip ends the reply behind the second frame. The test route says
+     `cut` and `the reply ended early: 13 of 34 bytes came (...)`, the two
+     frames that came give their values; the same record by a row without
+     those words is whole again (they were undone); the poller publishes the
+     frame that came, counts the reply, names the row and the reason, and
+     the log names the row once.
+  L8 restore: the table as found, `0100` answered by the simulator.
 
 usage: autopid_long_reply_bench.py [--dut localhost:18081]
           [--pcan PCAN_USBBUS1] [--watch 45] [--out DIR]
@@ -48,9 +69,9 @@ usage: autopid_long_reply_bench.py [--dut localhost:18081]
   (`ssh -N -L 18081:<dut>:80 rpi001`) or by address.
 Needs: the main firmware on the DUT on the bench AP, the PCAN on the DUT's
 bus, ECU sim v2 on the bus (the ACK source and the standard rows' ECU), the
-supply above the sleep voltage. ~2 min, no restart, no setting changed (two
-rows added to the table and taken out). `replies_cut` counts since boot: it
-stays where the poll leg left it.
+supply above the sleep voltage. ~2 min, no restart, no setting changed (rows
+added to the table and taken out). `replies_cut` counts since boot: it stays
+where the poll legs left it.
 """
 import json
 import os
@@ -73,8 +94,16 @@ ID11 = {"req": 0x745, "resp": 0x765,
 ID29 = {"req": 0x18DA40F1, "resp": 0x18DAF140,
         "init": "ATSP7;ATCP18;ATSHDA40F1;ATFCSH18DA40F1;ATFCSD300000;"
                 "ATFCSM1;ATCRA18DAF140;"}
-REC = {"0123": 483, "0125": 1119, "0124": 1126, "0126": 1500}
+REC = {"0123": 483, "0125": 1119, "0124": 1126, "0126": 1500, "0127": 34}
 READS_FRAMES = 160              # AP_MAX_LINES; AP_FRAMES_MAX is 8 times it
+# a row that tells the chip to wait 100 ms for the next frame and no longer
+# (adaptive timing off, ATST19): an ECU that pauses 300 ms loses its reply
+# behind the second frame, every time
+INIT_EARLY = ID11["init"] + "ATAT0;ATST19;"
+EARLY = ("the reply ended early: 13 of 34 bytes came (the next frame did not "
+         "come within the OBD chip's wait: ATST in the row's init sets it, "
+         "ATAT0 keeps it from shrinking)")
+ROW_EARLY = "LONG_REPLY_EARLY"
 SENTENCE = ("the reply is longer than a row reads (1280 bytes, 160 frames of "
             "8): what is behind B1279 is not read")
 ROW_WHOLE = "LONG_REPLY_WHOLE"
@@ -154,10 +183,11 @@ def probe(did, f):
 
 
 class Actor:
-    """pcan_profile_ecu.py with every record on both id pairs."""
+    """pcan_profile_ecu.py with every record on both id pairs, and
+    @p gap_ms between the frames of a reply."""
 
-    def __init__(self, pcan, out):
-        script = os.path.join(out, "ecu.json")
+    def __init__(self, pcan, out, gap_ms=1, tag="ecu"):
+        script = os.path.join(out, tag + ".json")
         responses = {"22" + d: record(d, n).hex() for d, n in REC.items()}
         with open(script, "w") as f:
             json.dump({"ecus": [{"req_id": hex(i["req"]),
@@ -165,8 +195,8 @@ class Actor:
                                  "fc_from": hex(i["req"]),
                                  "responses": responses}
                                 for i in (ID11, ID29)],
-                       "broadcasts": [], "cf_gap_ms": 1}, f)
-        self.log = open(os.path.join(out, "actor.log"), "w")
+                       "broadcasts": [], "cf_gap_ms": gap_ms}, f)
+        self.log = open(os.path.join(out, tag + ".log"), "w")
         self.lines = []
         self.p = subprocess.Popen(
             [sys.executable, "-u", ACTOR, script, "900", "--pcan", pcan],
@@ -199,12 +229,13 @@ class Actor:
         time.sleep(0.8)         # the PCAN channel free for the next one
 
 
-def shot(base, did, ids, frames_asked):
+def shot(base, did, ids, frames_asked, init=None):
     """One shot of the test route for the record @p did; returns the status,
     the answer and, per frame asked, the value against the one it must be."""
     picks = [(f, probe(did, f)) for f in frames_asked]
     st, text = http(base, "POST", "/api/autopid/test",
-                    {"cmd": "22" + did, "type": "custom", "init": ids["init"],
+                    {"cmd": "22" + did, "type": "custom",
+                     "init": init or ids["init"],
                      "expressions": [e for _, (e, _) in picks]}, timeout=60)
     try:
         t = json.loads(text)
@@ -292,7 +323,7 @@ def main():
         st, saved = get_json(base, "/api/autopid/config")
         names = [p.get("name") for p in (saved or {}).get("pids", [])]
         c.add("table saved", st == 200 and saved is not None and
-              ROW_WHOLE not in names and ROW_CUT not in names,
+              not any(x in names for x in (ROW_WHOLE, ROW_CUT, ROW_EARLY)),
               "%d pids, %d filters" % (len(names),
                                        len((saved or {}).get("filters", []))))
         with open(os.path.join(out, "saved_config.json"), "w") as f:
@@ -466,9 +497,112 @@ def main():
         new_errs = sorted(error_lines(ring2) - error_lines(ring1))
         c.add("no E line of AutoPID or of the chip driver in the watch",
               not new_errs, "; ".join(x[-110:] for x in new_errs[:3]))
+        c.add("the status says how the last one came short "
+              "(`stats.replies_cut_note`)",
+              s2.get("replies_cut_note") == SENTENCE,
+              "%r" % s2.get("replies_cut_note"))
+        st, body = http(base, "PUT", "/api/autopid/config", saved)
+        st2, now = get_json(base, "/api/autopid/config")
+        c.add("the two rows out of the table again",
+              st == 200 and now == saved, "%s %s" % (st, body.strip()[:60]))
+        table_changed = not (st == 200 and now == saved)
+
+        # ---- L6 a slow ECU -----------------------------------------------
+        print("L6 a slow ECU: the 70 frames with 25 ms between them")
+        actor.stop()
+        actor = Actor(pcan, out, gap_ms=25, tag="ecu_slow")
+        c.add("the ECU is played with 25 ms between its frames", actor.up())
+        want = [0, 1, 31, 32, 68, 69]
+        st, t, r = shot(base, "0123", ID11, want)
+        c.add("a reply that takes longer than 1.5 s is read whole",
+              st == 200 and t.get("ok") and r["good"] == want and
+              t.get("cut") is False and r["lines"] == 70 and
+              1500 < t.get("elapsed_ms", 0) < 3500, says(st, t, r))
+
+        # ---- L7 a reply that ended early ---------------------------------
+        print("L7 a reply the chip ends early: 300 ms between the ECU's "
+              "frames, a row that lets the chip wait 100 ms (ATAT0;ATST19)")
+        actor.stop()
+        actor = Actor(pcan, out, gap_ms=300, tag="ecu_pause")
+        c.add("the ECU is played with 300 ms between its frames", actor.up())
+        st, t, r = shot(base, "0127", ID11, [0, 1, 2, 3], init=INIT_EARLY)
+        c.add("the test route says `cut` and that the reply ended early",
+              st == 200 and t.get("ok") and t.get("cut") is True and
+              t.get("note") == EARLY,
+              "cut=%r note=%r" % (t.get("cut"), t.get("note")))
+        c.add("the two frames that came give their values, the others none",
+              r["good"] == [0, 1] and r["none"] == [2, 3] and not r["wrong"]
+              and r["lines"] == 2, says(st, t, r))
+        time.sleep(1.5)         # the ECU's last frames off the bus
+        st, t, r = shot(base, "0127", ID11, [0, 1, 2, 3, 4])
+        c.add("the same record by a row that leaves the chip its own wait: "
+              "whole (the row's ATAT0 and ATST19 were undone)",
+              st == 200 and t.get("ok") and t.get("cut") is False and
+              r["good"] == [0, 1, 2, 3, 4], says(st, t, r))
+        time.sleep(1.5)
+        cfg = json.loads(json.dumps(saved))
+        early_row = row(ROW_EARLY, "0127", [1, 3])
+        early_row["init"] = INIT_EARLY
+        cfg.setdefault("pids", []).append(early_row)
+        st, ap1 = get_json(base, "/api/autopid")
+        s1 = (ap1 or {}).get("stats", {})
+        st, ring1 = http(base, "GET", "/api/logs/ring")
+        named1 = len(re.findall(re.escape(ROW_EARLY) + ": the reply ended",
+                                ring1))
+        table_changed = True    # before the write: the restore must run
+        st, body = http(base, "PUT", "/api/autopid/config", cfg)
+        c.add("a row that reads it so put into the table", st == 200,
+              "%s %s" % (st, body.strip()[:80]))
+        seen = {}
+        t_end = time.time() + 36     # three rounds of a 30-row table
+        while time.time() < t_end:
+            st, ap = get_json(base, "/api/autopid")
+            for p in (ap or {}).get("params", []):
+                if str(p.get("name", "")).startswith(ROW_EARLY) and \
+                        p.get("value") is not None:
+                    seen.setdefault(p["name"], {})[p.get("ts_us")] = \
+                        int(p["value"])
+            time.sleep(1.0)
+        st, ap2 = get_json(base, "/api/autopid")
+        s2 = (ap2 or {}).get("stats", {})
+        n1, vals1, w1 = published(ROW_EARLY, "0127", 1)
+        c.add("the poller publishes the frame that came, never the one that "
+              "did not", n1 >= 2 and vals1 == [w1] and
+              published(ROW_EARLY, "0127", 3)[0] == 0,
+              "frame 1: %d readings %s, frame 3: %d readings"
+              % (n1, vals1, published(ROW_EARLY, "0127", 3)[0]))
+        d_cut = s2.get("replies_cut", 0) - s1.get("replies_cut", 0)
+        c.add("counts each such reply, names the row and says why",
+              d_cut >= 2 and s2.get("replies_cut_row") == ROW_EARLY and
+              s2.get("replies_cut_note") == EARLY,
+              "replies_cut +%s, row %r, note %r"
+              % (d_cut, s2.get("replies_cut_row"),
+                 str(s2.get("replies_cut_note"))[:44]))
+        st, ring2 = http(base, "GET", "/api/logs/ring")
+        with open(os.path.join(out, "log_ring_early.txt"), "w",
+                  encoding="utf-8", errors="replace") as f:
+            f.write(ring2)
+        named = len(re.findall(re.escape(ROW_EARLY) + ": the reply ended",
+                               ring2)) - named1
+        line = next((re.sub(r"\x1b\[[0-9;]*m", "", ln)
+                     for ln in ring2.splitlines()
+                     if ROW_EARLY + ": the reply ended" in ln), "")
+        c.add("the log names the row once, with that sentence, as a warning",
+              named == 1 and EARLY in line and
+              re.search(r"\bW \(\d+\) autopid:", line) is not None,
+              "%d line(s): %s" % (named, line.strip()[-120:]))
+        new_errs = sorted(error_lines(ring2) - error_lines(ring1))
+        c.add("no poll failed and no E line beside such a row",
+              s2.get("polls_failed", 0) - s1.get("polls_failed", 0) == 0 and
+              s2.get("polls_ok", 0) - s1.get("polls_ok", 0) > 0 and
+              not new_errs,
+              "polls_ok +%s, polls_failed +%s%s"
+              % (s2.get("polls_ok", 0) - s1.get("polls_ok", 0),
+                 s2.get("polls_failed", 0) - s1.get("polls_failed", 0),
+                 "; " + new_errs[0][-90:] if new_errs else ""))
     finally:
-        # ---- L6 restore ---------------------------------------------------
-        print("L6 restore")
+        # ---- L8 restore ---------------------------------------------------
+        print("L8 restore")
         if actor is not None:
             actor.stop()
         if table_changed and saved is not None:

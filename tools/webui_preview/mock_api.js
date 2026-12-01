@@ -1364,7 +1364,12 @@
       const rnd = () => Math.round(Math.random() * 900) / 10;
       /* a reply longer than a PID reads (2026-12-02, issue #1114): `cut` with the firmware's
          sentence, the values in front of the cut and null behind it. __mockPreset.testCut
-         plays it (probe_test_cut.mjs) */
+         plays it (probe_test_cut.mjs): true = longer than a PID reads, "early" = a reply
+         the chip ended behind its second frame */
+      if ((window.__mockPreset || {}).testCut === "early")
+        return J({ ok: true, raw, elapsed_ms: 131.2, transcript, payload: "11 E3 62 01 23 65 53 F1 21 00 65 53 FF 10 65 54", cut: true,
+          note: "the reply ended early: 13 of 483 bytes came (the next frame did not come within the OBD chip's wait: ATST in the row's init sets it, ATAT0 keeps it from shrinking)",
+          values: exprs ? exprs.map((e, i) => (i === 0 ? 1700000000 : null)) : undefined });
       if ((window.__mockPreset || {}).testCut) {
         const long = Array.from({ length: 1280 }, (_, i) => (i & 0xFF).toString(16).toUpperCase().padStart(2, "0")).join(" ");
         return J({ ok: true, raw, elapsed_ms: 310.5, transcript, payload: long, cut: true,
