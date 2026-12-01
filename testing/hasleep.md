@@ -20,7 +20,7 @@ The integration's suite runs against a simulator that was written from the firmw
 |---|---|
 | `p0` | the unit has the sleep requests, the supply answers, the integration on the Pi has `sleep.py`, Home Assistant answers |
 | `p1` | a 1 min sleep delay staged; the unit added through the config flow; the Keep awake switch, the Sleep now button and the Sleep state sensor exist (the sensor comes with the first push); `awake`, the switch off, Connected on |
-| `p2` | the switch on: the unit's own `GET /api/sleep` shows a lease of 840 to 900 s by `Home Assistant`; 75 s at 12.5 V the unit is awake with the delay over; the sensor says `countdown` with the cause `delay` and `kept_awake_until` |
+| `p2` | the switch on: the unit's own `GET /api/sleep` shows a lease of 840 to 900 s by `Home Assistant`; 75 s at 12.5 V the unit is awake with the delay over, and the car is still polled (AutoPID's stats: answered requests in 5 s, `paused_voltage` false, the unit's `keep_awake_poll` and the switch's `polling` attribute true; not checked on a unit whose AutoPID asks nothing); the sensor says `countdown` with the cause `delay` and `kept_awake_until` |
 | `p3` | the switch off: the unit asleep within 30 s; the sensor `asleep` and Connected off within 20 s of that (the staleness check alone would take two minutes or more); one info line `went to sleep (delay)` in Home Assistant's log; no line at warning or error from the integration since the unit was added |
 | `p4` | 14.0 V: the unit back, the sensor `awake`, Connected on |
 | `p5` | `wican.sleep` with `wake_after` 45 s at 14 V: taken, the unit asleep; the sensor `asleep` with the cause `request` and `wakes_at`; the unit answers again by itself 45 to 115 s after the action, restart reason `timer_wake`; `awake` again |
@@ -31,6 +31,8 @@ The integration's suite runs against a simulator that was written from the firmw
 ## Records
 
 Newest first.
+
+**2026-12-01 18:34, the Keep awake switch keeps the car polled: `HA SLEEP PASS`, 30 checks, 0 failed, 352 s.** The firmware and the integration with the polling option of that evening (both uncommitted; Ali: optional, on by default). With the switch on at 12.5 V and the 1 min delay long over: 25 answered requests in 5 s, `paused_voltage` false, the unit's `keep_awake_poll` true and the switch's `polling` attribute true (the new check of `p2`). The rest as before: asleep 3 s after the switch off, Home Assistant `asleep` 4 s after the switch, answering again 59 s after `wican.sleep` (`timer_wake`), the lease 900 s by `Home Assistant` after a wake. Report `test-reports/2026-12-01_1834_hasleep.md`.
 
 **2026-12-01 16:50, the final build of that day (the last push bounded, [sleepapi.md](sleepapi.md)): `HA SLEEP PASS`, 29 checks, 0 failed, 373 s.** The same unit, Home Assistant and integration as the first run. Asleep 3 s after the switch off, Home Assistant `asleep` 4 s after the switch, back 8 s after the rise, asleep 26 s after `wican.sleep`, answering again 59 s after it (`timer_wake`), the lease 898 s by `Home Assistant` after a wake. Since this run the check `[p8] no E line on the device` can see one: the ring keeps the colour codes in front of a line's `E (`, and the first run's match looked for a line that begins with it, so that run's pass on this one check proved nothing. Report `test-reports/2026-12-01_1650_hasleep.md`.
 

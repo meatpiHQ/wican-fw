@@ -18,8 +18,9 @@ the moment the device goes to sleep.
       the first push, the Sleep state sensor (`awake`); Connected on
   p2  keep awake: the switch on; the device holds a lease of Home
       Assistant's (15 min, by "Home Assistant"); the battery drops under the
-      sleep voltage, the delay runs out, the device is awake and Home
-      Assistant says `countdown` with the time it is kept awake until
+      sleep voltage, the delay runs out, the device is awake, the car is
+      still polled, and Home Assistant says `countdown` with the time it is
+      kept awake until
   p3  the switch off: the device sleeps within seconds; Home Assistant says
       `asleep` and not connected within seconds of that, not after minutes
       of silence, and logs one info line and nothing at warning or error
@@ -173,6 +174,20 @@ def ha_log_lines(pi_host, inst):
     return int(out.strip()) if out.strip().isdigit() else 0
 
 
+def polls_in(dut, secs):
+    """AutoPID's own word over @p secs: the requests the car answered, and
+    whether the voltage pause is on at their end"""
+    def read():
+        code, a = dut.api("/api/autopid", tries=1, timeout=6)
+        a = a if code == 200 and isinstance(a, dict) else {}
+        st = a.get("stats") if isinstance(a.get("stats"), dict) else a
+        return int(st.get("polls_ok") or 0), bool(st.get("paused_voltage"))
+    n0, _ = read()
+    time.sleep(secs)
+    n1, paused = read()
+    return n1 - n0, paused
+
+
 def service_error(ha, domain, service, data):
     """One action over the websocket API; "" when it was taken, else the error's text."""
     try:
@@ -311,6 +326,7 @@ def main():
 
         # ---- p2 keep awake ---------------------------------------------------------------
         print("== p2 keep awake")
+        polls_at_14v, _ = polls_in(dut, 5)
         code, _ = ha.call("/api/services/switch/turn_on", {"entity_id": rig.entities["switch"]})
         st = rig.sleep_status()
         check("[p2] the switch on: the device holds Home Assistant's lease of 15 min",
@@ -323,6 +339,17 @@ def main():
         check("[p2] 75 s under the sleep voltage, the 1 min delay over: the device is awake under the lease",
               psu.meas_current() >= rig.gate_a and st.get("pending") == "delay" and st.get("keep_awake_s", 0) > 0,
               f"{psu.meas_current() * 1000:.0f} mA, " + json.dumps({k: st.get(k) for k in ("pending", "sleep_in_s", "keep_awake_s")}))
+        # the lease Home Assistant asks for keeps the car polled (2026-12-01); a unit whose AutoPID
+        # asks nothing (off, no car on the bench) has nothing to show here
+        if polls_at_14v >= 3:
+            n, paused = polls_in(dut, 5)
+            check("[p2] and the car is still polled under the sleep voltage (the switch asks for it)",
+                  n >= 3 and not paused and st.get("keep_awake_poll") is True
+                  and rig.state("switch")[1].get("polling") is True,
+                  f"{n} answers in 5 s, paused_voltage {paused}, keep_awake_poll {st.get('keep_awake_poll')}, "
+                  f"the switch's polling {rig.state('switch')[1].get('polling')}")
+        else:
+            log(f"AutoPID asks nothing on this unit ({polls_at_14v} answers in 5 s at 14 V): polling under the lease not checked")
         state, attrs = rig.state("sensor")
         check("[p2] Home Assistant says `countdown`, with the cause and until when it is kept awake",
               state == "countdown" and attrs.get("cause") == "delay" and bool(attrs.get("kept_awake_until")),

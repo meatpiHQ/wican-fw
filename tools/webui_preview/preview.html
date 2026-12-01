@@ -5447,7 +5447,7 @@ const HELP={
   sleep_delay_min:"How long the voltage must stay below the threshold before the device sleeps. Under 11.9 V it sleeps after 5 minutes at the latest, whatever this says.",
   periodic_wakeup:"Wake briefly at a fixed interval while sleeping (for example to report position).",
   pause_below_mv:"Polling stops below this battery voltage and resumes 0.3 V above it. 0 = no fixed threshold.",
-  pause_follow_sleep:"With no fixed threshold, pause PID requests whenever the battery is below the Power Saving sleep voltage; they resume above its wake-up voltage.",
+  pause_follow_sleep:"With no fixed threshold, pause PID requests whenever the battery is below the Power Saving sleep voltage; they resume above its wake-up voltage. While an app or Home Assistant keeps WiCAN awake the requests go on, unless it asked for awake only.",
   pause_mode:"What a voltage pause stops. Pause requests only: what transmits nothing keeps running (the J1939 rows, read from WiCAN's own CAN listener, and the CAN filters on MS, single-wire or CH CAN). Pause everything: those stop too.",
   std_init:"AT command chain sent once before standard-PID polling starts: optional, ';'-separated. No protocol preset or link word (STP, VTP, ATLNK): the OBD chip stores those every time they are sent.",
   custom_init:"AT command chain sent once before custom-PID polling starts: optional, ';'-separated. No protocol preset or link word (STP, VTP, ATLNK): the OBD chip stores those every time they are sent. For a PID on MS, single-wire or CH CAN choose its Bus.",

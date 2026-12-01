@@ -41,6 +41,10 @@ Legs (each check prints PASS/FAIL; the verdict is the last line):
      asleep when the push's own time is over (6 s), the push reached the
      receiver, and the unit's own log of the way down has one W line for it
      and no E line (a push the radios go down under ends in IDF's E line)
+  I  a keep-awake keeps the car polled (AutoPID's pause under the sleep
+     voltage waits for the lease's end), `poll: false` keeps the unit awake
+     and leaves the pause, and the pause is back when the lease is ended;
+     skipped on a unit whose AutoPID asks nothing
   R  the settings, the webhook and the supply as found, planned restarts
      only, no E line in any boot of the run, the receiver answered every
      read
@@ -518,6 +522,69 @@ def leg_h(rig):
     first_push_awake(rig, "H7")
 
 
+def polled(dut, secs):
+    """AutoPID's own word over @p secs: the requests the car answered in
+    them, and whether the voltage pause is on at their end"""
+    def read():
+        a = dut.get("/api/autopid") or {}
+        st = a.get("stats") if isinstance(a.get("stats"), dict) else a
+        return int(st.get("polls_ok") or 0), bool(st.get("paused_voltage"))
+    n0, _ = read()
+    time.sleep(secs)
+    n1, paused = read()
+    return n1 - n0, paused
+
+
+def leg_i(rig):
+    """Ali, 2026-12-01: a keep-awake keeps the car polled, "optional, on by
+    default". AutoPID pauses its requests under the sleep voltage so that a
+    parked car's control units are not kept awake; a unit that is kept awake
+    for its values (a charging session) stayed awake and read nothing."""
+    print("== I: a keep-awake keeps the car polled, unless it says no", flush=True)
+    dut = rig.dut
+    rig.ready(V_AWAKE)
+    n, paused = polled(dut, 5)
+    if n < 3 or paused:
+        ck.skip("I a keep-awake keeps the car polled",
+                "AutoPID asks nothing on this unit at %.1f V (%d answers in 5 s): off, or no car" % (V_AWAKE, n))
+        return
+    rig.psu.set_voltage(V_SLEEPY)
+    time.sleep(10)                      # the battery watch holds a drop for 5 s
+    n, paused = polled(dut, 5)
+    ck.check("I1 under the sleep voltage, no lease: the requests are paused", paused and n <= 1,
+             "%d answers in 5 s, paused_voltage %s" % (n, paused))
+    code, s = call(dut, "POST", "/api/sleep/keep_awake", {"seconds": 90, "by": "bench"})
+    time.sleep(2)
+    n, paused = polled(dut, 5)
+    ck.check("I2 a lease that says nothing about polling: `keep_awake_poll` true, the requests go on",
+             code == 200 and isinstance(s, dict) and s.get("keep_awake_poll") is True and not paused and n >= 3,
+             "%s, poll %s, %d answers in 5 s, paused_voltage %s" % (
+                 code, s.get("keep_awake_poll") if isinstance(s, dict) else s, n, paused))
+    code, s = call(dut, "POST", "/api/sleep/keep_awake", {"seconds": 90, "by": "bench", "poll": False})
+    time.sleep(2)
+    n, paused = polled(dut, 5)
+    ck.check("I3 the lease again with `poll: false`: awake, and the requests paused",
+             code == 200 and isinstance(s, dict) and s.get("keep_awake_poll") is False
+             and s.get("keep_awake_s", 0) > 80 and paused and n <= 1 and rig.still_awake(),
+             "%s, poll %s, lease %s s, %d answers in 5 s, paused_voltage %s" % (
+                 code, s.get("keep_awake_poll") if isinstance(s, dict) else s,
+                 s.get("keep_awake_s") if isinstance(s, dict) else "-", n, paused))
+    code, s = call(dut, "POST", "/api/sleep/keep_awake", {"seconds": 90, "by": "bench", "poll": True})
+    time.sleep(2)
+    n, paused = polled(dut, 4)
+    code2, _ = call(dut, "DELETE", "/api/sleep/keep_awake")
+    time.sleep(2)
+    n2, paused2 = polled(dut, 5)
+    ck.check("I4 asked for again the requests go on, and they stop when the lease is ended",
+             code == 200 and not paused and n >= 2 and code2 == 200 and paused2 and n2 <= 1,
+             "with the lease %d answers in 4 s (paused_voltage %s); ended: %d in 5 s (paused_voltage %s)" % (
+                 n, paused, n2, paused2))
+    code, body = call(dut, "POST", "/api/sleep/keep_awake", {"seconds": 90, "poll": "yes"})
+    ck.check("I5 a `poll` that is not true or false: 400, and no lease",
+             code == 400 and rig.sleep_status().get("keep_awake_s") == 0, "%s %s" % (code, err_of(body)))
+    rig.psu.set_voltage(V_AWAKE)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dut", default="localhost:18081", help="host:port of the unit (the caller's tunnel)")
@@ -573,7 +640,7 @@ def main():
         rig.gate_a = min(ASLEEP_A, awake_a / 2)
         print("awake: %.0f mA, asleep under %.1f mA" % (awake_a * 1000, rig.gate_a * 1000), flush=True)
 
-        legs = [("A", leg_a), ("B", leg_b), ("C", leg_c), ("D", leg_d), ("E", leg_e), ("F", leg_f), ("G", leg_g), ("H", leg_h)]
+        legs = [("A", leg_a), ("B", leg_b), ("C", leg_c), ("D", leg_d), ("E", leg_e), ("F", leg_f), ("G", leg_g), ("H", leg_h), ("I", leg_i)]
         for name, fn in legs:
             if only and name not in only:
                 continue
