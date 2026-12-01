@@ -1362,7 +1362,16 @@
         "> " + ((body && body.cmd) || "") + "\n< " + raw.replace(/\n/g, " ") + "\n" +
         (body && body.rxheader ? "> ATCRA\n< OK\n" : "");
       const rnd = () => Math.round(Math.random() * 900) / 10;
-      return J({ ok: true, raw, elapsed_ms: 42, transcript, payload: "62 01 01 FF F7 E7 FF 84 84 84 84 84 84",
+      /* a reply longer than a PID reads (2026-12-02, issue #1114): `cut` with the firmware's
+         sentence, the values in front of the cut and null behind it. __mockPreset.testCut
+         plays it (probe_test_cut.mjs) */
+      if ((window.__mockPreset || {}).testCut) {
+        const long = Array.from({ length: 1280 }, (_, i) => (i & 0xFF).toString(16).toUpperCase().padStart(2, "0")).join(" ");
+        return J({ ok: true, raw, elapsed_ms: 310.5, transcript, payload: long, cut: true,
+          note: "the reply is longer than a row reads (1280 bytes, 160 frames of 8): what is behind B1279 is not read",
+          values: exprs ? exprs.map((e, i) => (i === 0 ? 1700000000 : null)) : undefined });
+      }
+      return J({ ok: true, raw, elapsed_ms: 42, transcript, cut: false, payload: "62 01 01 FF F7 E7 FF 84 84 84 84 84 84",
         value: expr ? rnd() : undefined, values: exprs ? exprs.map(() => rnd()) : undefined });
     }
     if (method === "POST" && path === "/api/usb/acm/cmd") {

@@ -10,6 +10,36 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-02 02:13, `.\test.ps1 host autopid`: PASS, 215 tests (6 new)**
+(`test-reports/2026-12-02_0213_host_autopid.md`), a reply longer than a row reads (GitHub issue
+#1114: a record of 483 bytes, 70 frames, gave values for its first 32 frames and nothing for the
+rest, without a word; the device half and its records are in [longreply.md](longreply.md)). The
+record is the bench's (`62 01 23` and time stamps of four bytes, one hour apart), printed the way
+the chip printed it there. In `test_cut.c`:
+
+- `test_cut_the_report_reads_whole`: 70 frames behind `765` (2029 characters) come back as 560
+  bytes, the same as sent, not cut; the stamps of frame 31 (the last one read until this day),
+  frame 32 (the first one lost) and frame 68 decode (`[B249:B252]`, `[B257:B260]`, `[B545:B548]`);
+  the same behind `18 DA F1 40` (2589 characters, which the old 2048 cut at line 56).
+- `test_cut_the_line_table_says_so`: 160 frames are read whole to B1279 and not cut; 161 frames
+  give the same 1280 bytes and `cut`; of 170 lines ten are counted as dropped; an error line
+  behind the table's end still fails the reply (the whole text is read now).
+- `test_cut_the_frames_buffer_says_so`: a caller with the old 256 bytes gets 32 frames whole,
+  and with 33 frames 256 good bytes, `cut`, and nothing written behind its buffer's end.
+- `test_cut_headers_off_reads_whole`: the same record as `1E3` and rows `0:` to `F:` round again
+  is rebuilt into the same 70 frames (from 128 payload bytes until this day).
+- `test_cut_text_drops_the_half_line`: a text that fills its buffer loses its last line, a text
+  with room is left alone; `765 22 0D 2` read as it stands is a frame whose last byte is 0x02
+  (19 bytes), and 16 good bytes with the half line off.
+- `test_cut_a_row_is_named_once`: a row's first cut reply is due in the log, the next ones are
+  counted only; another row has its own turn; a whole reply or a table load makes it due again;
+  the table's last index and no index; the counter, the last row's name and the sentence.
+
+One older case changed with the limits: `test_frames_headers_off_rebuilt` expected 18 frames (152
+bytes) for the Leaf ZE1's 28-row reply with headers off, the old cap of that path; it expects all
+28 now (224 bytes). It was the suite's one failure on the first run (01:51,
+`test-reports/2026-12-02_0151_host_autopid.md`).
+
 **2026-11-30 13:02 and 13:12, `.\test.ps1 host obd_chip`: PASS, 83 tests (3 new); `host script_engine`:
 PASS, 51 tests (15 new)** (`test-reports/2026-11-30_1302_host_obd_chip.md`,
 `2026-11-30_1312_host_script_engine.md`). The ECU flash lock of the script engine (meatpi-components
