@@ -1,0 +1,189 @@
+{
+  "car_model": "Ford: Mondeo Mk4 2.2 TDCi (2011)",
+  "note": "**Only supported in [WiCAN PRO](https://www.crowdsupply.com/meatpi-electronics/wican-pro) version**",
+  "init": "ATSP6;ATSH7E0;STCAFCP7E0,7E8;",
+  "pids": [
+    {
+      "pid": "2203731",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "DPF_DIFF_PRESSURE": "[B4:B5]/125"
+      }
+    },
+    {
+      "pid": "2205791",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "DPF_SOOT_CLOSED_LOOP": "[B4:B5]/21"
+      }
+    },
+    {
+      "pid": "22057B1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "DPF_SOOT_OPEN_LOOP": "[B4:B5]/21"
+      }
+    },
+    {
+      "pid": "22F43C1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "CAT_TEMP_B1S1": "[B4:B5]/10-40"
+      }
+    },
+    {
+      "pid": "22F43E1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "CAT_TEMP_B1S2": "[B4:B5]/10-40"
+      }
+    },
+    {
+      "pid": "22F4231",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_PRESSURE": "[B4:B5]*10"
+      }
+    },
+    {
+      "pid": "2203DC1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_PRESSURE_D": "[B4:B5]*10"
+      }
+    },
+    {
+      "pid": "2203701",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "MANIFOLD_PRESSURE": "[B4:B5]/4"
+      }
+    },
+    {
+      "pid": "22F4331",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "BARO_PRESSURE": "B4"
+      }
+    },
+    {
+      "pid": "22F40C1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ENGINE_RPM": "[B4:B5]/4"
+      }
+    },
+    {
+      "pid": "22F40D1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "SPEED": "B4"
+      }
+    },
+    {
+      "pid": "22F4101",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "MAF": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "22F4041",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ENGINE_LOAD": "B4*100/255"
+      }
+    },
+    {
+      "pid": "22F4491",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ACCEL_PEDAL": "B4*100/255"
+      }
+    },
+    {
+      "pid": "22F4051",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "COOLANT_TMP": "B4-40"
+      }
+    },
+    {
+      "pid": "22F45C1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ENGINE_OIL_TEMP": "B4-40"
+      }
+    },
+    {
+      "pid": "22F40F1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "INTAKE_AIR_TMP": "B4-40"
+      }
+    },
+    {
+      "pid": "2203CA1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "INTAKE_AIR_TEMP_2": "B4-40"
+      }
+    },
+    {
+      "pid": "22F4461",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "TMP_A": "B4-40"
+      }
+    },
+    {
+      "pid": "2205221",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_TEMP": "B4-40"
+      }
+    },
+    {
+      "pid": "22F4421",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "MODULE_VOLTAGE": "[B4:B5]/1000"
+      }
+    },
+    {
+      "pid": "22DD011",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ODOMETER": "[B4:B6]"
+      }
+    },
+    {
+      "pid": "221E3F1",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TRAN_F_TEMP": "[S4:S5]"
+      }
+    },
+    {
+      "pid": "2240281",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "LV_SOC": "B4"
+      }
+    },
+    {
+      "pid": "2240901",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "LV_A": "[B4:B5]/16-512"
+      }
+    },
+    {
+      "pid": "2240291",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "BATT_TEMP": "B4-40"
+      }
+    }
+  ]
+}
