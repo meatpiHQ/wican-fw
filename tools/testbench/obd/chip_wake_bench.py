@@ -359,7 +359,14 @@ def main():
               "the bench does not put it through a wake")
         print("CHIP WAKE FAIL (%d checks, %d failed, 0 planned wakes)" % (len(CHECKS), len(failed())))
         sys.exit(1)
-    check("the chip ready and unclaimed as found", oc.get("ready") and oc.get("claim") == "none",
+    # with AutoPID on the poller's own claim ("command") comes and goes, and
+    # on a busy table every look meets it (2026-12-01: 30 s of looks
+    # without one "none", the stage ended here). It is not somebody holding
+    # the chip: a monitor or an exclusive job is. AutoPID goes off below, and
+    # the chip must read unclaimed then.
+    polled = bool(settings("autopid").get("enabled")) and oc.get("claim") == "command"
+    check("the chip ready and unclaimed as found (the poller's passing claim aside)",
+          oc.get("ready") and (oc.get("claim") == "none" or polled),
           json.dumps({k: oc.get(k) for k in ("ready", "claim", "baud")}))
     cf = chip_fault_codes()
     check("no OBD chip fault code latched as found (one that is there would hide a new one: "
@@ -387,7 +394,11 @@ def main():
     try:
         if not wait_dut(60):
             raise RuntimeError("the DUT did not come back behind the console's open")
-        wait_ready(40)
+        oc = wait_ready(40)
+        if not check("the chip ready and unclaimed with AutoPID off",
+                     oc.get("ready") and oc.get("claim") == "none",
+                     json.dumps({k: oc.get(k) for k in ("ready", "claim", "baud")})):
+            raise RuntimeError("somebody holds the chip: it is not put through a wake")
 
         # ---- wake: costs the chip nothing whatever the firmware does -----------
         lines, boot, oc = sleep_cycle("wake")
