@@ -1,4 +1,11 @@
 {
+  "ACCEL_PEDAL": {
+    "description": "Accelerator Pedal Position D",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "AC_COMP": {
     "description": "AC Compressor (ON/OFF)",
     "settings": {
@@ -53,6 +60,15 @@
       "class": "none"
     }
   },
+  "BARO_PRESSURE": {
+    "description": "Barometric Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure",
+      "min": "0",
+      "max": "255"
+    }
+  },
   "BATT_CAPACITY": {
     "description": "EV Battery Capacity",
     "settings": {
@@ -84,6 +100,20 @@
       "class": "battery",
       "min": "0",
       "max": "840"
+    }
+  },
+  "CAT_TEMP_B1S1": {
+    "description": "Catalyst Temperature Bank 1 Sensor 1",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "CAT_TEMP_B1S2": {
+    "description": "Catalyst Temperature Bank 1 Sensor 2",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
     }
   },
   "CHARGER_CONNECTED": {
@@ -173,6 +203,27 @@
       "class": "none",
       "min": "-10100",
       "max": "10100"
+    }
+  },
+  "DPF_DIFF_PRESSURE": {
+    "description": "Diesel Particulate Filter Differential Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
+  "DPF_SOOT_CLOSED_LOOP": {
+    "description": "Diesel Particulate Filter Soot Load (closed loop estimate)",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
+  "DPF_SOOT_OPEN_LOOP": {
+    "description": "Diesel Particulate Filter Soot Load (open loop estimate)",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "DRIVE_MODE": {
@@ -269,6 +320,13 @@
     "settings": {
       "unit": "",
       "class": "none"
+    }
+  },
+  "FUEL_TEMP": {
+    "description": "Fuel Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
     }
   },
   "GEAR": {
@@ -2598,6 +2656,13 @@
       "class": "none"
     }
   },
+  "MANIFOLD_PRESSURE": {
+    "description": "Intake Manifold Absolute Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
   "MIL_ON": {
     "description": "Malfunction Indicator Lamp (check engine) on",
     "settings": {
@@ -2605,6 +2670,15 @@
       "class": "none",
       "min": "0",
       "max": "1"
+    }
+  },
+  "MODULE_VOLTAGE": {
+    "description": "Control Module Voltage",
+    "settings": {
+      "unit": "V",
+      "class": "voltage",
+      "min": "0",
+      "max": "65"
     }
   },
   "OCTANE_RATIO_L": {
