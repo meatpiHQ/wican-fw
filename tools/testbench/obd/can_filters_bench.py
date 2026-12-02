@@ -35,6 +35,13 @@ Legs:
       range, an expression that does not parse)
   f3  a standard PID beside the filters: it is read between the windows,
       and the filters' values follow the bus (30 -> 60, 5 -> 7)
+  f3b behind a row that leaves the chip on the 29-bit protocol and that
+      nobody answers: the filters go on, and back on the first table the
+      standard PID is read again. The bench's own 29-bit frame must not
+      look like an answer to that row: until 2026-12-03 it was 0x18DAF110,
+      which has the tester's address (F1) where an answer has it, so the
+      chip sent flow control to it and printed for as long as the unit
+      waited
   f3p the unit's own page, in Chrome (can_filters_page.mjs, skipped with
       --no-page): the CAN filters list on Custom PIDs with its live
       values, Add CAN filter, the fields, Test (the frame and 60 km/h),
@@ -87,7 +94,10 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 BITRATE = 500000
 SPEED_30 = bytes.fromhex("021E021F0B7C4E20")    # [B4:B5]/98 = 30
 SPEED_60 = bytes.fromhex("021E021F16F84E20")    # [B4:B5]/98 = 60
-EXT_ID = 0x18DAF110                             # the frame with a 29-bit ID
+# the frame with a 29-bit ID: one the chip on the 29-bit protocol does not take
+# for an answer to a request (no F1 in the byte of the address it is sent to)
+EXT_ID = 0x18FEE000
+EXT_HEX = "%08X" % EXT_ID
 FUNC_29 = 0x18DB33F1                            # a request on the 29-bit protocol
 PLANNED = [0]
 
@@ -270,6 +280,18 @@ def wait_values(base, want, secs):
     return ok, vals, time.time() - t0
 
 
+def wait_pid(base, vals, name="EngineRPM", secs=15):
+    """The filters' values are there (`vals`): the standard PID's first
+    reading may come a moment behind them (it waits its turn behind the
+    windows and behind a request that is still out). Returns the values
+    with the PID read, or the last ones, and the seconds waited."""
+    t0 = time.time()
+    while vals.get(name) is None and time.time() - t0 < secs:
+        time.sleep(0.5)
+        vals, _ = values(base)
+    return vals, time.time() - t0
+
+
 def e_lines(base):
     """The E lines of the unit's log ring (plain text, it spans restarts)."""
     st, ring = http(base, "GET", "/api/logs/ring", timeout=30)
@@ -450,8 +472,10 @@ def main():
         c.add("a 29-bit ID: the chip to the 29-bit protocol for the window and back, "
               "the frame with eight digits, the value",
               st == 200 and r.get("ok") is True and r.get("values") == [34] and
-              "> ATTP7" in tr and "> ATCRA18DAF110" in tr and "< 18DAF110 11 22 33 44" in tr and
-              tr.rstrip().endswith("> ATTP6\n< OK") and tr.index("> ATTP7") < tr.index("> ATCRA18DAF110"),
+              "> ATTP7" in tr and "> ATCRA" + EXT_HEX in tr and
+              "< " + EXT_HEX + " 11 22 33 44" in tr and
+              tr.rstrip().endswith("> ATTP6\n< OK") and
+              tr.index("> ATTP7") < tr.index("> ATCRA" + EXT_HEX),
               "%s values=%s | %s" % (st, r.get("values"), tr.replace("\n", " | ")[:330]))
         st, r = flt_test(base, out, "bare", {"frame_id": 0x3B3, "monitor_ms": 300})
         c.add("a filter without parameters shows the frame",
@@ -487,8 +511,9 @@ def main():
                                             "FLT_MUX_A": 40, "FLT_MUX_B": 80}, 30)
         c.add("the values follow the bus (30 -> 60, 5 -> 7)", ok,
               "%s after %.0f s" % (json.dumps({k: v for k, v in vals.items() if k.startswith("FLT_")}), secs))
+        vals, more = wait_pid(base, vals)
         c.add("the standard PID is read between the windows", vals.get("EngineRPM") is not None,
-              "EngineRPM %s" % vals.get("EngineRPM"))
+              "EngineRPM %s, %.0f s behind the filters" % (vals.get("EngineRPM"), more))
 
         print("f3b behind a row that leaves the chip on the 29-bit protocol")
         gen.heard.clear()
@@ -496,8 +521,12 @@ def main():
         c.add("a custom row whose init sets ATSP7, and no other PID, is accepted (live)",
               st == 200, "%s %s" % (st, body.strip()[:100]))
         time.sleep(8)       # the row went out: the chip sits on protocol 7 from here on
+        own29 = sorted(i for i in gen.heard if i > 0x7FF and i != EXT_ID)
         c.add("that row was asked on the 29-bit protocol", FUNC_29 in gen.heard,
-              "heard " + " ".join("%X" % i for i in sorted(gen.heard) if i > 0x7FF and i != EXT_ID))
+              "heard " + " ".join("%X" % i for i in own29))
+        c.add("and nobody answered it: the unit sent its request and nothing else "
+              "(no flow control to a frame of this bench)", own29 == [FUNC_29],
+              "heard " + " ".join("%X" % i for i in own29))
         gen.frames[0x284] = SPEED_30
         gen.frames[0x3B3] = bytes([5, 0, 0, 0])
         ok, vals, secs = wait_values(base, {"FLT_SPEED": 30, "FLT_DOOR": 5, "FLT_MUX_A": 40,
@@ -508,11 +537,12 @@ def main():
         gen.frames[0x284] = SPEED_60
         gen.frames[0x3B3] = bytes([7, 0, 0, 0])
         ok, vals, secs = wait_values(base, {"FLT_SPEED": 60, "FLT_DOOR": 7, "FLT_EXT": 34}, 30)
+        vals, more = wait_pid(base, vals)
         c.add("back on the table with the standard PID: the filters follow the bus again and "
               "the PID is read", st == 200 and ok and vals.get("EngineRPM") is not None,
-              "%s EngineRPM %s after %.0f s" % (
+              "%s after %.0f s, EngineRPM %s %.0f s behind them" % (
                   json.dumps({k: v for k, v in vals.items() if k.startswith("FLT_")}),
-                  vals.get("EngineRPM"), secs))
+                  secs, vals.get("EngineRPM"), more))
 
         page_ok = False
         if "--no-page" in args:

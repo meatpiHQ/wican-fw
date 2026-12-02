@@ -2,7 +2,7 @@
    in Chrome, against the unit. Run by can_filters_bench.py while its generator puts
    the frames on the bus and its table is in place (one standard PID, the vehicle's
    filter "Road speed" on 0x284, the custom filters on 0x3B3, 0x4D0, 0x6F1 and the
-   29-bit 0x18DAF110; the speed frame reads 60 km/h, the 0x3B3 frame 7, the 29-bit
+   29-bit 0x18FEE000; the speed frame reads 60 km/h, the 0x3B3 frame 7, the 29-bit
    one 34).
 
      p1  Automate > Parameters > Custom PIDs: the CAN filters list shows the four
@@ -74,7 +74,7 @@ try {
   await tab("Custom PIDs"); await sleep(3200);       /* one look at the live values */
   let r = await rows();
   check("p1: the unit's page has the CAN filters list on Custom PIDs, with the four custom filters",
-    r.length === 4 && r.map((x) => x.id).join() === "0x3B3,0x4D0,0x6F1,0x18DAF110" && (await count()) === "4 CAN filters · 5 parameters", { rows: r, count: await count() });
+    r.length === 4 && r.map((x) => x.id).join() === "0x3B3,0x4D0,0x6F1,0x18FEE000" && (await count()) === "4 CAN filters · 5 parameters", { rows: r, count: await count() });
   check("p1: the live values beside 0x3B3 and the 29-bit ID, no data beside the ID nobody sends", r.length === 4 && r[0].val === "7" && r[2].val === "no data" && r[3].val === "34", r.map((x) => x.val));
   await shot("p1_custom");
 

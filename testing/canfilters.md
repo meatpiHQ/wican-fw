@@ -23,8 +23,10 @@ and the page itself on the unit.
 The frames come from the PC's PCAN, so every value is known: 0x284 (the
 vehicle's filter, `02 1E 02 1F 0B 7C 4E 20` = 30 km/h, later 60), 0x3B3 (a
 custom filter, 5 then 7), 0x4D0 (a custom filter on a multiplexed message:
-page 1 reads 40, page 2 reads 80), the 29-bit 0x18DAF110 (a custom filter,
-34), each every 50 ms; 0x6F1 is sent by nobody. ECU sim v2 acknowledges
+page 1 reads 40, page 2 reads 80), the 29-bit 0x18FEE000 (a custom filter,
+34; until 2026-12-03 the frame was 0x18DAF110, which the OBD chip takes for
+an ECU's answer, see the record of that day), each every 50 ms; 0x6F1 is
+sent by nobody. ECU sim v2 acknowledges
 them and answers the standard PID; the unit's own protocol on it is the
 11-bit one at 500 kbit/s (6).
 
@@ -51,8 +53,12 @@ them and answers the standard PID; the unit's own protocol on it is the
 - **f3b** behind a row that leaves the chip on the 29-bit protocol: a
   custom row whose init is `ATSP7` and no other PID (so nothing brings
   the car's protocol back); the PCAN hears that row go out as a 29-bit
-  request; the 11-bit filters go on following the bus (60 to 30, 7 to 5)
-  and the 29-bit one reads; then the table with the standard PID again.
+  request and nothing else from the unit (nobody answers the row, so the
+  unit sends no flow control); the 11-bit filters go on following the bus
+  (60 to 30, 7 to 5) and the 29-bit one reads; then the table with the
+  standard PID again: the filters follow the bus and the PID is read (its
+  first reading may come a moment behind the filters' values and is waited
+  for, 15 s at most).
 - **f3p** the unit's own page in Chrome (`can_filters_page.mjs`, skipped
   with `--no-page`): the CAN filters list on Custom PIDs with its live
   values (the 29-bit ID's too); Add CAN filter, the ID typed as a plain
@@ -95,8 +101,40 @@ row of the unit's own tables decides what the chip is on.
 - **A car whose own OBD protocol is the 29-bit one.** Leg f3b puts the
   chip there with a row's `ATSP7`; ECU sim v2 stayed set to its 11-bit
   answers.
+- **A bus on which something keeps sending frames to the tester's
+  address.** The stage's own frames are chosen so that the chip takes none
+  of them for an answer. A request that draws such frames without end is
+  held for up to 10 s (the record of 2026-12-03); how the unit polls on
+  such a bus is not measured here.
 
 ## Records
+
+**2026-12-03 01:50, `.\test.ps1 canfilters -DeviceId 14c19f457fd9`: `CAN
+FILTERS PASS`, 65 checks, four planned restarts, 149 s**, on the
+6.0.0-beta.17 release image (sha256 `6a7c9f0c`), with the bench's 29-bit
+frame changed to 0x18FEE000 that night. Leg f3b: the filters went on
+reading 1 s after the row's table, the PCAN heard `18DB33F1` from the unit
+and nothing else; back on the first table the filters followed after 1 s
+and `EngineRPM` 800 was read 1 s behind them.
+
+**2026-12-03 00:25, the stage as it was, on that image: `CAN FILTERS FAIL`,
+1 of 64 checks** (leg f3b, "back on the table with the standard PID": the
+filters' values there, `EngineRPM` not yet read). The cause was the bench's
+own frame, not the filters. 0x18DAF110 has the tester's address (F1) where
+an ECU's answer has it, and its first data byte, `11`, reads as the first
+frame of a long answer. With the row on the 29-bit protocol asking `0100`,
+the OBD chip (MIC3624 V2.3.24) took the bench's frame for that row's
+answer, sent flow control to 0x18DA10F1 at every frame and printed for as
+long as the unit listened, about 5,300 bytes in one request. Since the fix
+for GitHub issue #1114 a request waits while the chip keeps printing, up to
+10 s (it ended after 1.5 s before, whatever the chip was printing). From a
+restart, 6 of 6 cycles: the filters back 10.0 to 10.4 s after the table
+change, the standard PID 12.3 to 12.4 s (2 s on 6.0.0-beta.16, 2026-11-30).
+A frame on another ID with F1 in that byte and a first-frame byte
+(0x18FEF100) was taken the same way (flow control to 0x18FE00F1);
+0x18FEE000 is not taken. The check had also read the PID at the very moment
+the filters' values arrived, which the 2 s had hidden: it waits for the PID
+now. The firmware is as it was built.
 
 **2026-11-27 00:04, `.\test.ps1 canfilters -DeviceId 14c19f457fd9`: `CAN
 FILTERS PASS`, 64 checks, four planned restarts, 146 s** (report
@@ -195,6 +233,14 @@ complete run (before the 29-bit legs existed).
 - A bench with broadcast frames should use first bytes 01 to 07 on
   purpose: a first byte that is no valid length hides the formatting
   defect of run 1.
+- A bench's own 29-bit frame must not look like an answer to the tester: no
+  F1 in the byte of the address it is sent to. On the 29-bit protocol the
+  chip takes any such frame for the reply to the request that is out,
+  whatever its ID, and a first data byte of `1x` makes it a long reply that
+  never ends (the record of 2026-12-03).
+- A probe of leg f3b must restart the unit first, as the stage does:
+  without it a row whose init is `ATSP7` alone asks on the header that the
+  unit's own table left behind, and nothing reproduces.
 - The log ring spans restarts: the bench compares it with what it held at
   the start instead of counting from zero.
 - `test.ps1` holds port 18081 for its tunnel: a second session's tunnel on
