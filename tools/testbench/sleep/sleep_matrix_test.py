@@ -848,9 +848,38 @@ def s_bootloop_guard(rig):
             "unexpected_resets") == 0, "counter did not clear"
 
 
+def aim_dut_voltage(rig, want, first, within=0.03):
+    """Set the supply so that the DUT's OWN reading is `want`: the guard and
+    the critical floor judge by that reading, and it is not the supply's
+    set-point (it differs by unit and by supply). Until 2026-12-03 the
+    scenario set 12.05 V and trusted the DUT to read about 11.98 V; the unit
+    on the bench that day read 12.10 to 12.11 V there, on the guard's gate
+    (`volts < 12.10`), and the guard never tripped. Returns the set-point."""
+    v_set = first
+    got = None
+    for _ in range(4):
+        rig.psu.set_voltage(v_set)
+        time.sleep(8)  # the battery monitor reads every 3 s
+        reads = []
+        for _ in range(3):
+            b = rig.dut.get("/api/battery") or {}
+            if b.get("voltage") is not None:
+                reads.append(b["voltage"])
+            time.sleep(1.5)
+        assert reads, "the DUT's own voltage reading is unreachable"
+        got = statistics.mean(reads)
+        if abs(got - want) <= within:
+            print(f"  supply at {v_set:.2f} V: the DUT itself reads {got:.2f} V")
+            return v_set
+        v_set = round(v_set - (got - want), 2)
+    raise AssertionError(f"the DUT's own reading could not be brought to "
+                         f"{want:.2f} V (it reads {got:.2f} V)")
+
+
 def _bootloop_guard_body(rig):
-    rig.psu.set_voltage(12.05)  # DUT reads ~11.98: < 12.10 guard gate,
-    time.sleep(4)               # > 11.90 critical floor
+    # the DUT's own reading in the middle between the critical floor
+    # (11.90 V) and the guard's gate (12.10 V)
+    v_guard = aim_dut_voltage(rig, 12.00, 12.05)
 
     def count():
         h = rig.dut.get("/api/restart/history") or {}
@@ -870,9 +899,9 @@ def _bootloop_guard_body(rig):
     c0 = count()
     assert c0 >= 0, "restart history unreachable"
     awake_a = statistics.mean(rig.psu.sample_current(4))
-    starts_whole(rig, awake_a, 12.05)
+    starts_whole(rig, awake_a, v_guard)
     print(f"  unexpected_resets={c0}, awake {mA(awake_a)}; "
-          f"injecting panics at 12.05 V")
+          f"injecting panics at {v_guard:.2f} V")
     tries = 0
     while count() < 3 and tries < 5:
         tries += 1
@@ -909,7 +938,7 @@ def _bootloop_guard_body(rig):
     assert awake is not None, "no wake on voltage recovery"
     st = rig.dut.wait_up(120)
     assert st, "DUT unreachable after guard wake"
-    back_to_awake(rig, awake_a, 12.05)
+    back_to_awake(rig, awake_a, v_guard)
     hist = rig.dut.get("/api/restart/history") or {}
     newest = (hist.get("records") or [{}])[0]
     assert newest.get("planned_reason") == "power_wake", newest
@@ -1148,6 +1177,25 @@ def main():
     only = {k.strip() for k in args.only.split(",") if k.strip()}
 
     rig = Rig(args)
+    # The bench AP's levers go through its daemon on the Pi, which the Pi's
+    # boot does not start. Without it wifi_ghost fails as the LAST scenario
+    # (2026-12-03: 115 minutes into the run) and recover() cannot cycle the
+    # AP, so the question is asked before anything runs.
+    if (not only or "wifi_ghost" in only) and rig.bench_ap_active():
+        rc, out = rig.bench_ap("ap")
+        if rc != 0:
+            rig.console_pause()
+            rig.psu.close()
+            print("the bench AP serves, but its daemon on the Pi does not answer "
+                  f"({out[-100:]}).\nStart it well before the run (the start resets "
+                  "the AP once), then wait until `ap` says `stations: 1`:\n"
+                  f"  ssh {args.bench_host} 'setsid nohup python3 "
+                  "~/wican/tools/testbench/pi/bench_ap_daemon.py >/dev/null 2>&1 "
+                  "</dev/null &'\n"
+                  f"  ssh {args.bench_host} 'python3 "
+                  "~/wican/tools/testbench/pi/bench_ap_cli.py ap'")
+            print("SLEEP MATRIX NOT RUN")
+            return 2
     rig.psu.set_voltage(V_AWAKE)
     rig.psu.output(True)
     assert rig.dut.wait_up(120), "DUT offline at suite start"
