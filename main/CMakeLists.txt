@@ -1,14 +1,21 @@
+set(main_srcs "main.c"
+              "main_boot.c"
+              "main_cli.c"
+              "main_factory.c"
+              "main_glue.c"
+              "main_heap.c"
+              "main_park.c"
+              "main_safemode.c"
+              "main_sleep.c")
+
+# The MQTT bench surface is no part of a released image (2026-12-03): a bench
+# build only (main/Kconfig.projbuild, .\build.ps1 -Bench).
+if(CONFIG_WICAN_MQTT_BENCH_SURFACE)
+    list(APPEND main_srcs "main_bench.c")
+endif()
+
 idf_component_register(
-    SRCS "main.c"
-         "main_bench.c"
-         "main_boot.c"
-         "main_cli.c"
-         "main_factory.c"
-         "main_glue.c"
-         "main_heap.c"
-         "main_park.c"
-         "main_safemode.c"
-         "main_sleep.c"
+    SRCS ${main_srcs}
     INCLUDE_DIRS "."
     EMBED_FILES "web/safemode.html"
     REQUIRES api_http autopid ha_webhooks data_destinations battery_monitor ble_manager bridge_manager

@@ -44,6 +44,9 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PP = "/home/meatpi/.local/lib/python3.11/site-packages"
 FOUND = os.path.normpath(os.path.join(HERE, "..", "..", "..", "test-reports",
@@ -144,7 +147,9 @@ def save_found(usb):
     found = {
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "wifi_manager": api(usb, "/api/settings/wifi_manager")[1],
-        "ble_manager": api(usb, "/api/settings/ble_manager")[1],
+        # the passkey as the unit holds it (the answer hides it since 2026-12-03): the restore puts it back
+        "ble_manager": as_stored(api(usb, "/api/settings/ble_manager")[1], "ble_manager",
+                                 lambda: api(usb, "/api/settings/backup")[1]),
     }
     if (os.path.exists(FOUND) and found["wifi_manager"].get("mode") == "off"
             and found["ble_manager"].get("enabled")):

@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "tools", "testbench", "lib"))
 import sim_net  # noqa: E402
+import stored_settings  # noqa: E402
 
 DUT_IP = os.environ.get("DUT_IP", "10.42.1.194")
 PI = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "rpi001"]
@@ -82,7 +83,8 @@ def dut(path, method="GET", body=None, timeout=10):
 
 def dut_put(comp, doc):
     doc = {k: v for k, v in doc.items() if k not in ("degraded", "pending_reboot")}
-    return dut(f"/api/settings/{comp}", "PUT", doc)
+    # a webhook address that is to be empty goes out by leaving its key out (a blank keeps the stored one)
+    return dut(f"/api/settings/{comp}", "PUT", stored_settings.for_put(doc, comp))
 
 
 def wait_dut(boot_before, secs=150):
@@ -177,7 +179,10 @@ def main():
     if not isinstance(st, dict):
         sys.exit(1)
     boot0 = st["boot_count"]
-    found = {c: dut(f"/api/settings/{c}") for c in ("ble_manager", "interface_manager", "ha_webhooks")}
+    # as the unit holds them: the answers hide the passkey and the webhook addresses since 2026-12-03
+    export = dut("/api/settings/backup")
+    found = {c: stored_settings.as_stored(dut(f"/api/settings/{c}"), c, export)
+             for c in ("ble_manager", "interface_manager", "ha_webhooks")}
     json.dump(found, open(os.path.join(a.out, "found_docs.json"), "w"), indent=1)
     sim_found = sim_api("/api/settings/ble_central_bench")[1]
     json.dump(sim_found, open(os.path.join(a.out, "sim_found.json"), "w"), indent=1)

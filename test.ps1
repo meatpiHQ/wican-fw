@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'routes', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -965,9 +965,13 @@ function Invoke-LiveChecks {
     Invoke-Stage 'live ha_webhook (Home Assistant telemetry)' {
         if (Skip-IfNoUsbNcm) { return }
         $py = $script:BenchPy
-        $out = & $py -u "$repo\tools\testbench\ha\ha_webhook_bench.py" 192.168.82.1 $BenchHost | ForEach-Object { Write-Host $_; $_ }
+        # the receiver's address is the Pi as the DUT reaches it on the bench AP (10.42.1.1,
+        # as the other stages name it); the bench's own default is the Pi's old hotspot
+        # 10.42.0.1, gone since the P4 bench AP: every push failed on it (seen 2026-12-03,
+        # the first run of this check with the USB link up since then)
+        $out = & $py -u "$repo\tools\testbench\ha\ha_webhook_bench.py" 192.168.82.1 $BenchHost 10.42.1.1 | ForEach-Object { Write-Host $_; $_ }
         Save-StageLog 'live_ha_webhook' $out
-        if (-not ($out | Select-String -Quiet 'HA WEBHOOK PASS')) { throw 'no HA WEBHOOK PASS (autopid enabled? Pi AP 10.42.0.1 reachable from DUT STA?)' }
+        if (-not ($out | Select-String -Quiet 'HA WEBHOOK PASS')) { throw 'no HA WEBHOOK PASS (autopid enabled? the Pi at 10.42.1.1 reachable from the DUT station?)' }
         $script:note = 'HA WEBHOOK PASS'
     }
     # data_logger two-stream matrix (formats x params/CAN, rotation,
@@ -1071,6 +1075,8 @@ function Invoke-PerfBattery {
     Invoke-Stage 'perf mqtt rtt' {
         $out = Invoke-Bench "cd ~/wican && python3 -u tools/testbench/wifi/mqtt_bench.py --device-id $DeviceId --scenario rtt --n 200 --size 512"
         Save-StageLog 'perf_mqtt_rtt' $out
+        # a released image has no MQTT bench surface since 2026-12-03 (build.ps1 -Bench makes one that has)
+        if ($out | Select-String -Quiet '^NO BENCH SURFACE') { $script:skipStage = $true; $script:note = 'SKIP (no MQTT bench surface: a release build, or MQTT not on the Pi broker)'; return }
         $line = $out | Select-String '^rtt size=' | Select-Object -Last 1
         if (-not $line) { throw 'no rtt summary (mqtt enabled + broker on the Pi?)' }
         Add-Metric 'MQTT RTT 512B' $line.Line
@@ -1081,6 +1087,7 @@ function Invoke-PerfBattery {
         # silently ignored by the device
         $out = Invoke-Bench "cd ~/wican && python3 -u tools/testbench/wifi/mqtt_bench.py --device-id $DeviceId --scenario throughput --n 300 --size 4000 --gap-ms 4"
         Save-StageLog 'perf_mqtt_drain' $out
+        if ($out | Select-String -Quiet '^NO BENCH SURFACE') { $script:skipStage = $true; $script:note = 'SKIP (no MQTT bench surface: a release build, or MQTT not on the Pi broker)'; return }
         $line = $out | Select-String '^throughput size=' | Select-Object -Last 1
         if (-not $line) { throw 'no throughput summary' }
         if ($line.Line -match 'broker rx 0 msgs') { throw "device never published: $($line.Line)" }
@@ -1088,10 +1095,15 @@ function Invoke-PerfBattery {
         $script:note = $line.Line
     }
     Invoke-Stage 'perf ws latency (echo via /ws/can)' {
-        $out = Invoke-Bench "cd ~/wican && python3 -u tools/testbench/wifi/ws_bench.py --host $DutIp --scenario latency --ws-path /ws/can"
+        # the scenario needs the channel ws_can on and a bridge ws_can <-> obd0; the
+        # bench unit keeps both otherwise (the stage was red on that from 2026-11-16
+        # on), so ws_echo_fixture.py sets them, runs the scenario and puts the two
+        # settings documents back (two planned restarts; none on a unit that has them)
+        $out = Invoke-Bench "cd ~/wican && python3 -u tools/testbench/wifi/ws_echo_fixture.py --dut $DutIp --scenario latency"
         Save-StageLog 'perf_ws_latency' $out
         $line = $out | Select-String '^latency n=' | Select-Object -Last 1
-        if (-not $line) { throw 'no latency summary (ws_can<->obd0 bridge enabled?)' }
+        if (-not $line) { throw 'no latency summary (see the FIXTURE lines of the stage log)' }
+        if (-not ($out | Select-String -Quiet '^WS ECHO FIXTURE PASS')) { throw 'the unit is not as found after the scenario (see the FIXTURE lines of the stage log)' }
         Add-Metric 'WS latency (ws_can<->obd0)' $line.Line
         $script:note = $line.Line
     }
@@ -1159,6 +1171,7 @@ function Show-Inventory {
     Write-Host '  logtail    - the TCP log tail and a client whose link stalls (2026-11-18): ACKs late by 2 s cost nothing, by 8 s cost lines that are counted, a client that keeps up is not held back, a client that takes nothing for 10 s is closed with a line in the log (needs: rpi001 with sudo, tc netem, nft; prints LOG TAIL STALL PASS; ~3.5 min, two planned restarts)'
     Write-Host '  usbobd     - the usb_obd jack as a pipe (2026-11-18): a short write from the PC is on its way in 2 ms, every byte of a stream arrives, the bytes the UART loses during a flash write are counted (rx_overruns) (needs: the unit''s USB-C cabled to this PC; prints USB OBD PIPE PASS, or SKIP without the cable; ~50 s, two planned restarts)'
     Write-Host '  httpauth   - the admin password (2026-11-18): the bench switches it on with a password of its own, then: a request without it is 401 with the Basic prompt, with Basic or the wican_auth cookie 200, a wrong one 401; a WebSocket handshake without it is refused; a WebSocket session opened with it stays a WebSocket (the data frames used to be answered with an HTTP 401 written into the stream); the app tokens (issue #1106, 2026-11-29): one handed out for the password and accepted as Bearer, Basic and the cookie, the list without a secret, a token cannot create tokens, the same name again replaces its token, a restart asked for with the token, eight names and the ninth refused, a token revokes only itself, a change of the admin password revokes them all; the password off again (needs: rpi001; prints HTTP AUTH PASS; about 1 min, four planned restarts; a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only)'
+    Write-Host '  routes     - which route answers a request (2026-12-03): the web server holds the WebSocket routes and one wildcard, http_server_manager matches the request against its own table. Every kind of answer is asked for: a route with and without a query, a specific route before the wildcard of its family, an exact path, the asset server behind the table (the page, 404), 405 for a method no route has and the session ended after it, an absolute target, three requests on one session, a WebSocket handshake with frames, 300 requests in a row; the route table as found, no restart, no new E line (needs: rpi001; prints HTTP ROUTES PASS; about 40 s; the bench only asks, it writes nothing)'
     Write-Host '  uploadconfirm - a firmware file installed by upload is confirmed at its first start, before the OBD chip is brought up, and nothing puts the device to sleep while it is received (2026-11-21, GitHub issue #1075; it was "once it has settled" since 2026-11-18): the bench uploads build\wican-fw_obd_pro.bin to POST /api/ota/upload, reads the new slot as valid at the first status read, finds the confirm ahead of the chip''s first word in the log ring, cuts the supply inside the first minute (the same slot comes back), then lets the sleep countdown run to 22 s from its end and uploads again (the upload ends well, the unit restarts into the image) (needs: rpi001, the simulator''s supply, a unit whose bootloader can fall back; prints UPLOAD CONFIRM PASS; about 9 min with a 5 min sleep delay)'
     Write-Host '  j2534auto  - a tester states the bit rate on a silent bus (2026-10-17): with Automatic and a bus that only answers when asked, a J2534 CONNECT at a rate the node does not know is refused and said so (tx_refused, the W lines), a CONNECT at 500k is taken (adopted, writes and the ISO15765 reply flow, frames then prove it), after a restart an slcan client''s S6 does the same through the bridge, restore (3 planned restarts, ~4 min)'
     Write-Host '  j2534std   - a standard J2534 tool through the PassThru server (2026-10-19): udsoncan''s byte stream through the DLL replayed byte-exact (the 4-byte id first, the pad flag per message, TxDone and START_OF_MESSAGE indications, a multi-frame VIN, two ECUs on one channel, functional 7DF through a PASS filter, the reflash gate behind the id), then the installed wican_j2534.dll driven by udsoncan under the 32-bit Python; restore (2 planned restarts, ~1 min)'
@@ -1196,6 +1209,7 @@ function Show-Inventory {
     Write-Host '  usbgps     - a USB GPS receiver is read by default (issue #978): the console switch off, the receiver read as NMEA from boot, the fix when the sky allows, gps_ in autopid and the HA push, the USB GPS receiver switch off = ignored, back on; then the USB page card, the switches and the Status row in Chrome (3 to 4 planned restarts, ~6 min)'
     Write-Host '  sdformat   - the SD card format from the API (2026-10-25): the slot as found, an unreadable card named by what it holds with a quiet log (W line, no E line), the refusals (no phrase, a wrong phrase, a mounted card), the format behind the phrase and the mount after it with a file round trip, the boot after, then the real page in Chrome; the format legs need a card WiCAN cannot read in the slot and the switch -SdFormat (it erases the card), PARTIAL otherwise (0 to 1 planned restart, ~3 min)'
     Write-Host '  obdfw      - the OBD chip firmware update (issue #1023, 2026-10-28; no forced rewrite since 2026-11-01): the packaged image and the current list on /api/obd_chip, the console command, force refused (400, the console), a POST on a chip at the packaged version = nothing to do, the same image and an older image from a file = nothing to do, the .22 image uploaded as V2.3.99.txt written (the version is the file name: the chip on .22, fw.outdated), a restart whose start-up update leaves the .22 chip alone, the packaged update lifting it (3557 records, the fresh bring-up, the version), a file stream cut by a restart recovered by the next boot (the chip answers at 115200 in download mode), and a sleep test typed mid-stream that waits for the update (3 planned restarts + 1 sleep/wake, ~8 min; -SkipSleep drops the sleep leg)'
+    Write-Host '  logburst   - the data logger under a burst of CAN frames right after a restart (2026-12-03): 8 rounds of a planned restart and three bursts of 20000 frames from the console (`logger frametest`); every burst is queued, the unit stays on its boot, nothing is dropped, and the round''s files hold all 60000 frames once and in the order they were queued (6.0.0-beta.15 to beta.17 restarted in about half of such boots: a cache line written to the PSRAM chip while the other core used it). No car, no simulator, no PCAN. Ten planned restarts; the settings and the files go back. Prints LOG BURST PASS, ~4 min. Needs the DUT on the bench AP through rpi001 and an SD card in the slot'
     Write-Host '  chipprompt - the OBD chip firmware prompt of Quick Setup''s vehicle step (2026-11-08): the chip put on V2.3.22 (the image under a higher file name), the step in Chrome through the bench''s own tunnel: the popup with both versions and one button, Detect disabled, Update and continue, the progress popup with the records written while the API sees the stream, Done, the chip on the packaged version; then the closed-popup banner leg with Update now (two chip writes, ~4 min; node + Playwright + Chrome on this PC)'
     Write-Host '  chipguard  - the OBD chip''s firmware update, guarded (2026-11-21, GitHub issue #1075): the chip put on V2.3.22, a planned restart (fw.power_on false, POST /api/obd_chip/update {} refused with 409 and power_cycle, nothing written), the supply off for a minute and on again (a power-on reset, fw.power_on true), then the page''s request: 202, a second one 409, AutoPID paused for the whole job with no failed poll, a test request and a wire probe in the middle refused, the chip back on the packaged version; the log ring in order (the pause, the warm start and the closed protocol, the write, the bring-up, the resume), no reset pulse, no fault, no E line (two chip writes, ~4 min; from this PC: the tunnel, the simulator''s supply); CHIP GUARD PASS'
     Write-Host '  carname    - the car''s name in the header (2026-11-10): the page in Chrome through the bench''s own tunnel shows the current car''s stored name in the pill and on the tab; a rename from the popover sends nothing until Submit, then one rename and one planned restart; the name goes back the same way (two planned restarts, ~1.5 min); CAR NAME PASS'
@@ -1856,6 +1870,30 @@ try {
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
+                }
+            }
+        }
+        'routes' {
+            # Which route answers a request (2026-12-03). The web server is
+            # given the WebSocket routes and one wildcard; http_server_manager
+            # matches the request against its own table, by the server's rule.
+            # No answer may differ from a server that holds every route: the
+            # bench asks for every kind of answer and only reads, so it passes
+            # on a firmware from before the change too (the reference). No
+            # console capture: the bench reads the E line count from
+            # /api/status, and nothing here restarts the unit.
+            Invoke-Stage 'route matching' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\wifi\http_routes_bench.py" --dut 'localhost:18081' 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'routes' $out
+                    if (-not ($out | Select-String -Quiet '^HTTP ROUTES PASS')) { throw 'no HTTP ROUTES PASS' }
+                    $script:note = ($out | Select-String '^HTTP ROUTES PASS' | Select-Object -Last 1).Line
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
             }
         }
@@ -2945,6 +2983,30 @@ try {
                     $out = & $py -u "$repo\tools\testbench\system\log_names_bench.py" '--dut' 'localhost:18081' 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'log_names' $out
                     if (-not ($out | Select-String -Quiet 'LOG NAMES PASS')) { throw 'no LOG NAMES PASS (the DUT on the bench AP? an SD card in the slot?)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                }
+            }
+        }
+        'logburst' {
+            # The data logger under a burst of CAN frames right after a
+            # restart (2026-12-03): 8 rounds of a planned restart and three
+            # bursts of 20000 frames from the console (`logger frametest`).
+            # Every burst is queued, the unit stays on its boot, nothing is
+            # dropped and the round's files hold all 60000 frames once, in
+            # the order they were queued. 6.0.0-beta.15 to beta.17 restarted
+            # in about half of such boots (a cache line written to the PSRAM
+            # chip while the other core used it). No car, no simulator. Ten
+            # planned restarts; the settings and the files go back.
+            Invoke-Stage 'Log burst' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\system\log_burst_bench.py" '--dut' 'localhost:18081' 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'log_burst' $out
+                    if (-not ($out | Select-String -Quiet 'LOG BURST PASS')) { throw 'no LOG BURST PASS (the DUT on the bench AP? an SD card in the slot?)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }

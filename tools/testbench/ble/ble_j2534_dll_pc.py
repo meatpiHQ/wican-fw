@@ -45,6 +45,9 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
+
 word = ctypes.c_ulong
 ISO15765, FLOW_CONTROL_FILTER, ISO15765_FRAME_PAD = 6, 3, 0x40
 TX_MSG_TYPE, START_OF_MESSAGE, TX_DONE = 0x01, 0x02, 0x08
@@ -366,7 +369,10 @@ def main():
     print("as found: j2534_server.enabled=%s ble_manager.enabled=%s security_request=%s; this PC's Bluetooth %s"
           % (found["j2534_server"]["enabled"], found["ble_manager"]["enabled"],
              found["ble_manager"].get("security_request"), radio_found), flush=True)
-    passkey = int(found["ble_manager"].get("passkey", 123456))
+    # the passkey as the unit holds it: the settings answer hides it since 2026-12-03 (null), the
+    # settings export carries it. `found` stays the answer as served (it is compared at the end)
+    passkey = int(as_stored(dict(found["ble_manager"]), "ble_manager",
+                            lambda: unit.get("/api/settings/backup")).get("passkey") or 123456)
     log = os.path.join(tempfile.mkdtemp(prefix="ble_j2534_dll_"), "wican_j2534.log")
     addr = None
     restarts = 0

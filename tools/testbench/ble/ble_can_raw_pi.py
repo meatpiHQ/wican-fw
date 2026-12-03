@@ -39,6 +39,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
 from ble_bench import UUID_FFF1, UUID_FFF2  # noqa: E402
 from ble_link import (Stream, api, bt_identity, clean, connect, find_dut,  # noqa: E402
                       prep_adapter, ring_errors, submit_and_wait)
@@ -120,7 +122,9 @@ def stage_configure(ip, passkey):
         print(f"  baseline kept from {STATE}", flush=True)
     else:
         saved = {"device_id": device_id, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")[1]),
+                 # the passkey as the unit holds it (the answer hides it): the restore puts it back
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")[1]), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")[1]),
                  "bm": clean(api(ip, "/api/settings/bridge_manager")[1]),
                  "ifm": clean(api(ip, "/api/settings/interface_manager")[1]),
                  "faults": api(ip, "/api/faults")[1].get("faults", [])}

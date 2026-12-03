@@ -13,8 +13,14 @@
  *        straight from the handler (RTT measurement; also proves
  *        publish_async is safe from the esp-mqtt event task).
  *
- * Trust model matches the rest of v1 (AP-mode/bench): anyone on the
- * broker can make the device publish test data. Payloads are inert.
+ * A BENCH BUILD ONLY since 2026-12-03 (CONFIG_WICAN_MQTT_BENCH_SURFACE,
+ * main/Kconfig.projbuild; .\build.ps1 -Bench). The surface asks for no
+ * credential of its own: anyone who may publish on the broker can make
+ * the device publish test data, and with "url" (+ "save") fetch an
+ * address and store the answer as a file on the device. That is fine on
+ * a bench broker and not in a product, so no released image carries this
+ * file: the build script reads the image it made and refuses a release
+ * image that holds these topics (tools/bench_surface.py).
  */
 #include <stdio.h>
 #include <string.h>

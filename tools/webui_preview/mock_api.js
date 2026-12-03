@@ -1456,8 +1456,21 @@
     if (m) {
       const c = m[1];
       if (!S[c]) return J({ error: "unknown component" }, 404);
-      if (method === "PUT") { state.puts = (state.puts || 0) + 1; S[c].values = { ...body }; S[c].pending = true; return J({ changed: true }); }
-      return J({ ...S[c].values, degraded: false, pending_reboot: false });
+      /* what the device hides since 2026-12-03 without a name that says so (api_http_util.c SECRET_KEYS): served as
+         "" (the passkey, a number, as null); the same value sent back keeps the stored one; a key left out of the
+         save takes its default, as every key does on the device (a full replace) */
+      const HIDDEN = { ble_manager: { passkey: 123456 }, espnetlink: { sim_pin: "" }, ha_webhooks: { url: "", url2: "" } }[c] || {};
+      if (method === "PUT") {
+        const next = { ...body };
+        for (const k of Object.keys(HIDDEN)) {
+          if (!(k in next)) next[k] = HIDDEN[k];
+          else if (next[k] === "" || next[k] === null) next[k] = S[c].values[k];
+        }
+        state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
+      }
+      const served = { ...S[c].values };
+      for (const k of Object.keys(HIDDEN)) if (k in served) served[k] = typeof served[k] === "number" ? null : "";
+      return J({ ...served, degraded: false, pending_reboot: false });
     }
 
     /* a probe presets window.__mockPreset.profiles = [cars...] to serve its own published list (2026-10-27, the passive-filters probe) */

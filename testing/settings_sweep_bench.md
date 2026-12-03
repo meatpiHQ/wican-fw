@@ -16,7 +16,11 @@ to `<logdir>/settings_sweep.md` and `.json`.
 Legs: s0 the listing (every component has a document and a schema, none
 is degraded, none waits for a restart, every stored key is in its schema
 and fits it by type, enum, minimum, maximum and maxLength, every schema
-key is in the document); s1 save without an edit (the document as read is
+key is in the document; since 2026-12-03 the four keys a settings answer
+hides besides the passwords are served hidden: `ble_manager.passkey` as
+`null`, `espnetlink.sim_pin`, `ha_webhooks.url` and `url2` as `""`, and
+the schema check skips exactly those, a number served as `null` being no
+misfit); s1 save without an edit (the document as read is
 PUT back and must answer `changed:false`: a page saved untouched must not
 ask for a restart, and the redacted passwords must not count as an edit);
 s2 refusals (per key one value of the wrong type, one outside the enum,
@@ -59,6 +63,18 @@ is the contract every page shares.
   `vpn_manager.enabled` without a peer key, and `sta_ip_mode` /
   `fallbackN_ip_mode` static without an address. No boot, no E line,
   heap floor 44,724 B. About 1100 PUTs in 2 min.
+
+- 2026-12-03 16:59, the build with the hidden keys (firmware `dcdeac0`
+  plus the day's changes, image `c237cb94...`, uncommitted) on unit
+  `14c19f457fd9` (`internal/route_dispatch/logs/step1_sweep/run.log`,
+  the table under `test-reports/logs/settings_sweep_20261203_1659/`):
+  **`SETTINGS SWEEP PASS`**. 44 components, 316 keys;
+  `s0_hidden_keys_are_served_hidden` PASS; the untouched save of all 44
+  changed nothing (a hidden key sent back as served is no edit); 630 bad
+  values refused; 209 keys round tripped; 96 not swept (the passkey and
+  the SIM PIN as secrets, the two webhook addresses as free text); 11
+  valid values refused by a component's own rule. No boot, no E line,
+  heap floor 46,916 B.
 
 **Traps.** Every accepted PUT is a write of that component's file: the
 sweep costs about 400 small flash writes, so it is a bench for a test

@@ -908,6 +908,13 @@ CONFIG_PARTITION_TABLE_MD5=y
 # end of Partition Table
 
 #
+# WiCAN bench build
+#
+# default:
+# CONFIG_WICAN_MQTT_BENCH_SURFACE is not set
+# end of WiCAN bench build
+
+#
 # Compiler options
 #
 CONFIG_COMPILER_OPTIMIZATION_DEBUG=y

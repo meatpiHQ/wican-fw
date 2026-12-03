@@ -65,6 +65,8 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
 from bleak import BleakClient, BleakScanner                      # noqa: E402
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2  # noqa: E402
 
@@ -177,7 +179,9 @@ def stage_configure(ip, keep_sta):
         print(f"  (baseline kept from {STATE}: ble/bridges/wifi as first seen)", flush=True)
     else:
         saved = {"device_id": device_id, "ip": ip, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")),
+                 # the passkey as the unit holds it (the answer hides it): the pairing needs it
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")),
                  "bm": clean(api(ip, "/api/settings/bridge_manager")),
                  "faults": api(ip, "/api/faults").get("faults", [])}
     if "wifi" not in saved:

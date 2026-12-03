@@ -1,0 +1,20 @@
+menu "WiCAN bench build"
+
+    config WICAN_MQTT_BENCH_SURFACE
+        bool "MQTT bench surface (a bench build, never a release)"
+        default n
+        help
+            Compiles main/main_bench.c: the topics <prefix>/bench/cmd and
+            <prefix>/bench/echo, through which the bench measures the MQTT
+            path (mqtt_manager/BENCHMARKS.md, the MQTT scenarios of
+            .\test.ps1 perf).
+
+            Whoever may publish on the broker can make a unit with this
+            surface publish a burst, fetch an address and store the answer
+            as a file on the unit. So a released image does not carry it
+            (2026-12-03): the default is off, .\build.ps1 refuses a release
+            image that holds its topics, and .\build.ps1 -Bench builds an
+            image with it into build_bench\ without touching the tracked
+            sdkconfig.
+
+endmenu

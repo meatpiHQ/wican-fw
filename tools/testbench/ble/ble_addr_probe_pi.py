@@ -36,6 +36,7 @@ and the Pi bonded again (the pair leg re-bonds).
 import argparse
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -45,6 +46,9 @@ import urllib.request
 from bleak import BleakClient, BleakScanner
 
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2, UUID_MANUFACTURER
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
 
 
 def sh(cmd):
@@ -256,7 +260,9 @@ async def run(a):
     ble_before = api(ip, "/api/settings/ble_manager")
     for k in ("degraded", "pending_reboot"):
         ble_before.pop(k, None)
-    passkey = int(ble_before.get("passkey", 123456))
+    # the passkey as the unit holds it (the settings answer hides it since 2026-12-03)
+    as_stored(ble_before, "ble_manager", lambda: api(ip, "/api/settings/backup"))
+    passkey = int(ble_before.get("passkey") or 123456)
     bridges = api(ip, "/api/settings/bridge_manager").get("bridges", [])
     result("dut_ble_bridges", [b["name"] for b in bridges if "ble" in (b.get("a"), b.get("b"))])
 

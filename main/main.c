@@ -82,7 +82,9 @@
 #include "wifi_manager.h"
 
 #include "button_manager.h"
+#if CONFIG_WICAN_MQTT_BENCH_SURFACE
 #include "main_bench.h"
+#endif
 #include "main_boot.h"
 #include "main_cli.h"
 #include "main_glue.h"
@@ -376,8 +378,14 @@ void app_main(void)
     /* passive too: a run starts from the page, the route or `can_selftest run` */
     main_boot_start("can_selftest", can_selftest_start);
     /* glue: imu/battery events -> <prefix>/events via the async path */
-    /* glue: the MQTT bench surface (bench/cmd burst + bench/echo) */
+#if CONFIG_WICAN_MQTT_BENCH_SURFACE
+    /* glue: the MQTT bench surface (bench/cmd burst + bench/echo). A bench
+       build only since 2026-12-03 (.\build.ps1 -Bench): whoever may publish
+       on the broker can make the unit publish a burst, fetch an address and
+       store the answer as a file, so no released image carries it. */
+    ESP_LOGI(TAG, "MQTT bench surface on: a bench build, not a release image");
     main_boot_start("main_bench", main_bench_start);
+#endif
     /* a new image is confirmed to the bootloader HERE, before the OBD chip
        hears a word from it (Ali, 2026-11-21, issue #1075): from the chip's
        bring-up on, no power cut brings the previous firmware back (one from

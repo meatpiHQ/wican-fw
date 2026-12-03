@@ -3593,8 +3593,21 @@
     if (m) {
       const c = m[1];
       if (!S[c]) return J({ error: "unknown component" }, 404);
-      if (method === "PUT") { state.puts = (state.puts || 0) + 1; S[c].values = { ...body }; S[c].pending = true; return J({ changed: true }); }
-      return J({ ...S[c].values, degraded: false, pending_reboot: false });
+      /* what the device hides since 2026-12-03 without a name that says so (api_http_util.c SECRET_KEYS): served as
+         "" (the passkey, a number, as null); the same value sent back keeps the stored one; a key left out of the
+         save takes its default, as every key does on the device (a full replace) */
+      const HIDDEN = { ble_manager: { passkey: 123456 }, espnetlink: { sim_pin: "" }, ha_webhooks: { url: "", url2: "" } }[c] || {};
+      if (method === "PUT") {
+        const next = { ...body };
+        for (const k of Object.keys(HIDDEN)) {
+          if (!(k in next)) next[k] = HIDDEN[k];
+          else if (next[k] === "" || next[k] === null) next[k] = S[c].values[k];
+        }
+        state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
+      }
+      const served = { ...S[c].values };
+      for (const k of Object.keys(HIDDEN)) if (k in served) served[k] = typeof served[k] === "number" ? null : "";
+      return J({ ...served, degraded: false, pending_reboot: false });
     }
 
     /* a probe presets window.__mockPreset.profiles = [cars...] to serve its own published list (2026-10-27, the passive-filters probe) */
@@ -5318,7 +5331,18 @@ function rangeRow(label,{min,max,step,value,unit,scale},onchange){
 }
 
 /* ---- schema form engine ---- */
-const SECRET=/password|passkey|token|_key$|private_key|preshared/i;
+const SECRET=/password|passkey|sim_pin|token|_key$|private_key|preshared/i;
+/* Hidden by the device without a name that says so (2026-12-03): the webhook addresses carry the webhook id,
+   the secret of the Home Assistant link, so /api/settings serves them as "" like a password. An address is
+   typed in clear; left blank it keeps the stored one. */
+const HIDDEN_AT=new Set(["ha_webhooks.url","ha_webhooks.url2"]);
+/* the one secret that is a number: served as null (every number of its range is a passkey) */
+const HIDDEN_NUM=new Set(["ble_manager.passkey"]);
+/* Hidden fields where "nothing stored" is a setting of its own (no SIM PIN, no failover address). A blank
+   keeps the stored value, so the field has a Remove button: the key is left out of the save and the device
+   puts its default (empty) in. */
+const REMOVABLE=new Set(["espnetlink.sim_pin","ha_webhooks.url","ha_webhooks.url2"]);
+const KEEP_HINT="•••••• (unchanged, type to replace)";
 /* ---- Field dictionary (UI audit 2026-09-05) ----
    The device schema carries types/ranges/enums but NO titles or help, so
    every form label used to be a Title-Cased key ("Ap Ssid", "Sta Ble
@@ -5454,7 +5478,7 @@ const HELP={
   sta_max_retry:"-1 = keep retrying forever.",
   ap_channel:"Only used while no station is connected: in Access point + Station the AP follows the station's channel.",
   wifi_ram_profile:"Lean frees ~14 KB of internal RAM at no measured throughput cost: recommended when WiFi and Bluetooth run together.",
-  passkey:"The 6-digit code a phone must enter when pairing.",
+  passkey:"The 6-digit code a phone must enter when pairing. Not shown once stored: leave it blank to keep it, type a new one to replace it.",
   sleep_mv:"The device sleeps once the battery stays below this voltage for the sleep delay.",
   wake_mv:"The device wakes once the battery has stayed above this voltage for the wake-up delay. Keep it above the sleep voltage; a wider gap stops a battery that only rests high from waking it. Quick Setup measures both on your car.",
   wake_delay_ms:"How long the battery must stay above the wake-up voltage before the device wakes: 0.1 to 5 s. Longer ignores short spikes such as a door light or a remote unlock; shorter wakes faster.",
@@ -5473,7 +5497,7 @@ const HELP={
   auto_pair:"Read the dongle's AP key over USB automatically the first time it is plugged in.",
   cut_retries:"How many times to retry cutting the dongle's USB data lines before giving up.",
   "espnetlink.apn":"Your SIM provider gives it (the SIM's packaging, your account or their APN settings page); the dongle needs it to get online, and its own default suits only some SIMs. WiCAN sends it to the dongle the next time the dongle is on the cable; the dongle restarts once to apply it. Blank keeps the dongle's own.",
-  "espnetlink.sim_pin":"Only when the dongle reports the SIM as PIN locked. Sent to the dongle once per start while the SIM asks; a PIN the SIM refuses is never retried by itself (three wrong tries lock the SIM). Blank = none.",
+  "espnetlink.sim_pin":"Only when the dongle reports the SIM as PIN locked. Sent to the dongle once per start while the SIM asks; a PIN the SIM refuses is never retried by itself (three wrong tries lock the SIM). Not shown once stored: leave it blank to keep it, Remove for no PIN.",
   role:"Host: an adapter or dongle plugs into the WiCAN. Device: the WiCAN plugs into a PC and appears as what USB device class says, a network adapter or a serial port.",
   device_class:"What the WiCAN is to the PC in the Device role. CDC-NCM or RNDIS: a network adapter (this web page, and J2534 over TCP). CDC serial: a COM port for a J2534 tool on the cable; the Windows driver's USB mode finds it by itself.",
   prefer_usb_route:"Use the USB-Ethernet uplink even when WiFi is connected.",
@@ -5626,16 +5650,26 @@ function formRow(key,spec,state,onDirty,comp){
     ctl=sliderCtl({min:spec.minimum,max:spec.maximum,step:1,value:cur,unit:(UNIT_SUFFIX[key.split("_").pop()]||null),
       onchange:v=>set(v)});
   }else if(spec.type==="integer"||spec.type==="number"){
-    ctl=h("input",{type:"number",value:cur??"",min:spec.minimum,max:spec.maximum,onchange:e=>set(e.target.value===""?0:Number(e.target.value))});
+    /* a secret number (the Bluetooth passkey) is served as null: say so instead of looking empty, and send
+       null back while nothing is typed (the device keeps the stored one). 0 would be the passkey 000000. */
+    const hid=HIDDEN_NUM.has(comp+"."+key);
+    ctl=h("input",{type:"number",value:cur??"",min:spec.minimum,max:spec.maximum,placeholder:hid?KEEP_HINT:undefined,
+      onchange:e=>set(e.target.value===""?(hid?null:0):Number(e.target.value))});
   }else if(spec.type==="array"){
     return arrayField(key,spec,state,onDirty);
   }else{
-    const secret=SECRET.test(key);
+    const secret=SECRET.test(key),hid=secret||HIDDEN_AT.has(comp+"."+key),rem=REMOVABLE.has(comp+"."+key);
+    /* Remove was pressed and nothing typed since: the key stays out of the save */
+    let gone=false;
     const inp=h("input",{type:secret?"password":"text",value:cur??"",maxlength:spec.maxLength,autocomplete:secret?"new-password":"off",
       /* secrets come back redacted (""): say so instead of looking empty */
-      placeholder:secret?"•••••• (unchanged, type to replace)":(fieldPlaceholder(key,comp)||undefined),
-      onchange:e=>set(e.target.value)});
-    ctl=secret?h("div",{class:"rowflex"},h("div",{class:"grow"},inp),h("button",{class:"btn sm gh",type:"button",title:"Show / hide",onclick:()=>inp.type=inp.type==="password"?"text":"password"},"show")):inp;
+      placeholder:hid?KEEP_HINT:(fieldPlaceholder(key,comp)||undefined),
+      onchange:e=>{const v=e.target.value;if(v===""&&gone){delete state[key];onDirty();return;}
+        if(gone){gone=false;inp.placeholder=KEEP_HINT;}set(v);}});
+    const show=secret?h("button",{class:"btn sm gh",type:"button",title:"Show / hide",onclick:()=>inp.type=inp.type==="password"?"text":"password"},"show"):null;
+    const drop=rem?h("button",{class:"btn sm gh",type:"button",title:"Remove the stored value when the settings are saved",
+      onclick:()=>{gone=true;inp.value="";inp.placeholder="Will be removed when saved";delete state[key];onDirty();}},"Remove"):null;
+    ctl=(show||drop)?h("div",{class:"rowflex"},h("div",{class:"grow"},inp),show,drop):inp;
   }
   const lbl=mvKey&&!dictGet(LABELS,comp,key)?flabel(key.replace(/_mv$/,""))+(/voltage/.test(key)?"":" voltage")+" (V)":fieldLabel(key,comp);
   const help=fieldHelp(key,comp)||spec.description;

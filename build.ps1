@@ -10,6 +10,18 @@
 #                                  # 2026-10-27); switching the IDF needs a fresh
 #                                  # build\ (delete it: -Clean runs the OTHER idf's
 #                                  # fullclean on a foreign cache)
+#   .\build.ps1 -Bench             # a BENCH build into build_bench\: the release
+#                                  # configuration plus the MQTT bench surface
+#                                  # (CONFIG_WICAN_MQTT_BENCH_SURFACE). Never a
+#                                  # release image. build\ and the tracked
+#                                  # sdkconfig are not touched.
+#
+# The MQTT bench surface (main\main_bench.c) is no part of a released image
+# since 2026-12-03: whoever may publish on the broker could make the unit
+# publish a burst, fetch an address and store the answer as a file. A plain
+# .\build.ps1 therefore ends by reading its own image and FAILS when it finds
+# the surface's topics in it (tools\bench_surface.py): the option was left on
+# in sdkconfig. -Bench expects them.
 #
 # Why this script exists (each of these has burned a session):
 #  - MEATPI_COMPONENTS_PATH must point at the live meatpi-components tree.
@@ -27,7 +39,8 @@
 param(
     [string]$Flash = "",
     [switch]$Clean,
-    [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1'   # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed)
+    [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed)
+    [switch]$Bench                                       # a bench build with the MQTT bench surface, into build_bench\
 )
 
 $ErrorActionPreference = "Stop"
@@ -86,30 +99,60 @@ if (-not (Test-Path (Join-Path $env:MEATPI_COMPONENTS_PATH 'espnetlink_link'))) 
 
 Set-Location $PSScriptRoot
 
+# ---- the build directory: build\ (a release image) or build_bench\ ----------
+# A bench build has its own directory and its own copy of the configuration,
+# written new at every run from the tracked sdkconfig plus the one option, so
+# it follows the release configuration and never changes it. The option is
+# NOT passed as a CMake -D into build\: a cache keeps such a value, and the
+# next plain build would carry the bench surface without a word.
+$buildName = 'build'
+$idfArgs = @()
+if ($Bench) {
+    $buildName = 'build_bench'
+    $benchDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $benchDir)) { $null = New-Item -ItemType Directory $benchDir }
+    $benchCfg = Join-Path $benchDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_MQTT_BENCH_SURFACE' }
+    $cfg += 'CONFIG_WICAN_MQTT_BENCH_SURFACE=y'
+    # no BOM (Kconfig reads the first line as text) and LF, as idf.py writes it
+    [System.IO.File]::WriteAllText($benchCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($benchCfg -replace '\\', '/')")
+    Write-Host "build: BENCH build into $buildName\ (the MQTT bench surface is ON: never publish this image)" -ForegroundColor Yellow
+}
+
 if ($Clean) {
-    python "$env:IDF_PATH\tools\idf.py" fullclean
+    python "$env:IDF_PATH\tools\idf.py" @idfArgs fullclean
     if ($LASTEXITCODE -ne 0) { Write-Error "fullclean failed" }
 }
 
-python "$env:IDF_PATH\tools\idf.py" build
+python "$env:IDF_PATH\tools\idf.py" @idfArgs build
 if ($LASTEXITCODE -ne 0) { Write-Error "build failed (exit $LASTEXITCODE)" }
 
 # sanity: did ninja actually produce a fresh binary? The image name carries
 # the git describe (build\wican-fw_obd_pro_<tag>.bin - root CMakeLists.txt),
 # so resolve it from build\project_description.json; older images from
 # earlier commits stay in build\ and are listed so nobody flashes one by hand.
-$bin = python (Join-Path $PSScriptRoot 'tools\fw_bin.py')
-if ($LASTEXITCODE -ne 0 -or -not $bin) { Write-Error "no current image in build\ (see tools\fw_bin.py output above)" }
-$stale = Get-ChildItem (Join-Path $PSScriptRoot 'build') -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin }
-foreach ($s in $stale) { Write-Warning "older image left in build\: $($s.Name) (flash_args does not use it; delete freely)" }
+$bin = python (Join-Path $PSScriptRoot 'tools\fw_bin.py') $buildName
+if ($LASTEXITCODE -ne 0 -or -not $bin) { Write-Error "no current image in $buildName\ (see tools\fw_bin.py output above)" }
+$stale = Get-ChildItem (Join-Path $PSScriptRoot $buildName) -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin }
+foreach ($s in $stale) { Write-Warning "older image left in $buildName\: $($s.Name) (flash_args does not use it; delete freely)" }
 $age = (Get-Date) - (Get-Item $bin).LastWriteTime
-"OK: build\$(Split-Path $bin -Leaf) ($([math]::Round((Get-Item $bin).Length/1MB,2)) MB, written $([math]::Round($age.TotalMinutes,1)) min ago)"
+"OK: $buildName\$(Split-Path $bin -Leaf) ($([math]::Round((Get-Item $bin).Length/1MB,2)) MB, written $([math]::Round($age.TotalMinutes,1)) min ago)"
 if ($age.TotalMinutes -gt 30) {
-    Write-Warning "the binary is older than this run should allow - the build may not have rebuilt anything it should have (check build\.ninja_log)"
+    Write-Warning "the binary is older than this run should allow - the build may not have rebuilt anything it should have (check $buildName\.ninja_log)"
+}
+
+# the image itself says whether it carries the MQTT bench surface: a release
+# build must not, a bench build must (else the option did not reach the build)
+$want = if ($Bench) { 'present' } else { 'absent' }
+python (Join-Path $PSScriptRoot 'tools\bench_surface.py') $bin --expect $want
+if ($LASTEXITCODE -ne 0) {
+    if ($Bench) { Write-Error "the bench build has no MQTT bench surface: CONFIG_WICAN_MQTT_BENCH_SURFACE did not reach it" }
+    Write-Error "this image carries the MQTT bench surface and is NOT a release image: CONFIG_WICAN_MQTT_BENCH_SURFACE is set in sdkconfig (unset it; a bench image is built with .\build.ps1 -Bench)"
 }
 
 if ($Flash) {
-    Set-Location (Join-Path $PSScriptRoot 'build')
+    Set-Location (Join-Path $PSScriptRoot $buildName)
     python -m esptool --chip esp32s3 -p $Flash -b 460800 --before default-reset --after hard-reset write-flash "@flash_args"
     if ($LASTEXITCODE -ne 0) { Write-Error "flash failed on $Flash" }
     "OK: flashed on $Flash"

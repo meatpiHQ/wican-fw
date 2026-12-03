@@ -43,6 +43,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored  # noqa: E402
 from bleak import BleakScanner  # noqa: E402
 
 from ble_http_pi import Tunnel, rand_blob  # noqa: E402  (rand_blob: transfer_leg, used by ble_phy_pc.py)
@@ -134,7 +136,9 @@ def stage_configure(ip, passkey, handover, nm_profile):
         print(f"  baseline kept from {STATE}", flush=True)
     else:
         saved = {"device_id": device_id, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")[1]),
+                 # the passkey as the unit holds it (the answer hides it): the restore puts it back
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")[1]), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")[1]),
                  "ble_http": clean(api(ip, "/api/settings/ble_http")[1]),
                  "ifm": clean(api(ip, "/api/settings/interface_manager")[1]),
                  "faults": api(ip, "/api/faults")[1].get("faults", []),
