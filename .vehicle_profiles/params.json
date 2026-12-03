@@ -278,6 +278,60 @@
       "class": "none"
     }
   },
+  "GPS_ALT": {
+    "description": "Altitude from the car's own GPS (metres above sea level)",
+    "settings": {
+      "unit": "m",
+      "class": "distance",
+      "min": "-1000",
+      "max": "20000"
+    }
+  },
+  "GPS_HDOP": {
+    "description": "Dilution of precision of the car's own GPS fix",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "GPS_HEADING": {
+    "description": "Heading from the car's own GPS (degrees, 0 = north)",
+    "settings": {
+      "unit": "deg",
+      "class": "none",
+      "min": "0",
+      "max": "360"
+    }
+  },
+  "GPS_LAT": {
+    "description": "Latitude from the car's own GPS (degrees). With GPS_LON it makes the vehicle's position (device tracker)",
+    "settings": {
+      "unit": "deg",
+      "class": "none",
+      "min": "-90",
+      "max": "90"
+    }
+  },
+  "GPS_LON": {
+    "description": "Longitude from the car's own GPS (degrees). With GPS_LAT it makes the vehicle's position (device tracker)",
+    "settings": {
+      "unit": "deg",
+      "class": "none",
+      "min": "-180",
+      "max": "180"
+    }
+  },
+  "GPS_SPEED": {
+    "description": "Ground speed from the car's own GPS",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "999"
+    }
+  },
   "HUMIDITY": {
     "description": "Humidity",
     "settings": {

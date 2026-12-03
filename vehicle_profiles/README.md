@@ -32,6 +32,23 @@ If you would like to add/update a car please make sure it is formatted properly,
     ]
 ```
 
+A frame on another bus than the car's OBD pins names it with **bus** (firmware 6.0.0-beta.16 or later): `ms` (MS CAN, pins 3 and 11), `sw` (single-wire CAN, pin 1) or `ch` (CH CAN, pins 12 and 13), and **bus_kbps** when that bus runs at another speed than usual.
+
+**The car's own GPS** (WiCAN PRO, firmware with the `car_gps` component; on older firmware these are plain parameters): a profile whose parameters include `GPS_LAT` and `GPS_LON` (degrees) gives WiCAN the car's position. It is served behind `/api/gps` and Home Assistant's device tracker, as a USB receiver's fix is, when no receiver has one. `GPS_ALT` (m), `GPS_SPEED` (km/h), `GPS_HEADING` (degrees) and `GPS_HDOP` are optional. They may come from a filter (a frame a telematics module broadcasts) or from a PID, and the expressions do the decoding, so no car needs firmware of its own. Latitude and longitude must come from one frame, or from two PIDs asked one after the other. A reading the car marks invalid can be dropped by pushing it outside the range in params.json: the GM profile adds `B0:6*1000` for OnStar's invalid flag. GM cars with OnStar (GMLAN), on single-wire CAN, from the Volt profile:
+
+```
+        {
+          "frame_id": "0x102AA097",
+          "bus": "sw",
+          "monitor_ms": 1500,
+          "period_ms": 10000,
+          "parameters": {
+                  "GPS_LAT": "(([S0:S3] & 1073741823) - B0:5*1073741824)/3600000 + B0:6*1000",
+                  "GPS_LON": "(([S4:S7] & 2147483647) - B4:6*2147483648)/3600000 + B4:7*1000"
+          }
+        }
+```
+
 Every parameter must have a corresponding entry in [params.json](../.vehicle_profiles/params.json) with the following information:
 
 **short_name**: Identical to the entry in the vehicle profile
