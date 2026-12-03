@@ -32,6 +32,7 @@
 #include "usb_host_manager.h"
 #include "usb_acm_cli.h"
 #include "espnetlink_link.h"
+#include "car_gps.h"
 #include "j2534_server.h"
 #include "iperf_manager.h"
 #include "can_selftest.h"
@@ -254,6 +255,7 @@ void app_main(void)
     main_boot_init("usb_host_manager_init", usb_host_manager_init);
     main_boot_init("usb_acm_cli_init", usb_acm_cli_init);
     main_boot_init("espnetlink_link_init", espnetlink_link_init);
+    main_boot_init("car_gps_init", car_gps_init); /* the car's GPS_* values */
     main_boot_init("j2534_server_init", j2534_server_init);
     /* BLE stream-channel consumers: settings/log descriptors only here;
        their channels register in _start(), before ble_manager_start() */
@@ -432,6 +434,7 @@ void app_main(void)
        over USB, then its WiFi AP (USB = power only) or USB-Ethernet;
        AFTER wifi_manager + usb_host_manager (it reads both) */
     main_boot_start("espnetlink_link", espnetlink_link_start);
+    main_boot_start("car_gps", car_gps_start);
     /* glue: dongle GPS fixes (console poll OR the HTTP poll over the
        AP/USB) -> autopid parameters (gps_*), so they flow to HA / logger /
        dashboard / rules like any polled value; and the HTTP cache backs
