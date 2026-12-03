@@ -225,3 +225,12 @@ CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
 # bootloader (esp_ota_get_bootloader_description, GET /api/fw_update).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_BOOTLOADER_PROJECT_VER=2
+
+# 2026-12-03: how deep a JSON text may nest before the parser refuses it. The
+# library's default is 1000, and the parser calls itself once per level: 64
+# bytes of stack per level, measured on the HTTP server's task (a 12 KB
+# stack). 24 levels cost 1.5 KB. The deepest document the firmware reads is a
+# backup that wraps a settings document, and a settings document may nest 12
+# levels (settings_manager, SM_JSON_MAX_DEPTH); the deepest real one has 4.
+# The stage `.\test.ps1 nesting` reads the limit back from the running unit.
+CONFIG_CJSON_NESTING_LIMIT=24

@@ -48,6 +48,13 @@
   for the firmware to work; a missing file is a plain 404.
 - **JSON in, JSON out** (`application/json`), except the log-ring dump
   (`text/plain`). Errors: `{"error":"<human message>"}` with 4xx/5xx.
+- **A JSON text nests 24 levels at most (2026-12-03,
+  `CONFIG_CJSON_NESTING_LIMIT`).** A body with 25 levels of objects or
+  arrays inside each other is not read: the route answers as it does for a
+  body that is not JSON (400). Until that day the parser read 1000 levels,
+  at 64 bytes of the web server's stack per level. A settings document has
+  a bound of its own, 12 levels (`settings_manager/HTTP_API.md`). The check:
+  `.\test.ps1 nesting`.
 - **GET never mutates. Mutations are PUT/POST/DELETE.** Reboot-affecting
   writes follow the settings model (§4.2): persist → respond → reboot via
   `restart_tracker_restart()`, never a raw `esp_restart()`.
@@ -151,7 +158,7 @@ The generic surface every component's config UI uses (standard §6):
 |---|---|---|
 | `/api/settings` | GET | list registered components, enriched (2026-07-05): `{"components":[{"name","version","degraded","pending_reboot"},…]}`, one call for the UI's overview page |
 | `/api/settings/<name>` | GET | current (pending) object + `"degraded":true` (§4.3 fallback) + `"pending_reboot":true` (persisted ≠ boot-applied: "restart to apply"); PUT strips both if a UI echoes them back |
-| `/api/settings/<name>` | PUT | full-object replace; validate + persist; 400 with the `on_validate` message on reject |
+| `/api/settings/<name>` | PUT | full-object replace; validate + persist; 400 with the `on_validate` message on reject; 400 `settings nested deeper than 12 levels` for a document that nests deeper (2026-12-03; a restored backup's component and a stored document at boot meet the same bound) |
 | `/api/settings/<name>/schema` | GET | the JSON Schema: UIs self-describe, no per-component UI code for forms |
 | `/api/settings/submit` | POST | end-of-batch: responds `{"reboot":true|false}`, then reboots iff any PUT reported `changed=true` (no-op submits never reboot), via `restart_tracker_restart(CONFIG_APPLY, CONFIG_SERVER)` |
 | `/api/settings/backup` | GET | the whole configuration as ONE document (offline backup / device transfer, 2026-07-05): per-component `{version, data}` + device metadata; **passwords NOT redacted** (the one settings GET returning secrets; UI treats the file as sensitive) |
