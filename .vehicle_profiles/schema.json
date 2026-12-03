@@ -427,6 +427,16 @@
             "type": "integer",
             "minimum": 0
           },
+          "bus": {
+            "description": "The bus the frame is on (WiCAN PRO, firmware 6.0.0-beta.16 or later): obd = the car's OBD protocol on pins 6 and 14 (default), ms = MS CAN (pins 3 and 11, 125 kbit/s), sw = single-wire CAN (pin 1, 33.3 kbit/s), ch = CH CAN (pins 12 and 13, 500 kbit/s)",
+            "type": "string",
+            "enum": ["obd", "ms", "sw", "ch"]
+          },
+          "bus_kbps": {
+            "description": "With bus ms, sw or ch: its bit rate in kbit/s when the car's is not the usual one (ms 125, sw 33.3, ch 500). Any rate the OBD chip can make: 500 over 1 to 64, or that times 8/7 (250, 100, 95.2, 83.3, 50 ...)",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "parameters": {
             "description": "Object of Parameter and Expressions decoded from the captured frame, same names as for a PID",
             "$ref": "#/properties/pids/items/properties/parameters"
