@@ -128,9 +128,10 @@ const check = (n, ok) => { console.log((ok ? "PASS " : "FAIL ") + n); if (!ok) p
      profile dialog; picking only stages (no PUT until Apply) */
   const segBtns = [...d().querySelectorAll(".seg button")];
   check("four parameter tabs", segBtns.length >= 4 && segBtns.some((b) => b.textContent === "Custom PIDs"));
-  check("tab order Standard->Vehicle->Custom->Raw",
-    JSON.stringify(segBtns.slice(0, 4).map((b) => b.textContent)) ===
-    JSON.stringify(["Standard PIDs", "Vehicle Specific", "Custom PIDs", "Raw Config"]));
+  /* Groups between Custom and Raw since 2026-12-03 (probe_groups.mjs) */
+  check("tab order Standard->Vehicle->Custom->Groups->Raw",
+    JSON.stringify(segBtns.slice(0, 5).map((b) => b.textContent)) ===
+    JSON.stringify(["Standard PIDs", "Vehicle Specific", "Custom PIDs", "Groups", "Raw Config"]));
   const vehBtn = segBtns.find((b) => b.textContent === "Vehicle Specific");
   vehBtn.click();
   await sleep(400);
