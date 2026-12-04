@@ -250,6 +250,8 @@ def stage_configure(ip, passkey, wifi_off):
                  "hsm": clean(api(ip, "/api/settings/http_server_manager")[1]),
                  "wifi": clean(api(ip, "/api/settings/wifi_manager")[1]),
                  "faults": api(ip, "/api/faults")[1].get("faults", []),
+                 # the unit's count is one over its whole history: what counts is what this run adds
+                 "unexpected_resets": status.get("unexpected_resets", 0),
                  "sd_mounted": bool(status.get("bits", {}).get("sdcard_mounted")),
                  "wifi_off": wifi_off}
         json.dump(saved, open(STATE, "w"))
@@ -729,8 +731,9 @@ def stage_restore(hint, nm_profile):
         before = {f["code"] for f in saved["faults"]}
         new = [f for f in api(nip2, "/api/faults")[1].get("faults", []) if f["code"] not in before]
         check("restore_no_new_faults", not new, str(new)[:200])
-        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == 0,
-              f"unexpected_resets={st2.get('unexpected_resets')}")
+        unexp0 = saved.get("unexpected_resets", 0)
+        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == unexp0,
+              f"unexpected_resets {unexp0} at the start, {st2.get('unexpected_resets')} now")
         os.replace(STATE, STATE + ".done")
 
 
