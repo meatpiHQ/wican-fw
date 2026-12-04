@@ -88,6 +88,7 @@
 #endif
 #include "main_boot.h"
 #include "main_cli.h"
+#include "main_factory.h"
 #include "main_glue.h"
 #include "main_heap.h"
 #include "main_park.h"
@@ -380,6 +381,12 @@ void app_main(void)
        this start is: after a factory reset, after a rollback, in developer
        mode */
     main_boot_init("security_log_start", security_log_start);
+    /* the start behind a full factory reset removes the SD card's logs and
+       backup copies here: before anything that writes to the card is
+       started, and before the factory default mode below, which starts
+       nothing (item F2 of the EU cybersecurity list, main_factory.h).
+       Every other start reads one NVS key */
+    (void)main_factory_boot();
     main_seclog_note_start();
 
 #if CONFIG_WICAN_SETUP_REQUIRED

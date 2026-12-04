@@ -1608,7 +1608,14 @@
       { ssid: "CafeFree", rssi: -70, auth_mode: "OPEN", channel: 6, bssid: "aa:bb:cc:00:00:04" },
     ] });
     if (path === "/api/settings/backup") return T("{\"mock\":true}");
-    if (path === "/api/settings/factory_reset") return J({ ok: true });
+    /* the factory reset (api_http.c): the confirm word, and "full" (2026-12-04)
+       as a boolean or not at all; factoryResets keeps every body sent */
+    if (path === "/api/settings/factory_reset") {
+      (state.factoryResets = state.factoryResets || []).push(body);
+      if (!body || body.confirm !== "factory-reset") return J({ error: "confirmation required: {\"confirm\":\"factory-reset\"}" }, 400);
+      if (body.full !== undefined && typeof body.full !== "boolean") return J({ error: "full is true or false" }, 400);
+      return J({ reboot: true, full: body.full === true });
+    }
 
     /* the configuration backup (issue #979): GETs answer from the preset state,
        the mutations stage, unlock, restore (a restart follows), refresh */

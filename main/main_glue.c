@@ -548,9 +548,17 @@ void main_glue_wire_fw_update(void)
     (void)ha_webhooks_set_fw_provider(fwu_ha_provider);
 }
 
+/* the web route's two resets: the plain one, and the full one that also
+   drops the backup key and has the next start remove the SD card's logs
+   and backup copies (main_factory.h) */
+static esp_err_t factory_reset_fn(bool full)
+{
+    return full ? main_factory_reset_full() : main_factory_reset();
+}
+
 void main_glue_wire_factory_reset(void)
 {
-    (void)api_http_set_factory_reset(main_factory_reset);
+    (void)api_http_set_factory_reset(factory_reset_fn);
 }
 
 /* ---- no restart while the OBD chip's firmware or an ECU is written ---------------- */
