@@ -575,6 +575,9 @@
     else if (sc === "rolled_back") { offer("6.1.0-alfa.2", "none"); if (!state.fwLast) state.fwLast = { id: 6, target: "self", from: FW_INSTALLED, to: "6.1.0-alfa.2", state: "rolled_back", by: "app", error: "", time: 1784400100 }; }
     else if (sc === "yanked") { self.yank_reason = "boot loop on units with a card inserted"; offer("6.1.0-alfa.0", "none"); }
     else if (sc === "no_manifest") { self.reason = "no_manifest"; }
+    /* a download refused for its signature (2026-12-04): the job ends failed
+       with the code bad_signature and the session's sentence as its detail */
+    else if (sc === "bad_signature") { offer("6.1.0-alfa.2", "none"); if (!state.fwJob) state.fwJob = { id: 9, active: false, target: "self", version: "6.1.0-alfa.2", state: "failed", received: 4440064, total: 4440064, pct: 100, attempt: 1, error: "bad_signature", detail: "this firmware's signature is not valid", elapsed_s: 41 }; }
     base.job = state.fwJob;          /* the scene may have set them above */
     base.last_result = state.fwLast;
     return base;
@@ -632,9 +635,31 @@
       pending: cur.pending_profile === true, cars: state.vehicles.vehicles.length } : undefined;
   };
 
+  /* the image's signature (2026-12-04, item D1): __mockPreset.ota =
+     {signing, developer, file}. `signing`: the firmware names a key and
+     judges every upload. `developer`: the owner's developer mode (the
+     fw_update setting, applied at boot). `file`: what the uploaded file
+     carries, "trusted", "none", "unknown_key" or "damaged" (default none).
+     Without the preset the mock is a firmware that checks nothing. */
+  const otaPreset = () => (window.__mockPreset || {}).ota || {};
+  const otaUnsignedOk = () => !otaPreset().signing || otaPreset().developer === true;
+  state.otaUploads = [];
+  const OTA_WHY = { none: "this firmware is not signed", unknown_key: "this firmware is not signed by MeatPi",
+    damaged: "this firmware's signature is not valid" };
+
   const FIXED = {
     "/api/sdcard": () => J(sdDoc()),
     "/api/fw_update": () => J(fwStatus()),
+    "/api/ota/status": () => J({ state: "idle", received: 0, total: 0, error: "", partition: "ota_1", project_name: "", version: "",
+      source: "upload", signing: otaPreset().signing === true, unsigned_ok: otaUnsignedOk(),
+      signature: otaPreset().signing ? (state.otaUploads.length ? state.otaUploads[state.otaUploads.length - 1] : "unchecked") : "" }),
+    "/api/ota/upload": (full, method) => {
+      if (method !== "POST") return J({ error: "method" }, 405);
+      const file = otaPreset().file || "none";
+      state.otaUploads.push(otaPreset().signing ? file : "");
+      if (otaPreset().signing && file !== "trusted" && !otaUnsignedOk()) return J({ error: OTA_WHY[file], signature: file }, 403);
+      return J({ ok: true, received: 4435968, partition: "ota_1", reboot: true });
+    },
     "/api/status": () => J({
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),

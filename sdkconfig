@@ -912,6 +912,8 @@ CONFIG_PARTITION_TABLE_MD5=y
 #
 # default:
 # CONFIG_WICAN_MQTT_BENCH_SURFACE is not set
+# default:
+CONFIG_WICAN_FW_BENCH_KEY_DIGEST=""
 # end of WiCAN bench build
 
 #

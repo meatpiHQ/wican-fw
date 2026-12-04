@@ -12,9 +12,15 @@
  *        restart tracker keeps in NVS is on the page, as text to copy and
  *        as a file to download, and on the console. NVS is the one store
  *        safe mode opens anyway; no filesystem is mounted for it.
+ *
+ *        2026-12-04: in a build that names a signing key (main_fw_keys.c)
+ *        the upload takes signed images only: the image's signature is
+ *        judged with ota_manager's pure check (ota_sig.h) before the slot
+ *        is activated. No key in the build, no check, as before.
  */
 #include "main_safemode.h"
 #include "main_factory.h"
+#include "main_fw_keys.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +41,7 @@
 #include "i2c_bus.h"
 #include "led_manager.h"
 #include "multipart_upload.h"
+#include "ota_sig.h"
 #include "restart_tracker.h"
 
 #include "esp_http_server.h"
@@ -101,6 +108,14 @@ typedef struct
     const esp_partition_t *partition;
     bool                   started;
     esp_err_t              last_err;
+    /* the signature (2026-12-04, item D1 of the EU cybersecurity list): in
+       a build that names a key, safe mode takes signed images only. It has
+       no login and may not be able to read the settings, so developer mode
+       does not reach it: an own build that went wrong is recovered over
+       USB. A build that names no key takes every image, as before. */
+    bool                   judge;
+    ota_sig_stream_t      *sig;
+    const char            *refused; /* why the image was not taken */
 } sm_ota_state_t;
 
 static bool ota_on_part_begin(const multipart_part_info_t *info,
@@ -130,6 +145,25 @@ static bool ota_on_part_begin(const multipart_part_info_t *info,
         return false;
     }
 
+    size_t keys = 0;
+
+    (void)main_fw_keys(&keys);
+    st->judge = keys > 0;
+
+    if (st->judge)
+    {
+        st->sig = ota_sig_stream_begin(); /* brings the crypto up itself */
+
+        if (st->sig == NULL)
+        {
+            /* nothing could be judged: nothing is taken */
+            ESP_LOGE(TAG, "no memory for the signature check");
+            esp_ota_abort(st->handle);
+            st->last_err = ESP_ERR_NO_MEM;
+            return false;
+        }
+    }
+
     st->started = true;
     ESP_LOGI(TAG, "firmware upload started (%s)", info->filename);
     return true;
@@ -142,6 +176,7 @@ static esp_err_t ota_on_part_data(const char *data, size_t len,
 
     if (st->started && len > 0)
     {
+        ota_sig_stream_feed(st->sig, data, len); /* nothing without a key */
         st->last_err = esp_ota_write(st->handle, data, len);
 
         if (st->last_err != ESP_OK)
@@ -162,6 +197,26 @@ static void ota_on_finished(void *user_ctx)
     if (!st->started || st->last_err != ESP_OK)
     {
         return;
+    }
+
+    if (st->judge)
+    {
+        size_t keys = 0;
+        const uint8_t (*trusted)[32] = main_fw_keys(&keys);
+        ota_sig_verdict_t v = ota_sig_stream_end(st->sig, trusted, keys, NULL);
+
+        st->sig = NULL; /* freed by the end */
+
+        if (v != OTA_SIG_TRUSTED)
+        {
+            st->refused = ota_sig_verdict_text(v);
+            st->last_err = ESP_ERR_NOT_ALLOWED; /* the handler aborts the slot */
+            ESP_LOGW(TAG, "firmware refused: %s (safe mode takes signed "
+                     "images only)", st->refused);
+            return;
+        }
+
+        ESP_LOGI(TAG, "firmware signature valid");
     }
 
     st->last_err = esp_ota_end(st->handle);
@@ -213,6 +268,13 @@ static esp_err_t upload_handler(httpd_req_t *req)
 
     esp_err_t err = multipart_upload_handle(req, &handlers, &state, &cfg);
 
+    if (state.sig != NULL)
+    {
+        /* an upload that broke off before its end: the judge is not asked */
+        (void)ota_sig_stream_end(state.sig, NULL, 0, NULL);
+        state.sig = NULL;
+    }
+
     if (err != ESP_OK || !state.started || state.last_err != ESP_OK)
     {
         if (state.started && state.last_err != ESP_OK)
@@ -221,7 +283,8 @@ static esp_err_t upload_handler(httpd_req_t *req)
         }
 
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                            "Firmware upload failed");
+                            (state.refused != NULL) ? state.refused
+                                                    : "Firmware upload failed");
         return ESP_FAIL;
     }
 

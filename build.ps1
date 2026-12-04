@@ -20,6 +20,18 @@
 #                                  # password is mandatory), into build_setup\.
 #                                  # build\ and the tracked sdkconfig are not
 #                                  # touched. Not together with -Bench.
+#   .\build.ps1 -BenchKey          # the release configuration plus the bench PC's
+#                                  # own signing key as a trusted one
+#                                  # (CONFIG_WICAN_FW_BENCH_KEY_DIGEST), into
+#                                  # build_signed\: the image checks firmware
+#                                  # signatures (item D1). Never a release image.
+#                                  # The key is made at the first use, outside
+#                                  # every repository (tools\fw_sign.py bench-key).
+#                                  # Not together with -Bench or -SetupRequired.
+#
+# A release image names no bench signing key: every build ends by reading its
+# own image for one (tools\fw_sign.py marker) and FAILS when a plain build
+# carries it. -BenchKey expects it.
 #
 # The MQTT bench surface (main\main_bench.c) is no part of a released image
 # since 2026-12-03: whoever may publish on the broker could make the unit
@@ -140,6 +152,24 @@ if ($SetupRequired) {
     $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($setupCfg -replace '\\', '/')")
     Write-Host "build: into $buildName\ with the first-use rules ON (the admin password is mandatory: a bench without a credential gets 401 from this image)" -ForegroundColor Yellow
 }
+if ($BenchKey) {
+    if ($Bench -or $SetupRequired) { Write-Error "-BenchKey, -Bench and -SetupRequired are three builds: ask for one" }
+    # the same way again: its own directory, its configuration written new at
+    # every run from the tracked sdkconfig plus the one option. The digest
+    # names the bench PC's key (public); the key file stays where the tool
+    # keeps it, outside every repository.
+    $benchDigest = (python (Join-Path $PSScriptRoot 'tools\fw_sign.py') bench-key | Select-Object -Last 1)
+    if ($LASTEXITCODE -ne 0 -or $benchDigest -notmatch '^[0-9a-f]{64}$') { Write-Error "no bench signing key (tools\fw_sign.py bench-key said: $benchDigest)" }
+    $buildName = 'build_signed'
+    $signedDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $signedDir)) { $null = New-Item -ItemType Directory $signedDir }
+    $signedCfg = Join-Path $signedDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_FW_BENCH_KEY_DIGEST' }
+    $cfg += "CONFIG_WICAN_FW_BENCH_KEY_DIGEST=`"$benchDigest`""
+    [System.IO.File]::WriteAllText($signedCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($signedCfg -replace '\\', '/')")
+    Write-Host "build: into $buildName\ with the bench signing key $($benchDigest.Substring(0, 16))... trusted (the image refuses an unsigned upload unless developer mode is on: never publish this image)" -ForegroundColor Yellow
+}
 
 if ($Clean) {
     python "$env:IDF_PATH\tools\idf.py" @idfArgs fullclean
@@ -170,6 +200,15 @@ python (Join-Path $PSScriptRoot 'tools\bench_surface.py') $bin --expect $want
 if ($LASTEXITCODE -ne 0) {
     if ($Bench) { Write-Error "the bench build has no MQTT bench surface: CONFIG_WICAN_MQTT_BENCH_SURFACE did not reach it" }
     Write-Error "this image carries the MQTT bench surface and is NOT a release image: CONFIG_WICAN_MQTT_BENCH_SURFACE is set in sdkconfig (unset it; a bench image is built with .\build.ps1 -Bench)"
+}
+
+# and whether it names a bench signing key: a release build must not, a
+# -BenchKey build must (else the option did not reach the build)
+$wantKey = if ($BenchKey) { 'present' } else { 'absent' }
+python (Join-Path $PSScriptRoot 'tools\fw_sign.py') marker $bin --expect $wantKey
+if ($LASTEXITCODE -ne 0) {
+    if ($BenchKey) { Write-Error "the build has no bench signing key: CONFIG_WICAN_FW_BENCH_KEY_DIGEST did not reach it" }
+    Write-Error "this image trusts a BENCH signing key and is NOT a release image: CONFIG_WICAN_FW_BENCH_KEY_DIGEST is set in sdkconfig (empty it; such an image is built with .\build.ps1 -BenchKey)"
 }
 
 if ($Flash) {

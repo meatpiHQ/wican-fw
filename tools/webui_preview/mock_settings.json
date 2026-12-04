@@ -847,7 +847,8 @@
    "channel": "stable",
    "check_interval_h": 24,
    "cert_set": "",
-   "cli": true
+   "cli": true,
+   "developer_mode": false
   },
   "schema": {
    "properties": {
@@ -871,6 +872,9 @@
      "type": "string"
     },
     "cli": {
+     "type": "boolean"
+    },
+    "developer_mode": {
      "type": "boolean"
     }
    }

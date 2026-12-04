@@ -91,6 +91,7 @@
 #include "main_glue.h"
 #include "main_heap.h"
 #include "main_park.h"
+#include "main_fw_keys.h"
 #include "main_safemode.h"
 #include "main_seclog.h"
 #if CONFIG_WICAN_SETUP_REQUIRED
@@ -359,6 +360,9 @@ void app_main(void)
     /* glue: the product's image names (ota_manager refuses the rest), the
        uplink word for the cellular policy and the HA push's update keys */
     main_glue_wire_fw_update();
+    /* whose firmware an update may be: the trusted signing keys and the
+       owner's developer mode (item D1; no key in this build, no check) */
+    main_fw_keys_wire();
     /* glue: BLE console lines run through cmdline_manager */
     main_glue_wire_ble_cli();
     /* glue: the web route's factory reset is the device's full wipe */
