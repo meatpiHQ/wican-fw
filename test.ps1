@@ -1339,8 +1339,11 @@ try {
         'blesec' {
             # BLE bonding + security end-to-end. Needs BLE off the RAM cliff,
             # so it switches the DUT to WiFi-off/BLE-on, runs the pair/gate/
-            # persist scenarios on the Pi's UB500, then restores apsta+BLE-off.
-            # Reboots the DUT ~3x; leaves it back on WiFi. Runs on the PC.
+            # persist scenarios on the Pi's UB500, then puts the found documents
+            # back. Since 2026-12-04 also the passkey rule (123456 refused), the
+            # pairing guard (wrong passkeys cost a wait, the reset route) and the
+            # bonds rule (a new passkey ends the stored pairings).
+            # Reboots the DUT ~6x, about 12 min; leaves it back on WiFi. Runs on the PC.
             Invoke-Stage 'live blesec (BLE bonding + security)' {
                 $py = $script:BenchPy
                 $out = & $py -u "$repo\tools\testbench\ble\ble_security_test.py" --usb 192.168.82.1 --bench $BenchHost --passkey 421337 --setup 2>&1 | ForEach-Object { Write-Host $_; $_ }

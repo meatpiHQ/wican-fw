@@ -88,7 +88,7 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mac", default="")
     ap.add_argument("--name", default="WiC_")
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=421337)
     ap.add_argument("--mode", required=True,
                     choices=["wrongkey", "pair", "reconnect"])
     args = ap.parse_args()

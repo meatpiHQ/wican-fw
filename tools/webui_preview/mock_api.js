@@ -14,7 +14,9 @@
   if ((window.__mockPreset || {}).wifi) ov("wifi_manager", window.__mockPreset.wifi);
   ov("ble_manager", { enabled: false });
   /* a probe's own Bluetooth values, e.g. { enabled: true, ble_ram_profile: "lean" } (2026-10-31) */
-  if ((window.__mockPreset || {}).ble) ov("ble_manager", window.__mockPreset.ble);
+  /* a preset that switches Bluetooth on stands for a device that runs it, which holds a passkey of its owner's
+     (2026-12-04: the device refuses the factory one); a probe of a device from before that rule names 123456 */
+  if ((window.__mockPreset || {}).ble) ov("ble_manager", { ...(window.__mockPreset.ble.enabled ? { passkey: 421337 } : {}), ...window.__mockPreset.ble });
   ov("mqtt_manager", { enabled: true, broker: "mqtt://10.42.0.1:1883", topic_prefix: "wican" });
   /* a probe's own MQTT values, e.g. { enabled: false } (2026-11-03, the Status row) */
   if ((window.__mockPreset || {}).mqtt) ov("mqtt_manager", window.__mockPreset.mqtt);
@@ -784,6 +786,14 @@
     "/api/can/selftest": () => J(state.diagSelftest || { running: false, done: false, pass: false, verdict: "", refusal: "", bus: { baud_kbps: 0, live: false }, esp_heard: false, reply: "none", rpm: -1, took_ms: 0, steps: [], lines: [] }),
     "/api/bridges": () => J({ bridges: ((S.bridge_manager && S.bridge_manager.values.bridges) || []).map((b) => ({ ...b, up: b.enabled !== false, stats: { a2b_chunks: 0, b2a_chunks: 0, a2b_bytes: 0, b2a_bytes: 0, send_errors: 0, codec_errors: 0 } })) }),
     /* 2026-10-16: `bridge` = the enabled bridge on the server / channel, null when nothing uses it */
+    /* GET /api/ble (2026-12-04, item A7): whether the stored passkey is the factory one (the settings serve it as
+       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s } */
+    "/api/ble": () => { const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: true, max_payload: 20,
+        passkey_factory: b.passkey === undefined || b.passkey === 123456, pair_failed: g.pair_failed || 0, pair_wait_s: g.pair_wait_s || 0 }); },
+    "/api/ble/pairing/reset": (full, method) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const g = window.__mockBle || {}; const n = g.pair_failed || 0;
+      window.__mockBle = { ...g, pair_failed: 0, pair_wait_s: 0 }; state.blePairResets = (state.blePairResets || 0) + 1; return J({ ok: true, forgotten: n }); },
     "/api/sockets": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
       return J({ servers: ((S.socket_manager && S.socket_manager.values.servers) || []).map((s) => ({ ...s, up: true, bridge: on(s.name), stats: { clients: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, reconnects: 1, refused: 0,
         /* turned away because they were not on the unit's own access point or USB link while the server's
@@ -1565,6 +1575,11 @@
         for (const k of Object.keys(HIDDEN)) {
           if (!(k in next)) next[k] = HIDDEN[k];
           else if (next[k] === "" || next[k] === null) next[k] = S[c].values[k];
+        }
+        /* the device's own rule (ble_manager on_validate, 2026-12-04): Bluetooth on with the factory passkey */
+        if (c === "ble_manager" && next.enabled && next.passkey === 123456) {
+          state.bleKeyRefused = (state.bleKeyRefused || 0) + 1;
+          return J({ error: "Bluetooth needs a passkey of your own: 123456 is the factory passkey, choose another 6-digit number" }, 400);
         }
         state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
       }

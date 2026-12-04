@@ -5,7 +5,7 @@ Runs ON rpi001 (the UB500, bleak, the passkey agent of ble_bench.py),
 shipped and started by ble_pi_run.py:
 
   python tools/testbench/ble/ble_pi_run.py app_session_phone_pi.py
-         --name WiC_44bd8d73ca79 --identity 44:BD:8D:73:CA:7A [--passkey 123456]
+         --name WiC_44bd8d73ca79 --identity 44:BD:8D:73:CA:7A [--passkey 421337]
          [--mode elm|realdash] [--secs 30] [--cycles 1] [--drop-bond]
          [--nm-profile wican-dut-ap]
 
@@ -186,7 +186,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", required=True)
     ap.add_argument("--identity", required=True, help="the device's public address")
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=421337)
     ap.add_argument("--mode", choices=("elm", "realdash"), default="elm")
     ap.add_argument("--secs", type=float, default=30)
     ap.add_argument("--cycles", type=int, default=1)

@@ -48,7 +48,7 @@ from bleak import BleakClient, BleakScanner
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2, UUID_MANUFACTURER
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, bench_passkey  # noqa: E402
 
 
 def sh(cmd):
@@ -262,7 +262,8 @@ async def run(a):
         ble_before.pop(k, None)
     # the passkey as the unit holds it (the settings answer hides it since 2026-12-03)
     as_stored(ble_before, "ble_manager", lambda: api(ip, "/api/settings/backup"))
-    passkey = int(ble_before.get("passkey") or 123456)
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
+    passkey = bench_passkey(ble_before)
     bridges = api(ip, "/api/settings/bridge_manager").get("bridges", [])
     result("dut_ble_bridges", [b["name"] for b in bridges if "ble" in (b.get("a"), b.get("b"))])
 
@@ -276,6 +277,7 @@ async def run(a):
     if not ble_before.get("enabled"):
         ble = dict(ble_before)
         ble["enabled"] = True
+        ble["passkey"] = passkey
         r = api(ip, "/api/settings/ble_manager", "PUT", ble)
         print(f"  Bluetooth on: {r}", flush=True)
         if not submit(ip):

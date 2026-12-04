@@ -21,6 +21,24 @@ and the log ring carries no E line from the Bluetooth tags (E lines of
 other tags are reported, not failed: with WiFi off the bench DUT's other
 clients complain).
 
+Since 2026-12-04 (the EU cybersecurity list's item A7) three more legs:
+  * guard:    wrong passkeys in a row cost a wait (two are free, the third
+              costs 60 s, the fourth 240 s): after four the RIGHT passkey
+              is turned away as well, GET /api/ble says how many failed
+              and how long the wait still runs, a restart keeps the count
+              and starts the wait again in full, POST
+              /api/ble/pairing/reset lifts it and the right passkey pairs
+  * bonds:    a new passkey ends the stored pairings: the unit says so in
+              its log, the bonded central's reconnect no longer opens the
+              link, a pairing with the new passkey does
+  * factory:  switching Bluetooth on with the passkey 123456 is refused
+              (400, in words)
+One thing these legs do not show: that a phone that is paired keeps
+connecting while a wait runs. The bench has one central, and the wrong
+passkeys need it unpaired. That part is the component's host test
+(test_pairguard.c) and the code path: the guard acts only where a passkey
+comes into play.
+
 BLE + the full firmware composition sits on the internal-RAM cliff
 (~2 KB free), so this test needs a BLE-focused profile: **WiFi off, BLE
 on**. Pass --setup to switch the DUT into it: the found wifi_manager and
@@ -31,7 +49,7 @@ it never had). The USB link (192.168.82.1, the device role's NCM
 adapter) stays up with WiFi off, so the DUT is controllable throughout.
 
   python ble_security_test.py [--usb 192.168.82.1] [--bench rpi001]
-                              [--passkey N] [--setup] [--restore]
+                              [--passkey N] [--setup] [--restore] [--skip-guard]
 
 Needs on the Pi: python3-dbus + bleak (see ble_bond_probe.py). The probe
 is scp'd to the Pi automatically.
@@ -266,6 +284,202 @@ def check_worker(usb, before, when):
     return after
 
 
+# ---- the passkey rule, the pairing guard, the bonds rule (2026-12-04) -----
+
+FACTORY = 123456
+#: the guard's table (ble_manager_private.h): two failures are free, the
+#: third costs 60 s, every further one four times as much, a day at most
+def guard_wait(fails):
+    return 0 if fails <= 2 else min(86400, 60 * 4 ** (fails - 3))
+
+
+def ble_state(usb):
+    st, body = api(usb, "/api/ble")
+    return body if st == 200 and isinstance(body, dict) else {}
+
+
+def ring_text(usb):
+    try:
+        st, txt = api(usb, "/api/logs/ring", raw=True)
+    except Exception:
+        return ""
+    return txt if st == 200 else ""
+
+
+def uptime_s(usb):
+    """Seconds since boot, from the status answer ("00:00:41", "1d 02:03:04")."""
+    text = str(api(usb, "/api/status")[1].get("uptime", ""))
+    days = 0
+    if "d " in text:
+        d, text = text.split("d ", 1)
+        days = int(d) if d.strip().isdigit() else 0
+    try:
+        h, m, sec = (int(x) for x in text.split(":"))
+    except ValueError:
+        return -1
+    return days * 86400 + h * 3600 + m * 60 + sec
+
+
+def turned_away(usb):
+    """How many pairings the unit's log says it turned away."""
+    return sum(1 for ln in ring_text(usb).splitlines() if "a pairing was turned away" in ln)
+
+
+def leg_factory(usb):
+    """Bluetooth on with the factory passkey: refused in words, nothing kept."""
+    b = api(usb, "/api/settings/ble_manager")[1]
+    b["enabled"] = True
+    b["passkey"] = FACTORY
+    for k in ("degraded", "pending_reboot"):
+        b.pop(k, None)
+    st, body = api(usb, "/api/settings/ble_manager", "PUT", b)
+    check("factory: Bluetooth on with 123456 is refused in words",
+          st == 400 and "passkey of your own" in str(body), f"{st} {str(body)[:110]}")
+    check("factory: the unit still says its passkey is not the factory one",
+          ble_state(usb).get("passkey_factory") is False, str(ble_state(usb).get("passkey_factory")))
+
+
+def air_log(bench, start):
+    """btmon on the Pi around one probe. Stopped, it returns the reasons of the disconnects it saw: what
+    the unit's refusal looks like to a phone."""
+    if start:
+        pi(bench, "sudo pkill -x btmon; sudo rm -f /tmp/blesec_btmon.txt; "
+                  "sudo sh -c 'nohup btmon > /tmp/blesec_btmon.txt 2>&1 &'; sleep 1; true")
+        return ""
+    return pi(bench, "sudo pkill -x btmon; sleep 1; grep -a -A4 'Disconnect Complete' /tmp/blesec_btmon.txt "
+                     "| grep -a 'Reason:' | tail -4").strip()
+
+
+def wrong_key(usb, bench, addr, wrong):
+    """One pairing with a wrong passkey; the guard's numbers behind it."""
+    probe(bench, addr, wrong, "wrongkey")
+    s = ble_state(usb)
+    return s.get("pair_failed") or 0, s.get("pair_wait_s") or 0
+
+
+def leg_guard(usb, bench, addr, passkey):
+    """Wrong passkeys, the wait, the right passkey turned away, the restart,
+    the reset. Returns the address the unit advertises with at the end."""
+    s0 = ble_state(usb)
+    check("guard: /api/ble carries the guard's fields, nothing failed after the pairing",
+          s0.get("pair_failed") == 0 and s0.get("pair_wait_s") == 0, json.dumps(
+              {k: s0.get(k) for k in ("passkey_factory", "pair_failed", "pair_wait_s")}))
+    if "pair_failed" not in s0:
+        return addr
+    remove_bond(bench, addr)
+    wrong = (passkey + 1) % 1000000
+    seen = [wrong_key(usb, bench, addr, wrong) for _ in range(3)]
+    check("guard: every wrong passkey is counted, two are free, the third costs 60 s",
+          [n for n, _ in seen] == [1, 2, 3] and seen[0][1] == 0 and seen[1][1] == 0
+          and guard_wait(3) - 30 <= seen[2][1] <= guard_wait(3), str(seen))
+    # while the wait runs a pairing is turned away before the passkey comes into play: not counted
+    away0 = turned_away(usb)
+    n, wait = wrong_key(usb, bench, addr, wrong)
+    check("guard: a wrong passkey while the wait runs is turned away, not counted",
+          n == 3 and 0 < wait <= seen[2][1] and turned_away(usb) > away0,
+          f"pair_failed {n}, pair_wait_s {seen[2][1]} -> {wait}, {turned_away(usb) - away0} turned away")
+    time.sleep(wait + 3)
+    s = ble_state(usb)
+    check("guard: the wait ends by itself, the count stays",
+          s.get("pair_failed") == 3 and s.get("pair_wait_s") == 0,
+          f"pair_failed {s.get('pair_failed')}, pair_wait_s {s.get('pair_wait_s')}")
+    n, wait = wrong_key(usb, bench, addr, wrong)
+    t_failed = time.time()
+    check("guard: the fourth failure costs 240 s", n == 4 and guard_wait(4) - 30 <= wait <= guard_wait(4),
+          f"pair_failed {n}, pair_wait_s {wait}")
+    # the right passkey while the wait runs
+    away0 = turned_away(usb)
+    air_log(bench, True)
+    r = probe(bench, addr, passkey, "pair")
+    reasons = air_log(bench, False)
+    s = ble_state(usb)
+    check("guard: the right passkey is turned away while the wait runs",
+          "ok=True" not in r and turned_away(usb) > away0,
+          r.strip().splitlines()[0][:90] + f"; {turned_away(usb) - away0} turned away in the log")
+    check("guard: on the air the refusal is a disconnect with the reason Authentication Failure (0x05)",
+          "(0x05)" in reasons, " | ".join(x.strip() for x in reasons.splitlines())[:160] or "no disconnect seen")
+    check("guard: a pairing that was turned away does not prolong the wait",
+          s.get("pair_failed") == n and 0 < (s.get("pair_wait_s") or 0) < wait,
+          f"pair_failed {s.get('pair_failed')}, pair_wait_s {wait} -> {s.get('pair_wait_s')}")
+    # a restart keeps the count and starts the wait again in full. 45 s behind the fourth failure a wait
+    # that merely went on would stand at 195 s or less by the time the unit answers again
+    time.sleep(max(0, 45 - (time.time() - t_failed)))
+    before = ble_state(usb).get("pair_wait_s") or 0
+    api(usb, "/api/restart", "POST")
+    print(f"  rebooting the DUT with {before} s of the wait left...")
+    time.sleep(14)
+    if not wait_dut(usb):
+        check("guard: the DUT came back after the restart", False)
+        return addr
+    time.sleep(5)
+    s = ble_state(usb)
+    up = uptime_s(usb)
+    full = guard_wait(n)
+    check("guard: a restart keeps the count and starts the wait again in full",
+          s.get("pair_failed") == n and up >= 0 and full - up - 3 <= (s.get("pair_wait_s") or 0) <= full,
+          f"pair_failed {s.get('pair_failed')}, pair_wait_s {before} -> {s.get('pair_wait_s')} "
+          f"at {up} s of uptime")
+    check("guard: the unit says so in its log after the restart",
+          "failed pairings in a row are kept from before the restart" in ring_text(usb))
+    addr = scan_addr(bench) or addr
+    r = probe(bench, addr, passkey, "pair")
+    check("guard: still turned away after the restart", "ok=True" not in r and turned_away(usb) > 0,
+          r.strip().splitlines()[0][:90])
+    # the owner lifts it
+    st, body = api(usb, "/api/ble/pairing/reset", "POST")
+    s = ble_state(usb)
+    check("guard: POST /api/ble/pairing/reset lifts the wait",
+          st == 200 and isinstance(body, dict) and body.get("ok") is True and body.get("forgotten") == n
+          and s.get("pair_failed") == 0 and s.get("pair_wait_s") == 0,
+          f"{st} {str(body)[:80]}; then pair_failed {s.get('pair_failed')}, pair_wait_s {s.get('pair_wait_s')}")
+    remove_bond(bench, addr)
+    r = probe(bench, addr, passkey, "pair")
+    check("guard: the right passkey pairs again", "ok=True" in r, r.strip())
+    return addr
+
+
+def leg_bonds(usb, bench, addr, passkey, submit):
+    """A new passkey ends the stored pairings. The Pi holds the bond of the
+    pairing just made; the unit must forget its side at the start that follows
+    the new passkey. `submit`: put the bench's passkey back with a restart
+    (a run without --setup; with it the restore that follows restarts)."""
+    other = (passkey + 7919) % 1000000
+    if other in (FACTORY, passkey):
+        other = (other + 1) % 1000000
+    set_ble(usb, True, other)
+    submit_reboot(usb)
+    print("  a new passkey stored, rebooting...")
+    time.sleep(10)
+    if not wait_dut(usb):
+        check("bonds: the DUT came back with the new passkey", False)
+        return
+    time.sleep(6)
+    ring = ring_text(usb)
+    said = [ln for ln in ring.splitlines() if "the Bluetooth passkey is a new one" in ln]
+    check("bonds: the unit forgot its stored pairings at the start with the new passkey",
+          bool(said) and "forgotten, every phone pairs again" in said[0],
+          said[0][-110:] if said else "no line in the log")
+    addr = scan_addr(bench) or addr
+    # the central still holds its bond: no pairing, the old key must not open the link. The agent would
+    # answer the new passkey, so a pairing BlueZ starts by itself shows as agent_prompted, not as a bond
+    r = probe(bench, addr, other, "reconnect")
+    check("bonds: the bond made under the old passkey no longer opens the link",
+          "bond_persisted=True" not in r, r.strip().splitlines()[0][:110])
+    s = ble_state(usb)
+    check("bonds: a reconnect with the old bond is no failed pairing for the guard",
+          s.get("pair_failed") == 0, f"pair_failed {s.get('pair_failed')}, pair_wait_s {s.get('pair_wait_s')}")
+    remove_bond(bench, addr)
+    r = probe(bench, addr, other, "pair")
+    check("bonds: a pairing with the new passkey works", "ok=True" in r, r.strip())
+    remove_bond(bench, addr)
+    # no value of the bench's stays: the passkey of this run back (the found one comes with --restore)
+    set_ble(usb, True, passkey)
+    if submit:
+        submit_reboot(usb)
+        time.sleep(10)
+        wait_dut(usb)
+
+
 def check_ring(usb):
     try:
         st, txt = api(usb, "/api/logs/ring", raw=True)
@@ -295,6 +509,9 @@ def main():
                     help="save the found documents, then WiFi off / BLE on")
     ap.add_argument("--restore", action="store_true",
                     help="put the found documents back, then exit")
+    ap.add_argument("--skip-guard", action="store_true",
+                    help="without the legs of 2026-12-04 (the passkey rule, the pairing guard, "
+                         "the bonds rule): they add about seven minutes and two restarts")
     args = ap.parse_args()
 
     if args.restore:
@@ -315,6 +532,14 @@ def main():
             check("DUT came back after setup", False)
             sys.exit(1)
         time.sleep(5)
+
+    # failed pairings an earlier run left behind (the count survives a restart) would turn this run's
+    # pairings away: lifted first, and said
+    left = ble_state(args.usb)
+    if left.get("pair_failed"):
+        print(f"  {left.get('pair_failed')} failed pairings were left by an earlier run "
+              f"({left.get('pair_wait_s')} s of wait): lifted")
+        api(args.usb, "/api/ble/pairing/reset", "POST")
 
     st = api(args.usb, "/api/status")[1]
     check("BLE enabled + off the RAM cliff",
@@ -364,6 +589,12 @@ def main():
     check("no flash job refused (the reconnect)", fj2.get("refusals", 0) == 0,
           f"refusals {fj2.get('refusals')}")
     check_host_task(args.usb, "after the reconnect")
+
+    # 4) to 6) the passkey rule, the pairing guard, the bonds rule (2026-12-04)
+    if not args.skip_guard:
+        leg_factory(args.usb)
+        addr3 = leg_guard(args.usb, args.bench, addr2, args.passkey)
+        leg_bonds(args.usb, args.bench, addr3, args.passkey, submit=not args.setup)
     check_ring(args.usb)
 
     if fails:

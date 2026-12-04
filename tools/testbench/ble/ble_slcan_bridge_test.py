@@ -66,7 +66,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, bench_passkey  # noqa: E402
 from bleak import BleakClient, BleakScanner                      # noqa: E402
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2  # noqa: E402
 
@@ -194,6 +194,8 @@ def stage_configure(ip, keep_sta):
 
     ble = dict(saved["ble"])
     ble["enabled"] = True
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
+    ble["passkey"] = bench_passkey(saved["ble"])
     check("configure_ble", put_ok(r := api(ip, "/api/settings/ble_manager", "PUT", ble)),
           str(r)[:120])
 
@@ -523,7 +525,7 @@ def le_param(name, value=None):
 
 def stage_ble(nm_profile, flood, trace):
     saved = load_state()
-    passkey = int(saved["ble"].get("passkey", 123456))
+    passkey = bench_passkey(saved["ble"])
     mon = None
     if trace:
         mon = subprocess.Popen(["btmon", "-w", BTMON_LOG], stdout=subprocess.DEVNULL,

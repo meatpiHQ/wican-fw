@@ -33,6 +33,15 @@ phone app manages the device without WiFi. Stages (state in
               L6 UDS: POST /api/uds/request 22 F1 90 -> VIN, 10 02 -> 50 02,
                  /api/uds/session begin -> session_active -> end
               L7 GET /api/logs/ring through the tunnel (a chunked text body)
+              L9 the admin password (2026-12-04): set over the link on an
+                 open device, then a request over the paired link counts as
+                 logged in (/api/auth/state says "link", a protected route
+                 answers) while the same route over WiFi answers 401
+                 without the password and 200 with it; the link cannot
+                 make an app token and cannot change the password without
+                 the current one; the password is removed again over the
+                 link (the restore stage removes it over WiFi when the
+                 link died in between)
   restore   : settings back, submit-reboot, no new faults, 0 unexpected
               resets, 0 non-whitelisted E lines.
 
@@ -51,6 +60,8 @@ import struct
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
@@ -75,6 +86,7 @@ CREDIT_STEP = 4096               # download (notify mode): CREDIT the device eve
 def ctr_flags(ctr, last):
     return ((ctr & 0x0F) << CTR_SHIFT) | (F_LAST if last else 0)
 DIR = "/blebench"
+BENCH_PW = "ble-bench-pw-2026"   # L9: stored for the leg only, removed by the leg or by the restore
 VIN = "31 57 43 41 4E 30 46 57 30 50 30 30 30 30 30 30 31"  # 1WCAN0FW0P0000001
 
 results = []
@@ -235,6 +247,7 @@ def stage_configure(ip, passkey, wifi_off):
                                   lambda: api(ip, "/api/settings/backup")[1]),
                  "ble_http": clean(api(ip, "/api/settings/ble_http")[1]),
                  "ifm": clean(api(ip, "/api/settings/interface_manager")[1]),
+                 "hsm": clean(api(ip, "/api/settings/http_server_manager")[1]),
                  "wifi": clean(api(ip, "/api/settings/wifi_manager")[1]),
                  "faults": api(ip, "/api/faults")[1].get("faults", []),
                  "sd_mounted": bool(status.get("bits", {}).get("sdcard_mounted")),
@@ -249,6 +262,10 @@ def stage_configure(ip, passkey, wifi_off):
     check("configure_put_ble_http", api(ip, "/api/settings/ble_http", "PUT", bh)[0] == 200)
     ifm = dict(saved["ifm"]); ifm["sta_ble_handover"] = False
     check("configure_put_ifm", api(ip, "/api/settings/interface_manager", "PUT", ifm)[0] == 200)
+    if "auth_enabled" in saved.get("hsm", {}):
+        # L9: the switch that asks for the admin password. With no password stored the unit stays open
+        hsm = dict(saved["hsm"]); hsm["auth_enabled"] = True
+        check("configure_put_auth_switch", api(ip, "/api/settings/http_server_manager", "PUT", hsm)[0] == 200)
     if wifi_off:
         wifi = dict(saved["wifi"]); wifi["mode"] = "ap"
         for k in list(wifi):
@@ -457,6 +474,82 @@ async def uds_legs(t):
     check("L6_uds_session_end", st == 200 and isinstance(u, dict) and u.get("session_active") is False, f"{st}")
 
 
+def wifi_get(ip, path, bearer=None):
+    """Status of a GET over WiFi, with the admin password when given (the api() helper sends none)."""
+    req = urllib.request.Request(f"http://{ip}{path}")
+    if bearer:
+        req.add_header("Authorization", "Bearer " + bearer)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def wifi_password_off(ip):
+    """Remove the bench's admin password over WiFi. True when the unit is open afterwards."""
+    req = urllib.request.Request(f"http://{ip}/api/auth/password", method="POST",
+                                 data=json.dumps({"current": BENCH_PW, "new": ""}).encode())
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Authorization", "Bearer " + BENCH_PW)
+    try:
+        urllib.request.urlopen(req, timeout=15).read()
+    except Exception as e:  # noqa: BLE001
+        print(f"  (the password route over WiFi: {str(e)[:80]})", flush=True)
+    st, state = api(ip, "/api/auth/state")
+    return st == 200 and isinstance(state, dict) and state.get("password_set") is False
+
+
+async def auth_legs(t, ip, witness):
+    """L9: the paired link and the admin password (the EU cybersecurity list's item A7)."""
+    post = lambda path, doc: t.request("POST", path, json.dumps(doc).encode(), ct="application/json",  # noqa: E731
+                                       timeout=30)
+    st, _, state = await t.get("/api/auth/state")
+    if st != 200 or not isinstance(state, dict) or "how" not in state:
+        check("L9_auth_state_route", False, f"{st} {str(state)[:80]}")
+        return
+    check("L9_open_device_at_the_start", state.get("password_set") is False and state.get("how") == "open",
+          json.dumps(state))
+    if state.get("password_set"):
+        return                      # a password that is not the bench's: nothing is touched
+    st, _, body = await post("/api/auth/password", {"new": BENCH_PW})
+    ok = st == 200 and b'"required":true' in body
+    check("L9_password_set_over_the_link", ok, f"{st} {body[:110]}")
+    if st != 200:
+        return
+    try:
+        st, _, state = await t.get("/api/auth/state")
+        state = state if isinstance(state, dict) else {}
+        check("L9_the_link_counts_as_logged_in", st == 200 and state.get("required") is True
+              and state.get("authenticated") is True and state.get("how") == "link", json.dumps(state))
+        st, _, cfg = await t.get("/api/settings/ble_http")
+        check("L9_protected_route_over_the_link", st == 200 and isinstance(cfg, dict) and "enabled" in cfg,
+              f"{st}")
+        if witness:
+            bare, with_pw = wifi_get(ip, "/api/settings/ble_http"), wifi_get(ip, "/api/settings/ble_http", BENCH_PW)
+            check("L9_wifi_needs_the_password", bare == 401 and with_pw == 200,
+                  f"without {bare}, with the password {with_pw}")
+        st, _, body = await post("/api/auth/token", {"name": "ble bench"})
+        check("L9_no_app_token_over_the_link", st == 403, f"{st} {body[:90]}")
+        st, _, toks = await t.get("/api/auth/tokens")
+        check("L9_no_token_was_made", st == 200 and isinstance(toks, dict) and toks.get("tokens") == [],
+              f"{st} {str(toks)[:90]}")
+        st, _, body = await post("/api/auth/password", {"new": "another-pw-2026"})
+        check("L9_password_change_needs_the_current_one", st == 403, f"{st} {body[:90]}")
+        st, _, state = await t.get("/api/auth/state")
+        state = state if isinstance(state, dict) else {}
+        check("L9_still_logged_in_by_the_link", st == 200 and state.get("how") == "link"
+              and state.get("password_set") is True, json.dumps(state))
+    finally:
+        st, _, body = await post("/api/auth/password", {"current": BENCH_PW, "new": ""})
+        st2, _, state = await t.get("/api/auth/state")
+        check("L9_password_removed_over_the_link", st == 200 and st2 == 200 and isinstance(state, dict)
+              and state.get("password_set") is False and state.get("how") == "open",
+              f"{st} {body[:80]}; state {json.dumps(state) if isinstance(state, dict) else st2}")
+
+
 async def ble_leg(saved, passkey, nm_profile):
     global abort_after_cb
     device_id = saved["device_id"]
@@ -572,6 +665,13 @@ async def ble_leg(saved, passkey, nm_profile):
         check("L8_dut_channel_clean", http.get("tx_timeouts", 0) == 0 and http.get("rx_overflow", 0) == 0,
               f"tx_timeouts {http.get('tx_timeouts')} rx_overflow {http.get('rx_overflow')}")
 
+    # L9: the admin password and the paired link
+    if "auth_enabled" in saved.get("hsm", {}):
+        await auth_legs(t, ip, witness and ip)
+    else:
+        check("L9_auth_switch_in_the_baseline", False, "no http_server_manager document in the baseline: "
+              f"delete {STATE} and run the configure stage again")
+
     await s.stop()
     await client.disconnect()
 
@@ -604,14 +704,20 @@ def stage_restore(hint, nm_profile):
     if nip is None:
         print(f"RESTORE SKIPPED: DUT unreachable; saved settings in {STATE}", flush=True)
         return
+    # a link that died inside L9 left the bench's admin password on the unit: every PUT below would be 401
+    st0, state = api(nip, "/api/auth/state")
+    if st0 == 200 and isinstance(state, dict) and state.get("password_set"):
+        check("restore_admin_password_removed", wifi_password_off(nip), "left by L9, removed over WiFi")
     own, other, errs = ring_errors(nip)
     check("restore_zero_E_lines_own_tags", own is not None and not own,
           f"{len(errs) if errs is not None else '?'} E lines total, {len(own) if own else 0} from the BLE/J2534/HTTP tags"
           + (f": {own[0][:100]}" if own else ""))
     warn("restore_other_E_lines", not other,
          f"{len(other) if other else 0} pre-existing/other: {other[0][:90] if other else ''}")
-    for name, path in (("ble", "ble_manager"), ("ble_http", "ble_http"), ("ifm", "interface_manager")):
-        check(f"restore_put_{name}", api(nip, f"/api/settings/{path}", "PUT", saved[name])[0] == 200)
+    for name, path in (("ble", "ble_manager"), ("ble_http", "ble_http"), ("ifm", "interface_manager"),
+                       ("hsm", "http_server_manager")):
+        if name in saved:
+            check(f"restore_put_{name}", api(nip, f"/api/settings/{path}", "PUT", saved[name])[0] == 200)
     if saved.get("wifi_off"):
         check("restore_put_wifi", api(nip, "/api/settings/wifi_manager", "PUT", saved["wifi"])[0] == 200)
     print("  restoring; submit + reboot...", flush=True)

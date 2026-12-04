@@ -65,3 +65,35 @@ def for_put(doc, component):
     (The passkey is a number and never empty: it always goes out.)"""
     names = HIDDEN.get(component, ())
     return {k: v for k, v in doc.items() if not (k in names and v == "")}
+
+
+#: the factory passkey. Since 2026-12-04 a unit refuses to switch Bluetooth on
+#: with it (ble_manager: "Bluetooth needs a passkey of your own")
+FACTORY_PASSKEY = 123456
+#: the passkey a bench stores when the unit holds the factory one (the one the
+#: stages blesec, blehttp, blej2534 and blethru have always used)
+BENCH_PASSKEY = 421337
+
+
+def bench_passkey(doc):
+    """The passkey a bench switches Bluetooth on with and pairs with.
+
+    `doc` is the unit's ble_manager settings with the passkey as stored
+    (`as_stored()`). The unit's own passkey when it holds one; BENCH_PASSKEY
+    when it holds the factory passkey or none could be read. The bench sends
+    it with the PUT that switches Bluetooth on (`enabled: true` with the
+    factory passkey is refused with 400) and puts `doc` back at the end:
+    `enabled: false` with the factory passkey is a state the unit accepts.
+
+    Two things follow from a passkey that changes. The unit forgets every
+    stored pairing at the next start of its Bluetooth stack ("a new passkey
+    ends the stored pairings"), so a bench never counts on a bond from a run
+    under another passkey. And a pairing with a wrong passkey is counted by
+    the unit's pairing guard (two free, then a growing wait): a client never
+    guesses the passkey, it takes this one or the one it is given."""
+    key = doc.get("passkey") if isinstance(doc, dict) else None
+    try:
+        key = int(key)
+    except (TypeError, ValueError):
+        key = None
+    return BENCH_PASSKEY if key in (None, FACTORY_PASSKEY) else key
