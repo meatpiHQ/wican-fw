@@ -15,9 +15,10 @@ that against a real Home Assistant on rpi001 and the bench WiCAN PRO:
   p0  the rig: the device has the token routes and asks for no password, the
       Home Assistant is up (started here when it is not, with `--integration`
       on a copy of the integration under test), no entry for this device
-  p1  the device: the admin password on (the bench's own), the logger as JSON
-      lines with every sample, one custom AutoPID row (EngineRPM, 010C), the
-      console's WebSocket; one planned restart
+  p1  the device: the admin password set by its route (the bench's own; it
+      is no setting since 6.0.0-beta.18) and "Require a password" on, the
+      logger as JSON lines with every sample, one custom AutoPID row
+      (EngineRPM, 010C), the console's WebSocket; one planned restart
   p2  adding the device with the password on: the config flow asks for the
       password (step `auth`), a wrong one is refused in the form, the right
       one creates the entry; the device lists a token named `Home Assistant
@@ -37,7 +38,7 @@ that against a real Home Assistant on rpi001 and the bench WiCAN PRO:
       hours back, exact in the recorder)
   p5  removing the entry gives the token back and clears the webhook
   p6  restore: the device's table, webhook and settings as found (the
-      password off, one planned restart), no token and no log file of the
+      password removed and off, one planned restart), no token and no log file of the
       run left, no unexpected reset, no E line; the run's statistics deleted,
       the Home Assistant stopped when this run started it and its installed
       integration back in place
@@ -49,8 +50,8 @@ Needs: the DUT on the bench AP through rpi001 (the tunnel), the ECU simulator
 answering 010C, a Home Assistant on rpi001 (`--ha-install fresh`, the 2026.11
 one, or `bench`). Two planned restarts, about 8 minutes. If the run dies with
 the password on: the password is `bench-auth-2026` (any user name) and
-`python tools/testbench/wifi/http_auth_bench.py --restore-only` switches it
-off. Verdict line: HA PASSWORD PASS / FAIL.
+`python tools/testbench/wifi/http_auth_bench.py --restore-only` removes it
+and switches the gate off. Verdict line: HA PASSWORD PASS / FAIL.
 """
 import argparse
 import io
@@ -354,8 +355,13 @@ def main():
             brm.setdefault("bridges", []).append(
                 {"name": "br_cli_ws", "a": "cli", "b": "ws_cli", "translator": "raw", "enabled": True})
             dut.put_settings("bridge_manager", brm)
+        # the password is no setting (since 6.0.0-beta.18): it is set by its route, on the open device,
+        # and the switch goes on with the restart below
+        code, r = dut.api("/api/auth/password", "POST", {"new": BENCH_PW})
+        check("[p1] the admin password is set by its route", code == 200 and isinstance(r, dict) and r.get("password_set") is True,
+              f"{code} {str(r)[:80]}")
         hsm = dict(found["http_server_manager"])
-        hsm.update({"auth_enabled": True, "auth_password": BENCH_PW})
+        hsm.update({"auth_enabled": True})
         dut.put_settings("http_server_manager", hsm)
         dut.secret = BENCH_PW           # an open device ignores it; after the restart it is asked for
         check("[p1] the settings staged, submit and the planned restart", dut.submit_and_wait())
@@ -542,6 +548,10 @@ def main():
                 elif dut.get("/api/webhook").get("url"):
                     code, _ = dut.api("/api/webhook", "DELETE")
                     log(f"the webhook registration deleted (none was there before): {code}")
+            if dut.secret:
+                # the password leaves the device by its route: the device is open from then on
+                code, r = dut.api("/api/auth/password", "POST", {"current": dut.secret, "new": ""})
+                log(f"the admin password removed: {code} {str(r)[:80]}")
             changed = False
             for name in SETTINGS:
                 if name in found and found[name] != dut.settings(name):
@@ -551,7 +561,10 @@ def main():
                 check("[p6] the settings as found (the password off) and the planned restart", dut.submit_and_wait())
             if found:
                 code_open, _ = hb.http(dut.base + "/api/status")
-                check("[p6] the device asks for no password again", code_open == 200, str(code_open))
+                _, state = hb.http(dut.base + "/api/auth/state")
+                check("[p6] the device asks for no password again and stores none",
+                      code_open == 200 and isinstance(state, dict) and state.get("password_set") is False,
+                      f"{code_open} {str(state)[:80]}")
                 check("[p6] no token is left on the device", dut.tokens() == [], json.dumps(dut.tokens()))
             if files_before is not None:
                 gone = 0

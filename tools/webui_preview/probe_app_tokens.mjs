@@ -2,7 +2,7 @@
    under the admin password on All Settings > Web server. With "Require a
    password" on, an app (the Home Assistant integration) exchanges the admin
    password once for a key of its own; the page names the apps that hold one and
-   revokes one by name. The row must sit under "Web password", show each app's
+   revokes one by name. The row must sit under "Admin password", show each app's
    name and when its token was made (a token made before the clock was set says
    so), keep Revoke at the right edge of its row on a desktop and on a phone,
    ask before it revokes, send DELETE /api/auth/token with the name encoded,
@@ -46,7 +46,8 @@ async function scene(tokens, { width = 1280, height = 900, authOn = true } = {})
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.addInitScript((t) => { window.__mockPreset = { appTokens: t }; }, tokens);
+  /* a firmware without the token routes (before 6.0.0-beta.16) has no password routes either (6.0.0-beta.18) */
+  await page.addInitScript((t) => { window.__mockPreset = t === null ? { appTokens: null, auth: null } : { appTokens: t }; }, tokens);
   await page.goto(PAGE + "#/allsettings");
   await page.waitForSelector("#view button.legend");
   /* the page's width before the group is opened: what the row must not add to */
@@ -54,7 +55,8 @@ async function scene(tokens, { width = 1280, height = 900, authOn = true } = {})
   await page.evaluate((on) => { window.__mockSettings.http_server_manager.values.auth_enabled = on; }, authOn);
   const head = page.locator("#view button.legend", { has: page.locator("h3", { hasText: /^Web server$/ }) });
   await head.click();
-  await page.waitForFunction(() => [...document.querySelectorAll("#view .frow > label")].some((l) => l.textContent.trim() === "Web password"));
+  await page.waitForFunction((mark) => [...document.querySelectorAll("#view .frow > label")].some((l) => l.textContent.trim() === mark),
+    tokens === null ? "Require a password" : "Admin password");
   await sleep(250);                             /* the foot is appended with the rows */
   return page;
 }
@@ -91,8 +93,8 @@ try {
   let page = await scene(TWO);
   let v = await view(page);
   const whenSet = await page.evaluate((t) => "made " + new Date(t * 1000).toLocaleString(), T_SET);
-  check("the App tokens row is the last row of the Web server group, under Web password",
-    !!v && v.label === "App tokens" && v.labels.join("|") === "Require a password|Web password|App tokens", v && v.labels);
+  check("the App tokens row is the last row of the Web server group, under Admin password",
+    !!v && v.label === "App tokens" && v.labels.join("|") === "Require a password|Admin password|App tokens", v && v.labels);
   check("two apps are listed by name, in the device's order", !!v && v.rows.map((r) => r.name).join("|") === TWO.map((t) => t.name).join("|"), v && v.rows.map((r) => r.name));
   check("a row says when the token was made, in the page's date form", !!v && v.rows[0].when === whenSet, v && [v.rows[0].when, whenSet]);
   check("a token made before the clock was set says so", !!v && v.rows[1].when === "made before the device's clock was set", v && v.rows[1].when);
@@ -183,8 +185,8 @@ try {
   const none = await page.evaluate(() => ({ row: !!document.querySelector("#view [data-apptokens]"),
     labels: [...document.querySelectorAll("#view .frow > label")].map((l) => l.textContent.trim()).filter((t) => /password|App tokens/.test(t)),
     crit: document.querySelectorAll("#view .banner.crit").length, asked: window.__mockState.appTokenLists }));
-  check("a firmware without the routes: the list is asked for once, no row, the password rows as before, no error banner",
-    !none.row && none.labels.join("|") === "Require a password|Web password" && none.crit === 0 && none.asked === 1, none);
+  check("a firmware without the routes: the list is asked for once, no row, no error banner",
+    !none.row && none.labels.join("|") === "Require a password" && none.crit === 0 && none.asked === 1, none);
   await page.context().close();
 
   /* 9. a phone: the button stays at the right of its row, nothing leaves the screen */

@@ -103,20 +103,33 @@
   are implemented by the `api_http` glue (depends down on the cores +
   `http_server_manager`). Feature components (`wifi_manager`, CAN, …)
   register their own `httpd_uri_t` tables at init (§9.1).
-- Auth/session handling is out of scope for v1 (AP-mode setup UI); the
-  namespace choice keeps a later auth middleware to one prefix.
-- **The admin password (2026-07-19) and app tokens (2026-11-29, GitHub
-  issue #1106).** With `http_server_manager.auth_enabled` on, every route
-  of this document, the web page and every WebSocket handshake ask for a
-  secret: the admin password or an app token, as `Authorization: Bearer
-  <secret>`, as the password part of `Authorization: Basic` (any user
-  name) or as the cookie `wican_auth=<secret>`. Without one the answer is
-  `401` with `WWW-Authenticate: Basic realm="WiCAN"` and
-  `{"error":"password required"}`. A client that sees that 401 on
+- **The admin password (2026-07-19), app tokens (2026-11-29, GitHub issue
+  #1106), logins (2026-12-04).** With `http_server_manager.auth_enabled`
+  on and a password stored, every route of this document, files served
+  from the filesystem and every WebSocket handshake ask for one of three
+  things: the admin password or an app token as `Authorization: Bearer
+  <secret>` (or as the password part of `Authorization: Basic`, any user
+  name), or the cookie `wican_session` of a login (section 1b). Without
+  one the answer is `401` with `WWW-Authenticate: Basic realm="WiCAN"`
+  and `{"error":"password required"}`. A client that sees that 401 on
   `/api/status` is talking to a device that wants a secret, not to an old
   firmware. An app does not keep the password: it sends it once to `POST
-  /api/auth/token` and keeps the token it gets back (section 1b). Off (the
-  default) the device is open and nothing of this applies.
+  /api/auth/token` and keeps the token it gets back. Off (the default)
+  the device is open and nothing of this applies. Three more answers
+  belong to the gate, on every route:
+  - `429` with `Retry-After` and `{"error":"too many wrong passwords from
+    this address: wait N s","retry_after":N}`: the address sent wrong
+    passwords and has to wait; the password of this request was not
+    looked at. A login's cookie and an app token are not held up.
+  - `403 {"error":"a request made by another site's page is refused"}`: a
+    browser said so (`Sec-Fetch-Site: cross-site` or `same-site` on a
+    route), or a request that changes something, or a WebSocket
+    handshake, came with an `Origin` that is not the `Host` it was sent
+    to (or the first `X-Forwarded-Host`). A client that is no browser
+    sends neither header and is not affected. The device sends no CORS
+    header on any route.
+  - the cookie `wican_auth=<password>` of the first design is not read
+    any more (6.0.0-beta.18).
 - **Every `/api/*` route is also reachable over BLE (2026-09-21):** the
   `ble_http` component carries framed HTTP requests on a BLE stream
   channel (FFF3/FFF4) and replays them against this server over loopback,
@@ -127,7 +140,45 @@
   GATT surface: `ble_manager/BLE_API.md`. Nothing outside `/api/` (UI
   assets, `/ws/*`) is tunnelled.
 
-## 1b. App tokens: `http_server_manager` registers its own routes (2026-11-29, GitHub issue #1106)
+## 1b. The admin password, logins and app tokens: `http_server_manager` registers its own routes
+
+### The password and the logins (2026-12-04)
+
+The password is no setting: the device keeps a salted hash of it
+(PBKDF2-HMAC-SHA256) in a record of its own, and these routes set it and
+log a browser in. `http_server_manager/README.md` "Admin password" has
+the design.
+
+| Route | Method | Request / Response |
+|---|---|---|
+| `/api/auth/state` | GET | served without a login. `{"required":true,"password_set":true,"authenticated":false,"how":"none","min_length":8,"retry_after":0}`: `required` = the device asks for a password (the switch is on and one is stored); `password_set` = one is stored; `mandatory` (a further member, 6.0.0-beta.18) = the firmware makes the password mandatory, see below; `setup` (a further member, 6.0.0-beta.18) = `true` only in the setup window of a device that is not set up, see below; `authenticated` and `how` = what this request showed (`open` nothing is asked for, `session`, `password`, `token`, `link` a request over a paired Bluetooth link, `none`); `retry_after` = seconds this address has to wait before a password of its is judged again. `404` on a firmware before 6.0.0-beta.18 |
+| `/api/auth/login` | POST | served without a login. `{"password":"..."}` → `200 {"ok":true}` and `Set-Cookie: wican_session=<32 hex>; Path=/; HttpOnly; SameSite=Strict`. Only the password logs in, not an app token. `401 {"error":"wrong password","retry_after":N}` (N above 0: the wait the next try runs into); `429` during a wait; `400` without a password; `409` when no password is asked for. A login ends with a logout, after 60 minutes without a request, when the password changes, and at every restart (eight at a time, kept in RAM) |
+| `/api/auth/logout` | POST | served without a login. Ends the login whose cookie the request carries and tells the browser to drop the cookie: `200 {"ok":true}`, also when there was none |
+| `/api/auth/password` | POST | `{"current":"...","new":"..."}` → `200 {"ok":true,"required":true,"password_set":true,"tokens_revoked":2,"sessions_ended":1}`. Holds at once, no restart. `new`: 8 to 64 bytes, no control character (`400` with the reason). While a password is asked for, `current` must be the current password whatever the request passed the gate with: `403 {"error":"the current password is wrong","retry_after":N}` (it counts as a wrong password), `403` for a request that carries an app token, `429` during a wait. While none is asked for (an open device) `current` is not needed. Every app token is revoked and every other login ends. An empty `new` removes the password under the same rule (`password_set` false: the device is open, whatever the switch says); on a firmware that makes the password mandatory it is refused with `400` |
+
+A password in a settings document (`PUT /api/settings/http_server_manager`
+with a non-empty `auth_password`, the key of the firmware before
+6.0.0-beta.18) is refused with `400` and the reason names
+`POST /api/auth/password`. A backup holds neither the password nor its
+hash.
+
+**A firmware that makes the password mandatory** (the build option
+`CONFIG_WICAN_SETUP_REQUIRED`, off in a plain build of 6.0.0-beta.18;
+`GET /api/auth/state` says `"mandatory":true`):
+
+- With a password stored, the device asks for it whatever `auth_enabled`
+  says, and an empty `new` is refused: `400 {"error":"the admin password
+  is mandatory: it can be changed, not removed"}`.
+- With none stored, the state says `"required":true,"password_set":false,
+  "authenticated":false,"how":"none"` and the device answers three things:
+  its page, `GET /api/auth/state`, and `POST /api/auth/password
+  {"new":"..."}` (the first password, no `current`). Every other request,
+  a WebSocket handshake included, gets `401 {"error":"this WiCAN has no
+  admin password yet: open its page and set one","password_set":false}`
+  with a `Bearer` challenge. A password or a token such a request shows is
+  not looked at. `POST /api/auth/login` answers `409`.
+
+### App tokens (2026-11-29, GitHub issue #1106)
 
 For an app that talks to a device with the admin password on (the Home
 Assistant integration: its catch-up, its buttons, its firmware update and
@@ -138,16 +189,20 @@ the device. `http_server_manager/README.md` "App tokens" has the design.
 
 | Route | Method | Request / Response |
 |---|---|---|
-| `/api/auth/token` | POST | `{"name":"Home Assistant 1a2b3c4d"}` (1 to 31 printable ASCII characters, no `"`, no `\`) → `200 {"name":"...","token":"wct_<32 hex>"}`. **The token is shown this one time**; the device keeps its SHA-256. The request must carry the **admin password itself** (`Authorization: Bearer <password>`): `403` when it carries an app token (a token cannot create tokens), `401` without a secret or with a wrong one. The same `name` again replaces that name's token (the old one stops working at once), so an app that asks again does not fill the table. `400` a name that is none or a body that is not JSON; `409 {"error":"the admin password is off: no token is needed"}` on an open device; `507` when eight other names hold the table; `405` on a firmware before 6.0.0-beta.16 (the route is not there) |
+| `/api/auth/token` | POST | `{"name":"Home Assistant 1a2b3c4d"}` (1 to 31 printable ASCII characters, no `"`, no `\`) → `200 {"name":"...","token":"wct_<32 hex>"}`. **The token is shown this one time**; the device keeps its SHA-256. The request must carry the **admin password itself** (`Authorization: Bearer <password>`) or a login's cookie: `403` when it carries an app token (a token cannot create tokens), `401` without a secret or with a wrong one. The same `name` again replaces that name's token (the old one stops working at once), so an app that asks again does not fill the table. `400` a name that is none or a body that is not JSON; `409 {"error":"the admin password is off: no token is needed"}` on an open device; `507` when eight other names hold the table; `405` on a firmware before 6.0.0-beta.16 (the route is not there) |
 | `/api/auth/tokens` | GET | `{"auth_enabled":true,"cap":8,"tokens":[{"name":"Home Assistant 1a2b3c4d","created":1795933663,"uses":4}]}`: `created` = epoch seconds by the device's clock, `uses` = requests the device let pass on that token since boot. Never a token or its hash. Any request that passes the gate may ask (the password, a token, or anybody on an open device) |
 | `/api/auth/token?name=<name>` | DELETE | revokes that name's token: `200 {"ok":true}`; `404` no token of that name; `400` no `name`. With the admin password any name; with an app token only its own (`403` otherwise): an app that is removed takes its token along |
 
-A token is accepted wherever the password is (Bearer, Basic, the cookie, a
-WebSocket handshake) and opens the same routes. It survives restarts and
-firmware updates (an NVS record). It stops working when it is revoked,
-when its name is given a new token, and when the admin password is changed
-or removed: the next boot then drops every token (one W line in the log),
-and a client holding one gets `401` and has to ask for the password again.
+A token is accepted where the password is (`Authorization: Bearer` or
+Basic, on a WebSocket handshake too) and opens the same routes, except
+that it cannot log in, change the password or create tokens. It survives
+restarts and firmware updates (an NVS record). It stops working when it
+is revoked, when its name is given a new token, and when the admin
+password is changed or removed (`POST /api/auth/password` revokes every
+token at once): a client holding one gets `401` and has to ask for the
+password again. A token that is no longer valid does not count as a wrong
+password, so an app that keeps asking with one does not slow down the
+login from its address.
 The console's `http tokens` lists the names; the web page lists them under All Settings > Web server and revokes one by name.
 
 ## 1c. The security log: `security_log` registers its own route (2026-12-04)
@@ -915,7 +970,7 @@ Config strictly via `/api/settings/wifi_manager`: no bespoke config routes.
 | Routes | Implemented by | Depends on |
 |---|---|---|
 | `/api/settings/*`, `/api/status`, `/api/status/tasks`, `/api/info`, `/api/faults`, `/api/faults/clear`, `/api/restart*`, `/api/logs/*`, `/api/fs/*`, `/api/ota/*` | **`api_http` glue** (Phase 7; supersedes the `settings_http` plan) | settings_manager, dev_status_manager, restart_tracker, log_manager, filesystem, ota_manager, multipart_upload, http_server_manager |
-| `/api/auth/token`, `/api/auth/tokens` | `http_server_manager` itself (the app tokens, section 1b) | settings_manager, flash_jobs, nvs_flash, mbedtls (private) |
+| `/api/auth/state`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/password`, `/api/auth/token`, `/api/auth/tokens` | `http_server_manager` itself (the admin password, the logins and the app tokens, section 1b) | settings_manager, flash_jobs, nvs_flash, mbedtls, esp_timer (private) |
 | `/api/security/log` | `security_log` (service layer, section 1c, 2026-12-04): the security log, read only. The events come from `http_server_manager` (through a listener that the composition root sets), `api_http`, `config_backup`, `ble_manager`, `first_setup` and the composition root | filesystem, restart_tracker, rtc_manager, settings_manager, cmdline_manager, http_server_manager (private) |
 | `/api/wifi/*` | `wifi_manager` (feature layer) | http_server_manager (private) |
 | `/api/battery` | `battery_monitor` (feature layer) | http_server_manager (private) |

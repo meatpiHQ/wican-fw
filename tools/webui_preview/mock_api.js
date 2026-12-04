@@ -254,6 +254,26 @@
       { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
       { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
     securityLogReads: [],
+    /* the admin password (2026-12-04): what the device knows. A probe presets
+       __mockPreset.auth = {required, password, session, mandatory}:
+       `required` is the setting "Require a password", `password` the one
+       stored (null = none), `session` whether this browser has logged in,
+       `mandatory` a firmware that makes the password mandatory (a stored one
+       is asked for whatever the switch says and cannot be removed; while
+       none is stored only the first password can be set). The page reloads itself
+       after a login and a logout, so `session` is kept in sessionStorage and
+       outlives the reload as the device's cookie would. null = a firmware
+       without the routes (404). authPosts keeps every POST to /api/auth/*
+       (path and body), authGated counts the requests refused with 401. */
+    auth: (() => {
+      const p = (window.__mockPreset || {}).auth;
+      if (p === null) return null;
+      const a = Object.assign({ required: false, password: null, session: false, fails: 0, mandatory: false }, p || {});
+      try { const kept = sessionStorage.getItem("mockAuth"); if (kept) Object.assign(a, JSON.parse(kept)); } catch { /* no storage */ }
+      return a;
+    })(),
+    authPosts: [],
+    authGated: 0,
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -993,6 +1013,54 @@
   async function handle(path, opts, full) {
     const method = ((opts && opts.method) || "GET").toUpperCase();
     const body = opts && typeof opts.body === "string" ? (() => { try { return JSON.parse(opts.body); } catch { return null; } })() : null;
+    /* the admin password (2026-12-04): the login, the logout, what a client
+       may know before it has logged in, and a new password. The answers are
+       the device's (http_server_manager_login.c) */
+    if (path.startsWith("/api/auth/") && !path.startsWith("/api/auth/token")) {
+      const a = state.auth;
+      if (a === null) return J({ error: "mock: no such route" }, 404);
+      const asked = () => (!!a.required || !!a.mandatory) && a.password != null;
+      const first = () => !!a.mandatory && a.password == null;
+      const keep = () => { try { sessionStorage.setItem("mockAuth", JSON.stringify({ password: a.password, session: a.session, fails: a.fails })); } catch { /* no storage */ } };
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: asked() || first(), password_set: a.password != null, authenticated: !first() && (!asked() || !!a.session),
+          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory });
+      }
+      if (method === "POST") state.authPosts.push({ path, body: body || {} });
+      if (method === "POST" && path === "/api/auth/login") {
+        if (first()) return J({ error: "no admin password is set yet: there is nothing to log in to" }, 409);
+        if (!asked()) return J({ error: "the admin password is off: there is nothing to log in to" }, 409);
+        if (!body || typeof body.password !== "string" || !body.password) return J({ error: "{\"password\":\"...\"} is needed" }, 400);
+        if (body.password !== a.password) {
+          /* three in a row cost nothing, then 1 s, 2 s, 4 s ... as the device counts */
+          a.fails++; keep();
+          return J({ error: "wrong password", retry_after: a.fails >= 3 ? Math.min(64, 1 << (a.fails - 3)) : 0 }, 401);
+        }
+        a.session = true; a.fails = 0; keep();
+        return J({ ok: true });
+      }
+      if (method === "POST" && path === "/api/auth/logout") { a.session = false; keep(); return J({ ok: true }); }
+      if (method === "POST" && path === "/api/auth/password") {
+        if (asked() && !a.session) { state.authGated++; return J({ error: "password required" }, 401); }
+        if (asked() && (!body || body.current !== a.password)) return J({ error: "the current password is wrong", retry_after: 0 }, 403);
+        if (!body || typeof body.new !== "string") return J({ error: "{\"current\":\"...\",\"new\":\"...\"} is needed" }, 400);
+        /* an empty "new" removes the password: the device is open then (never where it is mandatory) */
+        if (body.new === "" && a.mandatory) return J({ error: "the admin password is mandatory: it can be changed, not removed" }, 400);
+        if (body.new !== "" && body.new.length < 8) return J({ error: "the password is too short: 8 characters at least" }, 400);
+        const revoked = (state.appTokens || []).length;
+        a.password = body.new === "" ? null : body.new;
+        if (a.password === null) a.session = false;
+        keep();
+        if (state.appTokens) state.appTokens = [];
+        return J({ ok: true, required: asked(), password_set: a.password != null, tokens_revoked: revoked, sessions_ended: 0 });
+      }
+      return J({ error: "mock: no such route" }, 404);
+    }
+    /* while a password is asked for, a request without a login is refused */
+    if (state.auth && (state.auth.required || state.auth.mandatory) && state.auth.password != null && !state.auth.session && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "password required" }, 401);
+    }
 
     /* the SD card format (2026-10-25): the phrase, then the slot's state decides */
     if (method === "POST" && path === "/api/sdcard/format") {

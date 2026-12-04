@@ -940,16 +940,12 @@
  },
  "http_server_manager": {
   "values": {
-   "auth_enabled": false,
-   "auth_password": ""
+   "auth_enabled": false
   },
   "schema": {
    "properties": {
     "auth_enabled": {
      "type": "boolean"
-    },
-    "auth_password": {
-     "type": "string"
     }
    }
   }
