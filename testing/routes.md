@@ -45,6 +45,8 @@ Beside it on the same build: `.\test.ps1 httpauth` (the gates and the app tokens
 
 **2026-12-03 16:56, the build of the whole step (the matching, the upload route's check, the hidden secrets, no MQTT bench surface; image `c237cb94...`, uncommitted): `HTTP ROUTES PASS`, 15 checks, 37 s.** The same 15 answers, 300 requests in 33.4 s, 111 ms each, routes 153 of 160 (`test-reports/2026-12-03_1656_routes.md`). Beside it: `httpauth` 23 checks PASS (`2026-12-03_1657_httpauth.md`), `stackaudit` PASS with the httpd stack at 8,524 B of headroom (`2026-12-03_1658_stackaudit.md`), and the WebSocket latency of the perf stage the same as on the released firmware (p50 11.2 ms against 11.1 ms, [perf.md](perf.md)).
 
+**2026-12-04 10:26, the final build of the password, update and reset work (image `8516e2aa...`, uncommitted): `HTTP ROUTES PASS`, 15 checks, 34 s.** The same 15 answers, 300 requests in 31.0 s, 103 ms each, routes 159 of 176, no restart and no new E line (`test-reports/2026-12-04_1025_routes.md`).
+
 ## Traps
 
 - **The unit must ask for no password.** The bench stops at once with `the unit asks for a password` when `/api/status` answers 401 (a `httpauth` run that died leaves the password on: `python tools\testbench\wifi\http_auth_bench.py --restore-only`).
