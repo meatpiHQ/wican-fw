@@ -13,8 +13,9 @@ tunnel (--dut localhost:18081, test.ps1 opens it; the WebSocket console
 /ws/cli rides the same port: the `cli <-> ws_cli` bridge of the canonical
 bench settings), rpi001 serving the release list and the images over HTTPS
 with the bench CA (actors/fw_server.py as a transient unit on --port 8446;
---plain = http when the server certificate does not cover --pi-ip). No PSU,
-no PCAN, no serial console. Images: A = the current build (tools/fw_bin.py:
+the server certificate has to cover --pi-ip: there is no plain http way
+since 2026-12-04, the firmware asks nothing over one). No PSU, no PCAN, no
+serial console. Images: A = the current build (tools/fw_bin.py:
 the DUT must run it, the bench refuses otherwise), B / B2 / BETA / W = copies
 of A with a patched version or project name (lib/fw_image.py).
 
@@ -49,13 +50,19 @@ Legs:
   f11 the legacy push: A multipart on /upload/ota.bin, the device back on A
   f12 mutual exclusion: a slowed install running, an upload answers 409, the
       abort leaves /api/ota/status idle
+  f13 https only (2026-12-04): a release whose image address is http is not
+      offered and cannot be installed by name; a plain http release list
+      address is kept as typed (the setting takes it, two restarts), the
+      status names it (`not_https`), a check asks nothing, an install is
+      refused 409, and a plain http server that serves the very list on
+      that address saw no request; back on https the check works again
   close: the settings as found, the cert set deleted, the server stopped, no
       unexpected reset beyond the three asked for, no E line of the own tags,
       the fw_update task's stack headroom, the heap floor
 
   python tools/testbench/system/fw_update_bench.py [--dut localhost:18081]
       [--dut-ip 10.42.1.194] [--pi rpi001] [--pi-ip 10.42.1.1] [--port 8446]
-      [--plain] [--cellular] [--only f1,f2] [--logdir DIR]
+      [--cellular] [--only f1,f2] [--logdir DIR]
 
 Prints `FW UPDATE PASS` (or `FW UPDATE PARTIAL PASS (legs: ...)`).
 """
@@ -80,7 +87,7 @@ from ssh_channel import SshChannel  # noqa: E402
 from wsmin import OP_TEXT, WS  # noqa: E402
 
 OWN_TAGS = ("fw_update", "ota_manager", "http_client_manager", "api_http")
-LEGS = ["f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f10", "f11", "f12"]
+LEGS = ["f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f10", "f11", "f12", "f13"]
 OPT_IN = ["f9"]
 VER_B, VER_B2, VER_BETA, VER_W = "6.1.0-alfa.90", "6.1.0-alfa.91", "6.1.0-beta.90", "6.1.0-alfa.95"
 MD5_FAKE = "0123456789abcdef0123456789abcdef"
@@ -114,7 +121,6 @@ def main():
     ap.add_argument("--pi", default="rpi001")
     ap.add_argument("--pi-ip", default="10.42.1.1", help="the Pi as the DUT reaches it")
     ap.add_argument("--port", type=int, default=8446)
-    ap.add_argument("--plain", action="store_true", help="serve over http (no bench CA)")
     ap.add_argument("--tls-dir", default="/home/meatpi/wican-tls-fwbench",
                     help="the server certificate for --pi-ip signed by the bench CA (falls back to ~/wican-tls)")
     ap.add_argument("--cellular", action="store_true", help="run f9 (the DUT on a mobile uplink)")
@@ -139,7 +145,7 @@ def main():
     dut = pcbench.Dut(hostport, own_tags=OWN_TAGS, tasks=("fw_update",))
     base = dut.base
     pi = SshChannel(a.pi)
-    scheme = "http" if a.plain else "https"
+    scheme = "https"   # and nothing else: the firmware asks nothing over plain http (leg f13)
     base_url = "%s://%s:%d/" % (scheme, a.pi_ip, a.port)
 
     def save(name, text):
@@ -396,6 +402,7 @@ def main():
     exit_code = 1
     st0 = None
     server_up = False
+    plain_up = False
     cert_uploaded = False
     restored = False
     try:
@@ -456,17 +463,16 @@ def main():
         # the server
         pi_run("mkdir -p %s/wican_pro/firmware/notes" % PI_ROOT)
         tls_dir = a.tls_dir
-        if not a.plain:
-            rc, _ = pi_run("test -d %s" % a.tls_dir)
-            if rc != 0:
-                tls_dir = "/home/meatpi/wican-tls"
-                print("  (no %s on the Pi: using %s; its certificate must name %s)" % (a.tls_dir, tls_dir, a.pi_ip))
+        rc, _ = pi_run("test -d %s" % a.tls_dir)
+        if rc != 0:
+            tls_dir = "/home/meatpi/wican-tls"
+            print("  (no %s on the Pi: using %s; its certificate must name %s)" % (a.tls_dir, tls_dir, a.pi_ip))
         scp(os.path.join(HERE, "..", "actors", "fw_server.py"), "/tmp/fw_server.py")
         for name in images:
             scp(images[name]["path"], "%s/%s" % (PI_ROOT, images[name]["file"]))
         pi_run("sudo -n systemctl stop fw_bench 2>/dev/null; sudo -n systemd-run --unit=fw_bench --collect -p User=meatpi "
-               "-p WorkingDirectory=/home/meatpi python3 -u /tmp/fw_server.py --root %s --port %d %s --redirect-images"
-               % (PI_ROOT, a.port, "--plain" if a.plain else "--tls-dir %s" % tls_dir))
+               "-p WorkingDirectory=/home/meatpi python3 -u /tmp/fw_server.py --root %s --port %d --tls-dir %s --redirect-images"
+               % (PI_ROOT, a.port, tls_dir))
         time.sleep(2)
         rc, out = pi_run("curl -sk -m 5 '%s://127.0.0.1:%d/__dump' | head -c 80" % (scheme, a.port))
         server_up = rc == 0 and "requests" in out
@@ -474,13 +480,12 @@ def main():
         if not server_up:
             raise pcbench.Bench("the release server did not come up on the Pi (journalctl -u fw_bench)")
         # the bench CA as a cert set, the settings, one restart
-        if not a.plain:
-            rc, ca = pi_run("cat /home/meatpi/wican-tls/ca.pem")
-            code, r = raw(base, "/api/certs/upload?set=fwbench&type=ca", "POST", ca.encode(), "application/x-pem-file", 30)
-            cert_uploaded = code == 200
-            run.check("f0_bench_ca_uploaded", cert_uploaded, "%s %s" % (code, r[:120]))
+        rc, ca = pi_run("cat /home/meatpi/wican-tls/ca.pem")
+        code, r = raw(base, "/api/certs/upload?set=fwbench&type=ca", "POST", ca.encode(), "application/x-pem-file", 30)
+        cert_uploaded = code == 200
+        run.check("f0_bench_ca_uploaded", cert_uploaded, "%s %s" % (code, r[:120]))
         dut.restart({"fw_update": {"enabled": True, "channel": "alfa", "check_interval_h": 24,
-                                   "base_url": base_url, "cert_set": "" if a.plain else "fwbench"}})
+                                   "base_url": base_url, "cert_set": "fwbench"}})
         st = fwu()
         run.check("f0_settings_applied", st.get("channel") == "alfa" and st.get("enabled") is True, json.dumps({k: st.get(k) for k in ("channel", "enabled")}))
         publish([release("A", a_info["version"], "stable")])
@@ -822,6 +827,72 @@ def main():
             run.check("f12_ota_status_idle_after_abort", idle, json.dumps(o))
             server_ctl(delay_ms=0)
 
+        # ---- f13: https only (2026-12-04) -----------------------------------------------------------
+        if "f13" in legs:
+            print("== f13 https only", flush=True)
+            # (a) an https list that names an http image: that release is dropped by the parser
+            http_rel = release("B2", VER_B2)
+            http_rel["image"]["url"] = "http://%s:%d/dl/%s" % (a.pi_ip, a.port + 1, images["B2"]["file"])
+            publish([http_rel, release("A", a_info["version"], "stable")])
+            st = check()
+            self = st["targets"]["self"]
+            run.check("f13_a_release_with_an_http_image_is_not_offered",
+                      (st.get("last_check") or {}).get("ok") is True and self.get("available") is False
+                      and (self.get("latest") or {}).get("version") != VER_B2,
+                      json.dumps({"last_check": st.get("last_check"), "available": self.get("available"),
+                                  "reason": self.get("reason"), "latest": (self.get("latest") or {}).get("version")}))
+            code, r = install({"target": "self", "version": VER_B2})
+            run.check("f13_and_cannot_be_installed_by_name", code == 404 and isinstance(r, dict) and r.get("code") == "unknown_version",
+                      "%s %s" % (code, str(r)[:120]))
+            # (b) a plain http release list address. A plain server of its own serves the very
+            # list there, so "nothing was asked" is something the server can say
+            plain_port = a.port + 1
+            plain_url = "http://%s:%d/" % (a.pi_ip, plain_port)
+            pi_run("sudo -n systemctl stop fw_bench_plain 2>/dev/null; sudo -n systemd-run --unit=fw_bench_plain --collect "
+                   "-p User=meatpi -p WorkingDirectory=/home/meatpi python3 -u /tmp/fw_server.py --root %s --port %d --plain"
+                   % (PI_ROOT, plain_port))
+            plain_up = True
+            time.sleep(2)
+            publish([release("B2", VER_B2), release("A", a_info["version"], "stable")])
+            rc, out = pi_run("curl -s -m 5 'http://127.0.0.1:%d/wican_pro/firmware/manifest.json' | head -c 400" % plain_port)
+            run.check("f13_the_plain_server_serves_the_list", rc == 0 and VER_B2 in out, out[:80])
+            pi_run("curl -s -m 5 -X POST 'http://127.0.0.1:%d/__reset'" % plain_port)
+            cur = dut.settings("fw_update")
+            dut.restart({"fw_update": {"base_url": plain_url}})
+            now = dut.settings("fw_update")
+            run.check("f13_a_plain_http_address_is_kept_as_typed",
+                      now.get("base_url") == plain_url and now.get("channel") == cur.get("channel")
+                      and now.get("cert_set") == cur.get("cert_set"), json.dumps(now)[:240])
+            st = fwu()
+            self = st["targets"]["self"]
+            run.check("f13_the_status_names_it", self.get("reason") == "not_https" and self.get("available") is False,
+                      json.dumps({k: self.get(k) for k in ("available", "reason")}))
+            st = check()
+            lc = st.get("last_check") or {}
+            run.check("f13_a_check_asks_nothing_and_says_why", lc.get("ok") is False and lc.get("error") == "not_https", json.dumps(lc))
+            code, r = install({"target": "self"})
+            run.check("f13_an_install_is_refused_409_not_https", code == 409 and isinstance(r, dict) and r.get("code") == "not_https",
+                      "%s %s" % (code, str(r)[:120]))
+            rc, out = pi_run("curl -s -m 5 'http://127.0.0.1:%d/__dump'" % plain_port)
+            try:
+                # the server's log holds the bench's own control calls too
+                # (/__reset writes its line after it emptied the log)
+                asked = [q for q in json.loads(out).get("requests", [])
+                         if not str(q.get("path", "")).startswith("/__")]
+            except ValueError:
+                asked = None
+            run.check("f13_the_plain_server_saw_no_request", asked == [], str(asked)[:200])
+            # back on the bench's https address: the list is read again
+            dut.restart({"fw_update": {"base_url": base_url}})
+            st = check()
+            self = st["targets"]["self"]
+            run.check("f13_back_on_https_the_list_is_read", (st.get("last_check") or {}).get("ok") is True
+                      and self.get("available") is True and (self.get("target") or {}).get("version") == VER_B2,
+                      json.dumps({"last_check": st.get("last_check"), "available": self.get("available"),
+                                  "target": (self.get("target") or {}).get("version")}))
+            pi_run("sudo -n systemctl stop fw_bench_plain 2>/dev/null; true")
+            plain_up = False
+
         # ---- close ----------------------------------------------------------------------------------
         print("== close", flush=True)
         if found.get("settings"):
@@ -850,6 +921,8 @@ def main():
         try:
             if server_up:
                 pi_run("sudo -n systemctl stop fw_bench 2>/dev/null; true")
+            if plain_up:
+                pi_run("sudo -n systemctl stop fw_bench_plain 2>/dev/null; true")
             pi.close()
         except Exception:
             pass

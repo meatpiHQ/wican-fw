@@ -1,6 +1,6 @@
 # Firmware updates pulled from a manifest
 
-Command: `.\test.ps1 fwupdate` (= `python tools/testbench/system/fw_update_bench.py --dut localhost:18081 --pi rpi001`; by hand add `[--dut-ip 10.42.1.194] [--pi-ip 10.42.1.1] [--port 8446] [--plain] [--cellular] [--only f1,f4] [--logdir DIR] [--image build/x.bin]`)
+Command: `.\test.ps1 fwupdate` (= `python tools/testbench/system/fw_update_bench.py --dut localhost:18081 --pi rpi001`; by hand add `[--dut-ip 10.42.1.194] [--pi-ip 10.42.1.1] [--port 8446] [--cellular] [--only f1,f4] [--logdir DIR] [--image build/x.bin]`)
 
 Needs: PC + rpi001 (the bench CA at `~/wican-tls`, a server certificate for the hotspot address 10.42.1.1 signed by it at `~/wican-tls-fwbench` (made 2026-10-19; the bench falls back to `~/wican-tls`, whose certificate names 10.42.0.1 only), python3 on the Pi); the DUT on the bench AP running this build with the `cli <-> ws_cli` bridge of the canonical settings; the dongle rig for `--cellular` (downloads refuse over LTE, no override: Ali 2026-10-19)
 
@@ -39,6 +39,20 @@ the job before judging it.
 up): FW UPDATE PASS** (499 s): every leg green, `f4_ota_sha256_mismatch` now reads `failed`
 with `sha256 mismatch` after 4,049,488 of 4,049,488 B; the DUT back on 6.0.0-beta.7
 (`f11_running_a_again`), the close clean.
+
+**2026-12-04 07:39 (the https rule, leg f13, its first run): FAIL, one check, 469 s**
+(`test-reports/2026-12-04_0739_fwupdate.md`). `f13_the_plain_server_saw_no_request` counted
+the bench's own `POST /__reset` to the plain server as a request. The unit had asked
+nothing. The bench now leaves its own control requests out of that count.
+
+**2026-12-04 07:48: FW UPDATE PASS, 86 checks, 467 s** (image A 4,434,336 B;
+`test-reports/2026-12-04_0748_fwupdate.md`). f13 whole: an http image is not offered and
+cannot be installed by name; an http list address is kept as typed, named `not_https`,
+asks nothing (the plain server that serves the very list saw no request), an install is
+409; back on https the list is read. Three crashes until the rollback, by the app;
+11 flash writes after the first boot of the new image; the `fw_update` task's stack
+headroom 7288 B; the internal heap's floor 40,708 B.
+
 **2026-12-04 08:46 (the build with the security log, `dc3d6fce...`, 4,445,600 B): FW UPDATE
 PASS, 88 checks, 482 s** (`test-reports/2026-12-04_0846_fwupdate.md`). The two new checks
 of f10: the security log holds `firmware_installed` via `device` with `6.1.0-alfa.91` and

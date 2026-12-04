@@ -193,6 +193,25 @@ async function openCard(preset) {
     p.close();
   }
 
+  /* ---- a download refused for its signature (2026-12-04) ---- */
+  {
+    const { p, card } = await openCard({ fw: "bad_signature" });
+    const j = card.querySelector(".fwu-job");
+    check("bad_signature: the last attempt says the image is not signed by MeatPi, with the device's sentence", !!j && /Last attempt: .*the downloaded image is not signed by MeatPi \(this firmware's signature is not valid\)/.test(j.textContent), j && j.textContent);
+    check("bad_signature: no Cancel on a job that ended", !card.querySelector(".fwu-cancel"));
+    p.close();
+  }
+
+  /* ---- the stored release list address is plain http (2026-12-04) ---- */
+  {
+    const { p, card } = await openCard({ fw: "not_https" });
+    const r = card.querySelector(".fwu-reason");
+    check("not_https: the WiCAN row says the address is plain http and what to do", !!r && /plain http/.test(r.textContent) && /https only/.test(r.textContent) && /Set an https address/.test(r.textContent), r && r.textContent);
+    check("not_https: nothing is offered to install", !card.querySelector(".fwu-update") && !card.querySelector(".fwu-retry"));
+    check("not_https: the check line names the failed check", /check failed/.test(card.textContent) && /not_https/.test(card.textContent));
+    p.close();
+  }
+
   /* ---- a withdrawn installed release ---- */
   {
     const { p, card } = await openCard({ fw: "yanked" });
