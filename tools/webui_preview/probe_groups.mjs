@@ -137,7 +137,7 @@ function boot(preset, url) {
 
   /* D */
   await p.tab("Groups"); g = await p.edit("charging");
-  check("D: charging lists no automation yet", /None: the group polls by its own switch/.test(g.textContent));
+  check("D: charging lists no automation yet", /No rules: the group follows its own on\/off switch/.test(g.textContent));
   const before = p.puts.length;
   p.btn(g, /Poll only while/).click(); await sleep(300);
   check("D: asked first (on at start)", /starts switched off/.test((p.$("#modal-root") || {}).textContent || ""));
