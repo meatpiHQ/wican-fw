@@ -1421,6 +1421,18 @@
    }
   }
  },
+ "security_log": {
+  "values": {
+   "cli": true
+  },
+  "schema": {
+   "properties": {
+    "cli": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
  "sleep_manager": {
   "values": {
    "enabled": true,

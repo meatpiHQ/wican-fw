@@ -43,6 +43,7 @@
 
 #include "main_factory.h"
 #include "main_glue.h"
+#include "main_seclog.h"
 
 /** Composition glue: SD mount events flip filesystem's /sd backend. */
 static void on_sd_event(bool mounted)
@@ -94,6 +95,10 @@ static void on_ota_event(ota_manager_state_t state)
     {
         led_manager_clear(LED_MANAGER_PRIO_CRITICAL);
     }
+
+    /* the session's one listener: an image taken or refused is also an
+       entry of the security log */
+    main_seclog_ota(state);
 }
 
 void main_glue_wire_ota_led(void)

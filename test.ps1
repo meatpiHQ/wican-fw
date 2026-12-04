@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'routes', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
@@ -1172,6 +1172,7 @@ function Show-Inventory {
     Write-Host '  usbobd     - the usb_obd jack as a pipe (2026-11-18): a short write from the PC is on its way in 2 ms, every byte of a stream arrives, the bytes the UART loses during a flash write are counted (rx_overruns) (needs: the unit''s USB-C cabled to this PC; prints USB OBD PIPE PASS, or SKIP without the cable; ~50 s, two planned restarts)'
     Write-Host '  httpauth   - the admin password (2026-11-18): the bench switches it on with a password of its own, then: a request without it is 401 with the Basic prompt, with Basic or the wican_auth cookie 200, a wrong one 401; a WebSocket handshake without it is refused; a WebSocket session opened with it stays a WebSocket (the data frames used to be answered with an HTTP 401 written into the stream); the app tokens (issue #1106, 2026-11-29): one handed out for the password and accepted as Bearer, Basic and the cookie, the list without a secret, a token cannot create tokens, the same name again replaces its token, a restart asked for with the token, eight names and the ninth refused, a token revokes only itself, a change of the admin password revokes them all; the password off again (needs: rpi001; prints HTTP AUTH PASS; about 1 min, four planned restarts; a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only)'
     Write-Host '  routes     - which route answers a request (2026-12-03): the web server holds the WebSocket routes and one wildcard, http_server_manager matches the request against its own table. Every kind of answer is asked for: a route with and without a query, a specific route before the wildcard of its family, an exact path, the asset server behind the table (the page, 404), 405 for a method no route has and the session ended after it, an absolute target, three requests on one session, a WebSocket handshake with frames, 300 requests in a row; the route table as found, no restart, no new E line (needs: rpi001; prints HTTP ROUTES PASS; about 40 s; the bench only asks, it writes nothing)'
+    Write-Host '  seclog     - the security log (2026-12-04, the EU cybersecurity list): who got in, who was turned away and what was changed, kept in two files that no route reads or deletes. One record each for a settings change, the password, wrong passwords (one record with a count), a login, a logout, an app token made, revoked and refused, another site''s request, a backup download, a file that is no firmware and a firmware upload, each with the sender''s address; the views of the route, nothing erases it, the console command, a planned restart half a second after an event, a power cut, 140 refusals that leave the change records alone (needs: .\build.ps1, the unit''s serial console with -Port COMn, the unit''s supply for one power cut; prints SECURITY LOG PASS; ~6 min, four planned restarts and one power cut; its records stay in the unit''s log). See testing/seclog.md'
     Write-Host '  nesting    - a JSON text that nests too deep (2026-12-03): the parser reads 24 levels at most (1000 before, 64 bytes of the web server task''s stack per level), a settings document may nest 12 (deeper ones made the library''s compare take twice as long per level). A 13-level document refused, texts of 25 to 15000 levels refused without costing stack, a 12-level document taken, compared at once and kept over a restart, a backup with a 13-level document refused, restore (2 planned restarts, ~2 min)'
     Write-Host '  uploadconfirm - a firmware file installed by upload is confirmed at its first start, before the OBD chip is brought up, and nothing puts the device to sleep while it is received (2026-11-21, GitHub issue #1075; it was "once it has settled" since 2026-11-18): the bench uploads build\wican-fw_obd_pro.bin to POST /api/ota/upload, reads the new slot as valid at the first status read, finds the confirm ahead of the chip''s first word in the log ring, cuts the supply inside the first minute (the same slot comes back), then lets the sleep countdown run to 22 s from its end and uploads again (the upload ends well, the unit restarts into the image) (needs: rpi001, the simulator''s supply, a unit whose bootloader can fall back; prints UPLOAD CONFIRM PASS; about 9 min with a 5 min sleep delay)'
     Write-Host '  j2534auto  - a tester states the bit rate on a silent bus (2026-10-17): with Automatic and a bus that only answers when asked, a J2534 CONNECT at a rate the node does not know is refused and said so (tx_refused, the W lines), a CONNECT at 500k is taken (adopted, writes and the ISO15765 reply flow, frames then prove it), after a restart an slcan client''s S6 does the same through the bridge, restore (3 planned restarts, ~4 min)'
@@ -1826,6 +1827,36 @@ try {
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
+                }
+            }
+        }
+        'seclog' {
+            # The security log (2026-12-04, item F1 of the EU cybersecurity
+            # list): logins, refusals and changes in two files under
+            # /data/seclog that no route reads, lists or deletes. The bench
+            # switches the admin password on with one of its own (the one
+            # the httpauth stage uses) and removes it at the end; it uploads
+            # the running build once, restarts the unit four times and cuts
+            # its supply once (the simulator's OBD pin 16). The bench owns
+            # the serial console (the command `seclog`, the start line): no
+            # console tail beside it. The records it made stay in the
+            # unit's log. About 6 minutes. testing/seclog.md
+            Invoke-Stage 'security log' {
+                $py = $script:BenchPy
+                if (-not ($script:Port -match '^COM\d+$')) { throw 'the seclog stage needs the unit''s serial console (-Port COMn)' }
+                $plain = & $py (Join-Path $repo 'tools\fw_bin.py') 'build'
+                if ($LASTEXITCODE -ne 0 -or -not $plain) { throw 'no plain image in build\ (.\build.ps1)' }
+                if (-not (Test-Path $script:logDir)) { New-Item -ItemType Directory -Force $script:logDir | Out-Null }
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\system\security_log_bench.py" --dut 'localhost:18081' --console $script:Port --image $plain --logdir $script:logDir 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'seclog' $out
+                    foreach ($m in ($out | Select-String -Pattern '^METRIC ' )) { Add-Metric 'seclog' $m.Line }
+                    if (-not ($out | Select-String -Quiet '^SECURITY LOG PASS')) { throw 'no SECURITY LOG PASS (a run that died leaves the password on: python tools\testbench\system\security_log_bench.py --dut localhost:18081 --restore-only; testing/seclog.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
             }
         }

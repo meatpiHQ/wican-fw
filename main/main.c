@@ -76,6 +76,7 @@
 #include "partition_migrate.h"
 #include "restart_tracker.h"
 #include "rtc_manager.h"
+#include "security_log.h"
 #include "settings_manager.h"
 #include "socket_manager.h"
 #include "websocket_manager.h"
@@ -91,6 +92,7 @@
 #include "main_heap.h"
 #include "main_park.h"
 #include "main_safemode.h"
+#include "main_seclog.h"
 #include "bridge_endpoints.h"
 #include "mqtt_can.h"
 #include "translator_gvret.h"
@@ -195,6 +197,10 @@ void app_main(void)
               external_storage_register_settings);
     main_boot_init("filesystem_register_settings",
               filesystem_register_settings);
+    /* the security log (item F1 of the EU cybersecurity list): its queue
+       from here on, so that whoever reports below is heard; the files are
+       read and written from security_log_start() */
+    main_boot_init("security_log_init", security_log_init);
 
     /* §9.2 exception: settings_manager can't register with log_manager
        (cycle), the composition root does it */
@@ -317,6 +323,7 @@ void app_main(void)
     main_boot_init("script_engine_register_http", script_engine_register_http);
     main_boot_init("config_backup_register_http", config_backup_register_http);
     main_boot_init("fw_update_register_http", fw_update_register_http);
+    main_boot_init("security_log_register_http", security_log_register_http);
     /* CLI commands: each component registers its own INSIDE its settings
        apply, gated by its `cli` setting (meatpi 2026-07-05, ownership
        lives in the component, not here); main_cli adds only the
@@ -344,10 +351,20 @@ void app_main(void)
     /* glue: the web route's factory reset is the device's full wipe */
     main_glue_wire_factory_reset();
     main_glue_wire_restart_hold();
+    /* glue: the web server's logins, refusals and password changes go to
+       the security log */
+    main_seclog_wire();
 
     /* ---- the ONE settings apply pass, then start everything --------------- */
     main_boot_init("settings_manager_start", settings_manager_start);
     main_boot_init("log_manager_start", log_manager_start);
+    /* the security log's files, in every mode (the factory default mode
+       below sets the passwords, which is what the log is for), and what
+       this start is: after a factory reset, after a rollback, in developer
+       mode */
+    main_boot_init("security_log_start", security_log_start);
+    main_seclog_note_start();
+
 
     /* the internal-RAM guard: its 10 s timer latches `internal_ram_low`
        with the heap's numbers. Never started until 2026-11-14 (the status

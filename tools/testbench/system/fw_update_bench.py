@@ -206,6 +206,19 @@ def main():
     def fwu():
         return dut.get("/api/fw_update")
 
+    def seclog(since=0):
+        """the security log's change records from number `since` on, oldest first, as
+        (event, way, detail); None on a firmware without the log (before 2026-12-04)"""
+        code, sl = dut.api("/api/security/log?class=change", timeout=15)
+        if code != 200 or not isinstance(sl, dict):
+            return None
+        evs = sorted(sl.get("events") or [], key=lambda e: e.get("seq", 0))
+        return [(e.get("event"), e.get("via"), e.get("detail")) for e in evs if e.get("seq", 0) >= since]
+
+    def seclog_next():
+        code, sl = dut.api("/api/security/log?limit=1", timeout=15)
+        return sl.get("next_seq", 0) if code == 200 and isinstance(sl, dict) else 0
+
     def check(wait=40):
         """POST check, then wait for the check's result."""
         before = fwu().get("last_check") or {}
@@ -706,6 +719,7 @@ def main():
                 check()
                 before = info().get("fw_version")
                 b0 = dut.boot_count()
+                sl0 = seclog_next()
                 code, r = install({"target": "self"})
                 run.check("f10_install_b2_accepted", code == 202, "%s %s" % (code, str(r)[:120]))
                 job_id = (r or {}).get("job_id") if isinstance(r, dict) else None
@@ -744,6 +758,23 @@ def main():
                     run.check("f10_brake_streak_reset", brake.get("streak", 0) == 0, json.dumps(brake))
                 else:
                     run.metric("f10_note", "a rollback-enabled bootloader fell back after one crash")
+                # the security log (2026-12-04): the install and the way back, each once. The
+                # firmware reads the way back from the job record (two firmwares need not lay out
+                # the PSRAM alike, so the restart record may be gone), and only while the image
+                # that went back still sits in its slot: an old record is no news
+                told = seclog(sl0)
+                if told is not None:
+                    word = "after three crashes" if lr.get("by") == "app" else "by the bootloader"
+                    fw = [t for t in told if t[0].startswith("firmware_")]
+                    run.check("f10_security_log_has_the_install_and_the_way_back_once_each",
+                              fw == [("firmware_installed", "device", VER_B2), ("firmware_rollback", "device", word)],
+                              json.dumps(fw))
+                    time.sleep(1)
+                    dut.restart()
+                    time.sleep(3)
+                    again = [t for t in (seclog(sl0) or []) if t[0] == "firmware_rollback"]
+                    run.check("f10_security_log_does_not_say_it_again_at_the_next_start", len(again) == 1,
+                              json.dumps(again))
                 # the three crashes were asked for: a fresh baseline for the closing check
                 time.sleep(2)
                 st0 = dut.get("/api/status")

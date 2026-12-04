@@ -243,6 +243,17 @@
     appTokenLists: 0,
     appTokenDeletes: [],
     appTokenRefuse: null,
+    /* the security log (2026-12-04): securityLog = the records that
+       GET /api/security/log gives, newest first (a probe presets
+       __mockPreset.securityLog; null = a firmware without the route, 404),
+       securityLogReads keeps the query of every read as it was sent */
+    securityLog: (window.__mockPreset || {}).securityLog !== undefined ? window.__mockPreset.securityLog : [
+      { seq: 5, class: "access", event: "login", via: "http", who: "192.168.80.2", detail: "", time: 1796374990, iso: "2026-12-04T09:03:10Z", boot: 2, uptime_s: 412, count: 1, span_s: 0 },
+      { seq: 4, class: "access", event: "login_failed", via: "http", who: "192.168.80.2", detail: "", time: 1796374950, iso: "2026-12-04T09:02:30Z", boot: 2, uptime_s: 372, count: 2, span_s: 9 },
+      { seq: 3, class: "change", event: "settings", via: "http", who: "192.168.80.2", detail: "wifi_manager", time: 1796371200, iso: "2026-12-04T08:00:00Z", boot: 1, uptime_s: 95, count: 1, span_s: 0 },
+      { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
+      { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
+    securityLogReads: [],
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -610,6 +621,24 @@
       state.appTokenLists++;
       if (state.appTokens === null) return J({ error: "mock: no such route" }, 404);
       return J({ auth_enabled: !!(S.http_server_manager && S.http_server_manager.values.auth_enabled), cap: 8, tokens: state.appTokens });
+    },
+    /* the security log (2026-12-04): read only, as security_log_http.c
+       answers: both classes newest first, ?class= one of them, ?limit= the
+       newest N, the counts always of everything the device holds */
+    "/api/security/log": (full, method) => {
+      if (state.securityLog === null) return J({ error: "mock: no such route" }, 404);
+      if (method !== "GET") return J({ error: "method not allowed" }, 405);
+      const query = (full || "").split("?")[1] || "", q = new URLSearchParams(query);
+      state.securityLogReads.push(query);
+      const cls = q.get("class"), lim = parseInt(q.get("limit") || "0", 10);
+      if (cls !== null && cls !== "access" && cls !== "change") return J({ error: "class is access or change" }, 400);
+      const all = state.securityLog;
+      let ev = cls ? all.filter((e) => e.class === cls) : all.slice();
+      if (lim > 0) ev = ev.slice(0, lim);
+      return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
+        boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
+        dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
+        counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length }, events: ev });
     },
     "/api/wifi/try": (path, method, body) => {
       if (method === "POST") {

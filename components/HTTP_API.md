@@ -150,6 +150,20 @@ or removed: the next boot then drops every token (one W line in the log),
 and a client holding one gets `401` and has to ask for the password again.
 The console's `http tokens` lists the names; the web page lists them under All Settings > Web server and revokes one by name.
 
+## 1c. The security log: `security_log` registers its own route (2026-12-04)
+
+Who got in, who was turned away and what was changed (item F1 of the EU
+cybersecurity list): two classes of 128 records each, `access` and
+`change`, kept across a restart, a power cut and a firmware update in two
+files that no route reads, lists or deletes. `security_log/README.md` has
+the events, the record and the rules.
+
+| Route | Method | Behavior |
+|---|---|---|
+| `/api/security/log[?limit=N][&class=access\|change]` | GET | `{"capacity":128,"clock_set":true,"now":1796332987,"uptime_s":23,"boot":2,"next_seq":3,"dropped":0,"write_fails":0,"bad_records":0,"loaded":true,"counts":{"access":0,"change":2},"events":[{"seq":2,"class":"change","event":"firmware_refused","via":"http","who":"10.42.1.1","detail":"not an application image","time":1796332984,"iso":"2026-12-03T21:23:04Z","boot":2,"uptime_s":21,"count":1,"span_s":0}]}`. `events` is newest first, both classes in one order (`seq` counts over both); `limit` gives the N newest, `class` one class (anything else: 400 `{"error":"class is access or change"}`). A record: `event` (`login`, `login_failed`, `logout`, `token_refused`, `cross_site_refused`, `ble_paired`, `ble_pair_failed`, `password`, `token_created`, `token_revoked`, `settings`, `firmware_installed`, `firmware_refused`, `firmware_rollback`, `factory_reset`, `backup_export`, `backup_restore`, `ble_passkey`, `developer_mode`, `setup`; `unknown` for a number a newer firmware wrote), `via` (`http`, `ble`, `console`, `button`, `device`), `who` (the sender's address, `""` when there is none), `detail` (the name of the thing: a settings document, a token's name, a version, a reason; never a secret), `time` (epoch seconds, 0 = the clock was not known in that start; a record filed before the clock is known gets its time as soon as it is, so a 0 can become a time within seconds of a start) with `iso` (UTC, `""` then), `boot` and `uptime_s` (the start it happened in, by the log's own count, and the seconds into it; the answer's own `boot` and `uptime_s` are the present start's), `count` and `span_s` (a repeat of the last record raises its count instead of taking a record). `dropped` = events lost to a full queue since the start, `write_fails` = file writes that failed since the start, `bad_records` = records of the files that did not check out when they were read. `Cache-Control: no-store`. Behind the admin password like every route (an app token reads it too). No other method: nothing erases the log short of a factory reset, and the start behind a factory reset files it as the new log's first record |
+
+The console's `seclog [-n N] [-c access|change] [--flush]` prints the same.
+
 ## 2. Settings (all components), via `api_http`
 
 The generic surface every component's config UI uses (standard §6):
@@ -158,11 +172,11 @@ The generic surface every component's config UI uses (standard §6):
 |---|---|---|
 | `/api/settings` | GET | list registered components, enriched (2026-07-05): `{"components":[{"name","version","degraded","pending_reboot"},…]}`, one call for the UI's overview page |
 | `/api/settings/<name>` | GET | current (pending) object + `"degraded":true` (§4.3 fallback) + `"pending_reboot":true` (persisted ≠ boot-applied: "restart to apply"); PUT strips both if a UI echoes them back |
-| `/api/settings/<name>` | PUT | full-object replace; validate + persist; 400 with the `on_validate` message on reject; 400 `settings nested deeper than 12 levels` for a document that nests deeper (2026-12-03; a restored backup's component and a stored document at boot meet the same bound) |
+| `/api/settings/<name>` | PUT | full-object replace; validate + persist; 400 with the `on_validate` message on reject; 400 `settings nested deeper than 12 levels` for a document that nests deeper (2026-12-03; a restored backup's component and a stored document at boot meet the same bound). 2026-12-04: a write that changed the stored document is filed in the security log (`settings`, the document's name, never a value; section 1c) |
 | `/api/settings/<name>/schema` | GET | the JSON Schema: UIs self-describe, no per-component UI code for forms |
 | `/api/settings/submit` | POST | end-of-batch: responds `{"reboot":true|false}`, then reboots iff any PUT reported `changed=true` (no-op submits never reboot), via `restart_tracker_restart(CONFIG_APPLY, CONFIG_SERVER)` |
-| `/api/settings/backup` | GET | the whole configuration as ONE document (offline backup / device transfer, 2026-07-05): per-component `{version, data}` + device metadata; **passwords NOT redacted** (the one settings GET returning secrets; UI treats the file as sensitive) |
-| `/api/settings/backup` | POST | restore a backup: **all-or-nothing** (every component dry-run-validated first, incl. `on_migrate` for older backups: before anything persists; 400 + per-component errors otherwise), unknown components skipped+reported, reboots iff changed |
+| `/api/settings/backup` | GET | the whole configuration as ONE document (offline backup / device transfer, 2026-07-05): per-component `{version, data}` + device metadata; **passwords NOT redacted** (the one settings GET returning secrets; UI treats the file as sensitive). 2026-12-04: a download is filed in the security log (`backup_export`, detail `settings`) |
+| `/api/settings/backup` | POST | restore a backup: **all-or-nothing** (every component dry-run-validated first, incl. `on_migrate` for older backups: before anything persists; 400 + per-component errors otherwise), unknown components skipped+reported, reboots iff changed. 2026-12-04: a restore that was applied is filed in the security log (`backup_restore`, detail `settings`) |
 | `/api/settings/factory_reset` | POST | the device's factory reset (2026-10-26: the settings partition, the data partition `/data` with the vehicles, databases, scripts, dashboard, certificate sets and the backup copy on the flash, and NVS; the stored crash report and the backup key are written back; the SD card is never touched; from 2026-07-05 until then the settings partition only); requires `{"confirm":"factory-reset"}` else 400 and nothing wiped; main supplies the wipe (`api_http_set_factory_reset()`, `main_factory_reset()`), the component on its own wipes the settings partition; 500 `wipe failed` leaves the device running; reboots via `restart_tracker(FACTORY_RESET, WEB_UI)` |
 
 ## 3. Device status: `dev_status_manager` via `api_http`
@@ -247,7 +261,9 @@ anything under them, and a parent listing skips those folders
 (`filesystem_api_hidden`): the certificate sets and the device's own backup
 copies hold key material, which never comes back through the API. An
 upload or a delete through this surface also tells config_backup to refresh
-the copies.
+the copies. Since 2026-12-04 `/data/seclog` is one of these folders: the
+security log's two files (section 1c), which no route may read, replace or
+delete.
 
 ## 6b. Firmware update: `ota_manager` via `api_http`
 
@@ -255,7 +271,7 @@ the copies.
 
 | Route | Method | Behavior |
 |---|---|---|
-| `/api/ota/upload[?sha256=<64 hex>]` | POST | firmware image, multipart (`firmware=@…`, the HTML form path) **or** raw `application/octet-stream` body; streams into the OTA session; on success responds `{"ok":true,"received":N,"partition":"ota_1","reboot":true}` then self-reboots via `restart_tracker_restart(OTA_APPLY, WEB_UI)`. 2026-10-18: the first 288 bytes are checked before a byte reaches the flash (400 `not a WiCAN PRO image: <name>` for an image whose project name is not one of ours, e.g. the ESPNetLink's; `not an application image`, `no application descriptor`, `an image for another chip`), `?sha256=` arms a digest the image must have (400 `sha256 mismatch`, nothing activated); 409 `update already in progress` while another session (an upload or the pull installer's) is receiving, which this request never aborts |
+| `/api/ota/upload[?sha256=<64 hex>]` | POST | firmware image, multipart (`firmware=@…`, the HTML form path) **or** raw `application/octet-stream` body; streams into the OTA session; on success responds `{"ok":true,"received":N,"partition":"ota_1","reboot":true}` then self-reboots via `restart_tracker_restart(OTA_APPLY, WEB_UI)`. 2026-10-18: the first 288 bytes are checked before a byte reaches the flash (400 `not a WiCAN PRO image: <name>` for an image whose project name is not one of ours, e.g. the ESPNetLink's; `not an application image`, `no application descriptor`, `an image for another chip`), `?sha256=` arms a digest the image must have (400 `sha256 mismatch`, nothing activated); 409 `update already in progress` while another session (an upload or the pull installer's) is receiving, which this request never aborts. 2026-12-04 (item D1 of the EU cybersecurity list): in a firmware that names a signing key (`"signing":true` in the status below; no released firmware does yet) the file must end in a signature sector of that key (ESP-IDF's Secure Boot v2 format, `tools/fw_sign.py`). The whole file is received and written to the inactive slot, then judged, and a file that does not pass is **403** with `{"error":"this firmware is not signed","signature":"none"}`, `{"error":"this firmware is not signed by MeatPi","signature":"unknown_key"}` or `{"error":"this firmware's signature is not valid","signature":"damaged"}`; nothing is activated. With the owner's developer mode on (the setting `developer_mode` of `fw_update`, a restart to apply) such a file is taken and the log names it. The legacy route `/upload/ota.bin` follows the same rule. The stage: `.\test.ps1 fwsign`. 2026-12-04: an upload that was installed or refused is filed in the security log with the sender's address (`firmware_installed` with the version, `firmware_refused` with the reason; section 1c) |
 | `/api/ota/status` | GET | `{"state":"idle|receiving|ready|failed","received":N,"total":N,"error":"…","partition":"ota_1","project_name":"wican-fw_obd_pro","version":"6.1.0","source":"upload|fw_update"}`: poll for progress (`project_name` / `version` once the image's head is in; `source` says whose session it is) |
 
 During a session the LED shows the CRITICAL indication (fast-blink red,
@@ -900,6 +916,7 @@ Config strictly via `/api/settings/wifi_manager`: no bespoke config routes.
 |---|---|---|
 | `/api/settings/*`, `/api/status`, `/api/status/tasks`, `/api/info`, `/api/faults`, `/api/faults/clear`, `/api/restart*`, `/api/logs/*`, `/api/fs/*`, `/api/ota/*` | **`api_http` glue** (Phase 7; supersedes the `settings_http` plan) | settings_manager, dev_status_manager, restart_tracker, log_manager, filesystem, ota_manager, multipart_upload, http_server_manager |
 | `/api/auth/token`, `/api/auth/tokens` | `http_server_manager` itself (the app tokens, section 1b) | settings_manager, flash_jobs, nvs_flash, mbedtls (private) |
+| `/api/security/log` | `security_log` (service layer, section 1c, 2026-12-04): the security log, read only. The events come from `http_server_manager` (through a listener that the composition root sets), `api_http`, `config_backup`, `ble_manager`, `first_setup` and the composition root | filesystem, restart_tracker, rtc_manager, settings_manager, cmdline_manager, http_server_manager (private) |
 | `/api/wifi/*` | `wifi_manager` (feature layer) | http_server_manager (private) |
 | `/api/battery` | `battery_monitor` (feature layer) | http_server_manager (private) |
 | `/api/rtc` (GET/POST) | `rtc_manager` (service layer) | http_server_manager (private) |

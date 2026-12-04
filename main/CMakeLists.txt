@@ -6,6 +6,7 @@ set(main_srcs "main.c"
               "main_heap.c"
               "main_park.c"
               "main_safemode.c"
+              "main_seclog.c"
               "main_sleep.c")
 
 # The MQTT bench surface is no part of a released image (2026-12-03): a bench
@@ -31,7 +32,7 @@ idf_component_register(
              log_manager log_sinks mdns_manager
              mqtt_can mqtt_manager obd_chip obd_gate ota_manager partition_migrate
              fw_update
-             restart_tracker rtc_manager settings_manager socket_manager
+             restart_tracker rtc_manager security_log settings_manager socket_manager
              sleep_manager usb_host_manager vpn_manager ip4_routes lwip_guard flash_jobs
              websocket_manager wifi_manager esp_driver_uart esp_netif
              web_ui_v2
