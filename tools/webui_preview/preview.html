@@ -851,7 +851,8 @@
    "channel": "stable",
    "check_interval_h": 24,
    "cert_set": "",
-   "cli": true
+   "cli": true,
+   "developer_mode": false
   },
   "schema": {
    "properties": {
@@ -875,6 +876,9 @@
      "type": "string"
     },
     "cli": {
+     "type": "boolean"
+    },
+    "developer_mode": {
      "type": "boolean"
     }
    }
@@ -944,16 +948,12 @@
  },
  "http_server_manager": {
   "values": {
-   "auth_enabled": false,
-   "auth_password": ""
+   "auth_enabled": false
   },
   "schema": {
    "properties": {
     "auth_enabled": {
      "type": "boolean"
-    },
-    "auth_password": {
-     "type": "string"
     }
    }
   }
@@ -1167,6 +1167,7 @@
   "values": {
    "tcp_enabled": false,
    "tcp_port": 5515,
+   "tcp_allow_lan": false,
    "udp_enabled": false,
    "udp_host": "",
    "udp_port": 5514,
@@ -1186,6 +1187,9 @@
      "type": "integer",
      "minimum": 1,
      "maximum": 65535
+    },
+    "tcp_allow_lan": {
+     "type": "boolean"
     },
     "udp_enabled": {
      "type": "boolean"
@@ -1425,6 +1429,18 @@
    }
   }
  },
+ "security_log": {
+  "values": {
+   "cli": true
+  },
+  "schema": {
+   "properties": {
+    "cli": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
  "sleep_manager": {
   "values": {
    "enabled": true,
@@ -1507,6 +1523,9 @@
        },
        "enabled": {
         "type": "boolean"
+       },
+       "allow_lan": {
+        "type": "boolean"
        }
       },
       "required": [
@@ -1520,7 +1539,8 @@
       "port": 3333,
       "max_clients": 2,
       "keepalive_s": 30,
-      "enabled": false
+      "enabled": false,
+      "allow_lan": false
      }
     }
    }
@@ -2151,7 +2171,9 @@
   if ((window.__mockPreset || {}).wifi) ov("wifi_manager", window.__mockPreset.wifi);
   ov("ble_manager", { enabled: false });
   /* a probe's own Bluetooth values, e.g. { enabled: true, ble_ram_profile: "lean" } (2026-10-31) */
-  if ((window.__mockPreset || {}).ble) ov("ble_manager", window.__mockPreset.ble);
+  /* a preset that switches Bluetooth on stands for a device that runs it, which holds a passkey of its owner's
+     (2026-12-04: the device refuses the factory one); a probe of a device from before that rule names 123456 */
+  if ((window.__mockPreset || {}).ble) ov("ble_manager", { ...(window.__mockPreset.ble.enabled ? { passkey: 421337 } : {}), ...window.__mockPreset.ble });
   ov("mqtt_manager", { enabled: true, broker: "mqtt://10.42.0.1:1883", topic_prefix: "wican" });
   /* a probe's own MQTT values, e.g. { enabled: false } (2026-11-03, the Status row) */
   if ((window.__mockPreset || {}).mqtt) ov("mqtt_manager", window.__mockPreset.mqtt);
@@ -2380,6 +2402,53 @@
     appTokenLists: 0,
     appTokenDeletes: [],
     appTokenRefuse: null,
+    /* the security log (2026-12-04): securityLog = the records that
+       GET /api/security/log gives, newest first (a probe presets
+       __mockPreset.securityLog; null = a firmware without the route, 404),
+       securityLogReads keeps the query of every read as it was sent */
+    securityLog: (window.__mockPreset || {}).securityLog !== undefined ? window.__mockPreset.securityLog : [
+      { seq: 5, class: "access", event: "login", via: "http", who: "192.168.80.2", detail: "", time: 1796374990, iso: "2026-12-04T09:03:10Z", boot: 2, uptime_s: 412, count: 1, span_s: 0 },
+      { seq: 4, class: "access", event: "login_failed", via: "http", who: "192.168.80.2", detail: "", time: 1796374950, iso: "2026-12-04T09:02:30Z", boot: 2, uptime_s: 372, count: 2, span_s: 9 },
+      { seq: 3, class: "change", event: "settings", via: "http", who: "192.168.80.2", detail: "wifi_manager", time: 1796371200, iso: "2026-12-04T08:00:00Z", boot: 1, uptime_s: 95, count: 1, span_s: 0 },
+      { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
+      { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
+    securityLogReads: [],
+    /* the admin password (2026-12-04): what the device knows. A probe presets
+       __mockPreset.auth = {required, password, session, mandatory}:
+       `required` is the setting "Require a password", `password` the one
+       stored (null = none), `session` whether this browser has logged in,
+       `mandatory` a firmware that makes the password mandatory (a stored one
+       is asked for whatever the switch says and cannot be removed; while
+       none is stored only the first password can be set). The page reloads itself
+       after a login and a logout, so `session` is kept in sessionStorage and
+       outlives the reload as the device's cookie would. null = a firmware
+       without the routes (404). authPosts keeps every POST to /api/auth/*
+       (path and body), authGated counts the requests refused with 401. */
+    auth: (() => {
+      const p = (window.__mockPreset || {}).auth;
+      if (p === null) return null;
+      const a = Object.assign({ required: false, password: null, session: false, fails: 0, mandatory: false }, p || {});
+      try { const kept = sessionStorage.getItem("mockAuth"); if (kept) Object.assign(a, JSON.parse(kept)); } catch { /* no storage */ }
+      return a;
+    })(),
+    authPosts: [],
+    authGated: 0,
+    /* the factory default mode's setup window (2026-12-04): a probe presets
+       __mockPreset.setup = {phase, left_s, admin_set, error} for a device
+       that is not set up (absent = a device in normal use). While it is
+       there the mock answers as the window does: the state says `setup`,
+       /api/setup/* works, every other route is 403. The probe stands in for
+       the button: it sets setup.phase = "stored" (the press), or
+       __mockState.offline (the restart). setupPosts keeps every body sent to
+       POST /api/setup/passwords, setupGated counts the 403s, setupReads the
+       reads of the state. */
+    setup: (() => {
+      const p = (window.__mockPreset || {}).setup;
+      return p ? Object.assign({ phase: "open", left_s: 180, admin_set: false, error: "" }, p) : null;
+    })(),
+    setupPosts: [],
+    setupGated: 0,
+    setupReads: 0,
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -2663,6 +2732,12 @@
     else if (sc === "rolled_back") { offer("6.1.0-alfa.2", "none"); if (!state.fwLast) state.fwLast = { id: 6, target: "self", from: FW_INSTALLED, to: "6.1.0-alfa.2", state: "rolled_back", by: "app", error: "", time: 1784400100 }; }
     else if (sc === "yanked") { self.yank_reason = "boot loop on units with a card inserted"; offer("6.1.0-alfa.0", "none"); }
     else if (sc === "no_manifest") { self.reason = "no_manifest"; }
+    /* the stored release list address is plain http (2026-12-04): kept, not
+       used; every check ends not_https and the reason says the same */
+    else if (sc === "not_https") { self.reason = "not_https"; base.last_check = { time: 1784400000, ok: false, error: "not_https", etag_hit: false, age_s: 60, next_in_s: 1740, count: 1 }; }
+    /* a download refused for its signature (2026-12-04): the job ends failed
+       with the code bad_signature and the session's sentence as its detail */
+    else if (sc === "bad_signature") { offer("6.1.0-alfa.2", "none"); if (!state.fwJob) state.fwJob = { id: 9, active: false, target: "self", version: "6.1.0-alfa.2", state: "failed", received: 4440064, total: 4440064, pct: 100, attempt: 1, error: "bad_signature", detail: "this firmware's signature is not valid", elapsed_s: 41 }; }
     base.job = state.fwJob;          /* the scene may have set them above */
     base.last_result = state.fwLast;
     return base;
@@ -2720,9 +2795,31 @@
       pending: cur.pending_profile === true, cars: state.vehicles.vehicles.length } : undefined;
   };
 
+  /* the image's signature (2026-12-04, item D1): __mockPreset.ota =
+     {signing, developer, file}. `signing`: the firmware names a key and
+     judges every upload. `developer`: the owner's developer mode (the
+     fw_update setting, applied at boot). `file`: what the uploaded file
+     carries, "trusted", "none", "unknown_key" or "damaged" (default none).
+     Without the preset the mock is a firmware that checks nothing. */
+  const otaPreset = () => (window.__mockPreset || {}).ota || {};
+  const otaUnsignedOk = () => !otaPreset().signing || otaPreset().developer === true;
+  state.otaUploads = [];
+  const OTA_WHY = { none: "this firmware is not signed", unknown_key: "this firmware is not signed by MeatPi",
+    damaged: "this firmware's signature is not valid" };
+
   const FIXED = {
     "/api/sdcard": () => J(sdDoc()),
     "/api/fw_update": () => J(fwStatus()),
+    "/api/ota/status": () => J({ state: "idle", received: 0, total: 0, error: "", partition: "ota_1", project_name: "", version: "",
+      source: "upload", signing: otaPreset().signing === true, unsigned_ok: otaUnsignedOk(),
+      signature: otaPreset().signing ? (state.otaUploads.length ? state.otaUploads[state.otaUploads.length - 1] : "unchecked") : "" }),
+    "/api/ota/upload": (full, method) => {
+      if (method !== "POST") return J({ error: "method" }, 405);
+      const file = otaPreset().file || "none";
+      state.otaUploads.push(otaPreset().signing ? file : "");
+      if (otaPreset().signing && file !== "trusted" && !otaUnsignedOk()) return J({ error: OTA_WHY[file], signature: file }, 403);
+      return J({ ok: true, received: 4435968, partition: "ota_1", reboot: true });
+    },
     "/api/status": () => J({
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
@@ -2747,6 +2844,24 @@
       state.appTokenLists++;
       if (state.appTokens === null) return J({ error: "mock: no such route" }, 404);
       return J({ auth_enabled: !!(S.http_server_manager && S.http_server_manager.values.auth_enabled), cap: 8, tokens: state.appTokens });
+    },
+    /* the security log (2026-12-04): read only, as security_log_http.c
+       answers: both classes newest first, ?class= one of them, ?limit= the
+       newest N, the counts always of everything the device holds */
+    "/api/security/log": (full, method) => {
+      if (state.securityLog === null) return J({ error: "mock: no such route" }, 404);
+      if (method !== "GET") return J({ error: "method not allowed" }, 405);
+      const query = (full || "").split("?")[1] || "", q = new URLSearchParams(query);
+      state.securityLogReads.push(query);
+      const cls = q.get("class"), lim = parseInt(q.get("limit") || "0", 10);
+      if (cls !== null && cls !== "access" && cls !== "change") return J({ error: "class is access or change" }, 400);
+      const all = state.securityLog;
+      let ev = cls ? all.filter((e) => e.class === cls) : all.slice();
+      if (lim > 0) ev = ev.slice(0, lim);
+      return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
+        boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
+        dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
+        counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length }, events: ev });
     },
     "/api/wifi/try": (path, method, body) => {
       if (method === "POST") {
@@ -2872,8 +2987,19 @@
     "/api/can/selftest": () => J(state.diagSelftest || { running: false, done: false, pass: false, verdict: "", refusal: "", bus: { baud_kbps: 0, live: false }, esp_heard: false, reply: "none", rpm: -1, took_ms: 0, steps: [], lines: [] }),
     "/api/bridges": () => J({ bridges: ((S.bridge_manager && S.bridge_manager.values.bridges) || []).map((b) => ({ ...b, up: b.enabled !== false, stats: { a2b_chunks: 0, b2a_chunks: 0, a2b_bytes: 0, b2a_bytes: 0, send_errors: 0, codec_errors: 0 } })) }),
     /* 2026-10-16: `bridge` = the enabled bridge on the server / channel, null when nothing uses it */
+    /* GET /api/ble (2026-12-04, item A7): whether the stored passkey is the factory one (the settings serve it as
+       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s } */
+    "/api/ble": () => { const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: true, max_payload: 20,
+        passkey_factory: b.passkey === undefined || b.passkey === 123456, pair_failed: g.pair_failed || 0, pair_wait_s: g.pair_wait_s || 0 }); },
+    "/api/ble/pairing/reset": (full, method) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const g = window.__mockBle || {}; const n = g.pair_failed || 0;
+      window.__mockBle = { ...g, pair_failed: 0, pair_wait_s: 0 }; state.blePairResets = (state.blePairResets || 0) + 1; return J({ ok: true, forgotten: n }); },
     "/api/sockets": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
-      return J({ servers: ((S.socket_manager && S.socket_manager.values.servers) || []).map((s) => ({ ...s, up: true, bridge: on(s.name), stats: { clients: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, reconnects: 1, refused: 0 } })) }); },
+      return J({ servers: ((S.socket_manager && S.socket_manager.values.servers) || []).map((s) => ({ ...s, up: true, bridge: on(s.name), stats: { clients: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, reconnects: 1, refused: 0,
+        /* turned away because they were not on the unit's own access point or USB link while the server's
+           allow_lan is off (2026-12-04); a probe sets window.__mockRefusedLan = { <server name>: n } */
+        refused_lan: (window.__mockRefusedLan || {})[s.name] || 0 } })) }); },
     "/api/ws": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
       return J({ channels: ((S.websocket_manager && S.websocket_manager.values.channels) || []).map((c) => ({ ...c, up: c.enabled !== false, bridge: on(c.name), stats: { clients: 0, frames_in: 0, frames_out: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, refused: 0 } })) }); },
     "/api/autopid": () => { state.polls += state.groupOn ? 4 : 0; const nowUs = Date.now() * 1000; return J({
@@ -3101,6 +3227,94 @@
   async function handle(path, opts, full) {
     const method = ((opts && opts.method) || "GET").toUpperCase();
     const body = opts && typeof opts.body === "string" ? (() => { try { return JSON.parse(opts.body); } catch { return null; } })() : null;
+
+    /* the factory default mode's setup window (2026-12-04): the page and the
+       two setup routes, nothing else (first_setup_http.c, the web server's
+       serve_only gate) */
+    if (state.setup) {
+      const w = state.setup;
+      const open = w.phase === "open" || w.phase === "pending";
+      const doc = () => ({ phase: w.phase, left_s: open ? w.left_s : 0, admin_set: !!w.admin_set,
+        ap_min: 8, ap_max: 63, admin_min: 8, admin_max: 64, error: w.error || "" });
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: true, password_set: !!w.admin_set, authenticated: false, how: "none", min_length: 8, retry_after: 0,
+          mandatory: true, setup: true });
+      }
+      if (method === "GET" && path === "/api/setup/state") { state.setupReads++; return J(doc()); }
+      if (method === "POST" && path === "/api/setup/passwords") {
+        state.setupPosts.push(body || {});
+        const apw = body && body.ap_password, adm = body && body.admin_password;
+        if (!open) return J({ error: "the setup window is not open" }, 400);
+        if (typeof apw !== "string" || !apw) return J({ error: "a password for the access point is needed" }, 400);
+        if (apw.length < 8) return J({ error: "the access point's password is too short: 8 characters at least" }, 400);
+        if (apw.length > 63) return J({ error: "the access point's password is too long: 63 characters at most" }, 400);
+        if (apw === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another" }, 400);
+        if (w.admin_set && adm) return J({ error: "an admin password is stored already: only the access point's password is asked for" }, 400);
+        if (!w.admin_set && (typeof adm !== "string" || !adm)) return J({ error: "an admin password is needed" }, 400);
+        if (!w.admin_set && adm.length < 8) return J({ error: "the admin password is too short: 8 characters at least" }, 400);
+        if (!w.admin_set && adm === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another admin password" }, 400);
+        w.phase = "pending"; w.error = "";
+        return J({ ...doc(), ok: true });
+      }
+      if (path.startsWith("/api/")) {
+        state.setupGated++;
+        return J({ error: "this WiCAN is being set up: open its page and set its passwords", setup: true }, 403);
+      }
+    }
+
+    /* the admin password (2026-12-04): the login, the logout, what a client
+       may know before it has logged in, and a new password. The answers are
+       the device's (http_server_manager_login.c) */
+    if (path.startsWith("/api/auth/") && !path.startsWith("/api/auth/token")) {
+      const a = state.auth;
+      if (a === null) return J({ error: "mock: no such route" }, 404);
+      const asked = () => (!!a.required || !!a.mandatory) && a.password != null;
+      const first = () => !!a.mandatory && a.password == null;
+      const keep = () => { try { sessionStorage.setItem("mockAuth", JSON.stringify({ password: a.password, session: a.session, fails: a.fails })); } catch { /* no storage */ } };
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: asked() || first(), password_set: a.password != null, authenticated: !first() && (!asked() || !!a.session),
+          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory });
+      }
+      if (method === "POST") state.authPosts.push({ path, body: body || {} });
+      if (method === "POST" && path === "/api/auth/login") {
+        if (first()) return J({ error: "no admin password is set yet: there is nothing to log in to" }, 409);
+        if (!asked()) return J({ error: "the admin password is off: there is nothing to log in to" }, 409);
+        if (!body || typeof body.password !== "string" || !body.password) return J({ error: "{\"password\":\"...\"} is needed" }, 400);
+        if (body.password !== a.password) {
+          /* three in a row cost nothing, then 1 s, 2 s, 4 s ... as the device counts */
+          a.fails++; keep();
+          return J({ error: "wrong password", retry_after: a.fails >= 3 ? Math.min(64, 1 << (a.fails - 3)) : 0 }, 401);
+        }
+        a.session = true; a.fails = 0; keep();
+        return J({ ok: true });
+      }
+      if (method === "POST" && path === "/api/auth/logout") { a.session = false; keep(); return J({ ok: true }); }
+      if (method === "POST" && path === "/api/auth/password") {
+        if (asked() && !a.session) { state.authGated++; return J({ error: "password required" }, 401); }
+        if (asked() && (!body || body.current !== a.password)) return J({ error: "the current password is wrong", retry_after: 0 }, 403);
+        if (!body || typeof body.new !== "string") return J({ error: "{\"current\":\"...\",\"new\":\"...\"} is needed" }, 400);
+        /* an empty "new" removes the password: the device is open then (never where it is mandatory) */
+        if (body.new === "" && a.mandatory) return J({ error: "the admin password is mandatory: it can be changed, not removed" }, 400);
+        if (body.new !== "" && body.new.length < 8) return J({ error: "the password is too short: 8 characters at least" }, 400);
+        const revoked = (state.appTokens || []).length;
+        a.password = body.new === "" ? null : body.new;
+        if (a.password === null) a.session = false;
+        keep();
+        if (state.appTokens) state.appTokens = [];
+        return J({ ok: true, required: asked(), password_set: a.password != null, tokens_revoked: revoked, sessions_ended: 0 });
+      }
+      return J({ error: "mock: no such route" }, 404);
+    }
+    /* a mandatory password that nobody has set yet: nothing answers */
+    if (state.auth && state.auth.mandatory && state.auth.password == null && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "this WiCAN has no admin password yet: open its page and set one", password_set: false }, 401);
+    }
+    /* while a password is asked for, a request without a login is refused */
+    if (state.auth && (state.auth.required || state.auth.mandatory) && state.auth.password != null && !state.auth.session && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "password required" }, 401);
+    }
 
     /* the SD card format (2026-10-25): the phrase, then the slot's state decides */
     if (method === "POST" && path === "/api/sdcard/format") {
@@ -3551,7 +3765,14 @@
       { ssid: "CafeFree", rssi: -70, auth_mode: "OPEN", channel: 6, bssid: "aa:bb:cc:00:00:04" },
     ] });
     if (path === "/api/settings/backup") return T("{\"mock\":true}");
-    if (path === "/api/settings/factory_reset") return J({ ok: true });
+    /* the factory reset (api_http.c): the confirm word, and "full" (2026-12-04)
+       as a boolean or not at all; factoryResets keeps every body sent */
+    if (path === "/api/settings/factory_reset") {
+      (state.factoryResets = state.factoryResets || []).push(body);
+      if (!body || body.confirm !== "factory-reset") return J({ error: "confirmation required: {\"confirm\":\"factory-reset\"}" }, 400);
+      if (body.full !== undefined && typeof body.full !== "boolean") return J({ error: "full is true or false" }, 400);
+      return J({ reboot: true, full: body.full === true });
+    }
 
     /* the configuration backup (issue #979): GETs answer from the preset state,
        the mutations stage, unlock, restore (a restart follows), refresh */
@@ -3602,6 +3823,11 @@
         for (const k of Object.keys(HIDDEN)) {
           if (!(k in next)) next[k] = HIDDEN[k];
           else if (next[k] === "" || next[k] === null) next[k] = S[c].values[k];
+        }
+        /* the device's own rule (ble_manager on_validate, 2026-12-04): Bluetooth on with the factory passkey */
+        if (c === "ble_manager" && next.enabled && next.passkey === 123456) {
+          state.bleKeyRefused = (state.bleKeyRefused || 0) + 1;
+          return J({ error: "Bluetooth needs a passkey of your own: 123456 is the factory passkey, choose another 6-digit number" }, 400);
         }
         state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
       }
@@ -4299,6 +4525,21 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
 .modal p{color:var(--text-2);font-size:13.5px;margin:0 0 16px}
 .modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .modal.wide{max-width:640px}
+/* the login form (2026-12-04): over everything, the page behind it is not shown */
+#logoutbtn[hidden]{display:none}
+#login{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:var(--bg);padding:18px}
+#login .modal{max-width:380px}
+#login .modal p{margin-bottom:12px}
+#login input[type=password],.pwdlg input[type=password]{width:100%}
+#login[data-first] input[type=password]+input[type=password]{margin-top:8px}
+/* the setup form of a device that is not set up (2026-12-04) */
+#login[data-setup] input[type=password]+input[type=password]{margin-top:8px}
+#login[data-setup] label{display:flex;align-items:center;gap:2px;font-size:12.5px;font-weight:600;color:var(--text-2);margin:10px 0 2px}
+#login[data-setup] .modal[hidden],#login[data-setup] [data-admin][hidden]{display:none}
+.setupleft{min-height:18px;margin-top:6px;font-size:12.5px;color:var(--text-3)}
+#login~.ibubble{z-index:210}
+.pwnote{min-height:18px;margin-top:8px;font-size:12.5px;color:var(--danger)}
+.pwdlg label{display:block;font-size:12.5px;font-weight:600;color:var(--text-2);margin:10px 0 4px}
 /* vehicle profile picker (Automate > Parameters > Vehicle Specific, 2026-09-17) */
 .vp-search{position:relative}
 .vp-search svg{position:absolute;left:11px;top:50%;width:15px;height:15px;transform:translateY(-50%);color:var(--text-3);pointer-events:none}
@@ -4464,6 +4705,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
     <a class="hdr-warn" id="sleepwarn" href="#/power" hidden title="Sleep mode is off: open Power Saving"></a>
     <a class="hdr-warn" id="apwarn" href="#/settings/wifi" hidden title="The access point still has the factory password: open WiFi settings"></a>
     <button class="hbtn" id="themebtn" title="Toggle theme" aria-label="Theme"></button>
+    <button class="hbtn" id="logoutbtn" title="Log out" aria-label="Log out" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     <button id="submitbtn" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><path d="M17 21v-8H7v8M7 3v5h8"></path></svg>
       <span id="submitlabel">Saved</span>
@@ -4515,6 +4757,164 @@ async function api(path,opts={}){
   return data;
 }
 async function tryGet(p){try{return await api(p);}catch{return null;}}
+/* ---- the admin password (2026-12-04). The page logs in once
+   (POST /api/auth/login) and the device hands the browser a session cookie
+   that no script can read. Every request of the page to its device says that
+   it is the page (X-WiCAN-Page): a 401 then comes without the browser's own
+   password prompt, and the login form is shown over everything. A firmware
+   without /api/auth/state (before 6.0.0-beta.18) is asked nothing here: the
+   browser's own prompt does the job there, as it always did.
+   A firmware that makes the password mandatory (`mandatory` in the state)
+   shows nothing until the first one is set: the page then puts the form for
+   it over everything, in the login form's place. */
+const auth={known:false,required:false,set:false,in:true,how:"open",mandatory:false,setup:false};
+const authFirst=()=>auth.known&&auth.mandatory&&!auth.set;
+const _fetch=window.fetch.bind(window);
+const ownUrl=u=>typeof u==="string"&&(u.startsWith("/")||(API!==""&&u.startsWith(API)));
+window.fetch=async(u,o)=>{
+  if(!ownUrl(u))return _fetch(u,o);
+  const r=await _fetch(u,{...(o||{}),headers:{"X-WiCAN-Page":"1",...((o&&o.headers)||{})}});
+  if(r.status===401&&auth.known&&!u.includes("/api/auth/"))(authFirst()?firstShow:loginShow)();
+  return r;
+};
+async function authState(){
+  try{const s=await api("/api/auth/state");
+    if(s&&typeof s.required==="boolean"){auth.known=true;auth.required=s.required;auth.set=!!s.password_set;auth.in=!!s.authenticated;auth.how=s.how||"";auth.mandatory=!!s.mandatory;auth.setup=!!s.setup;}
+  }catch{}
+  const b=$("#logoutbtn");if(b)b.hidden=!(auth.known&&auth.required&&auth.how==="session");
+  return auth;
+}
+/* a wait the device asked for: the button counts it down */
+function waitOn(btn,label,secs){
+  let left=secs|0;clearInterval(btn._t);
+  const tick=()=>{if(left<=0){clearInterval(btn._t);btn.disabled=false;btn.textContent=label;return;}btn.disabled=true;btn.textContent=label+" ("+left+" s)";left--;};
+  tick();if(left>=0)btn._t=setInterval(tick,1000);
+}
+async function authPost(path,body){
+  const r=await _fetch(API+path,{method:"POST",headers:{"Content-Type":"application/json","X-WiCAN-Page":"1"},body:JSON.stringify(body||{})});
+  let d=null;try{d=await r.json();}catch{}
+  return{status:r.status,ok:r.ok,d:d||{}};
+}
+function loginShow(){
+  if($("#login"))return;
+  /* a user name field a password manager can file the password under */
+  const user=h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"});
+  const pw=h("input",{type:"password",name:"password",autocomplete:"current-password","aria-label":"Admin password",placeholder:"Admin password",required:true});
+  const note=h("div",{class:"pwnote",role:"alert"});
+  const btn=h("button",{class:"btn pri",type:"submit"},"Log in");
+  const form=h("form",{class:"modal",onsubmit:async e=>{
+      e.preventDefault();if(btn.disabled)return;
+      btn.disabled=true;note.textContent="";
+      let a;try{a=await authPost("/api/auth/login",{password:pw.value});}
+      catch{note.textContent="WiCAN did not answer. Check the connection and try again.";btn.disabled=false;return;}
+      /* 409: the password was switched off in the meantime, nothing to log in to */
+      if(a.ok||a.status===409){location.reload();return;}
+      btn.disabled=false;
+      note.textContent=a.status===401?"Wrong password.":a.status===429?"Too many wrong passwords from this device. Wait and try again.":(a.d.error||("HTTP "+a.status));
+      if(a.d.retry_after>0)waitOn(btn,"Log in",a.d.retry_after);
+      pw.select();
+    }},
+    h("h3",{},"WiCAN"),h("p",{},"This WiCAN asks for its admin password."),
+    user,pw,note,h("div",{class:"acts"},btn));
+  document.body.append(h("div",{id:"login"},form));
+  setTimeout(()=>pw.focus(),30);
+}
+/* the first admin password of a device that makes it mandatory: nothing is
+   asked behind this form, and the device answers nothing else anyway */
+function firstShow(){
+  if($("#login"))return;
+  const user=h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"});
+  const fld=label=>h("input",{type:"password",autocomplete:"new-password","aria-label":label,placeholder:label,required:true});
+  const nw=fld("New password"),rep=fld("New password again");
+  const note=h("div",{class:"pwnote",role:"alert"});
+  const btn=h("button",{class:"btn pri",type:"submit"},"Set password");
+  const form=h("form",{class:"modal",onsubmit:async e=>{
+      e.preventDefault();if(btn.disabled)return;
+      if(nw.value.length<8){note.textContent="The password needs 8 characters at least.";nw.focus();return;}
+      if(nw.value!==rep.value){note.textContent="The two passwords are not the same.";rep.focus();return;}
+      btn.disabled=true;note.textContent="";
+      let a;try{a=await authPost("/api/auth/password",{new:nw.value});}
+      catch{note.textContent="WiCAN did not answer. Check the connection and try again.";btn.disabled=false;return;}
+      if(a.ok){try{await authPost("/api/auth/login",{password:nw.value});}catch{}location.reload();return;}
+      /* 403: somebody set a password in the meantime, the login form is next */
+      if(a.status===403){location.reload();return;}
+      btn.disabled=false;note.textContent=a.d.error||("HTTP "+a.status);
+    }},
+    h("h3",{},"Set the admin password"),
+    h("p",{},"This WiCAN shows nothing until it has an admin password. This page and every app ask for it. 8 characters at least."),
+    user,nw,rep,note,h("div",{class:"acts"},btn));
+  document.body.append(h("div",{id:"login","data-first":""},form));
+  setTimeout(()=>nw.focus(),30);
+}
+/* a device that is not set up (the factory default mode, 2026-12-04): its
+   setup window answers this page and /api/setup/* and nothing else (`setup`
+   in the state). The page asks for the two passwords and sends them; the
+   device stores them when its button is pressed, and restarts into normal
+   use. An admin password that is stored already is not asked for again. */
+function setupShow(){
+  if($("#login"))return;
+  const s={admin:true,lim:{ap_min:8,ap_max:63,admin_min:8,admin_max:64},view:"",miss:0,timer:null};
+  const mmss=n=>(n/60|0)+":"+String(n%60).padStart(2,"0");
+  const fld=(label,ac)=>h("input",{type:"password",autocomplete:ac,"aria-label":label,placeholder:label,required:true});
+  const ap=fld("New Wi-Fi password","off"),ap2=fld("New Wi-Fi password again","off");
+  const ad=fld("Admin password","new-password"),ad2=fld("Admin password again","new-password");
+  const note=h("div",{class:"pwnote",role:"alert"});
+  const btn=h("button",{class:"btn pri",type:"submit"},"Continue");
+  const adminPart=h("div",{"data-admin":""},
+    h("label",{},"Admin password",infoBtn("About the admin password","Admin password","This page and every app ask for it before they show or change anything. 8 to 64 characters.")),
+    h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"}),ad,ad2);
+  const form=h("form",{class:"modal",onsubmit:async e=>{
+      e.preventDefault();if(btn.disabled)return;
+      const L=s.lim;
+      if(ap.value.length<L.ap_min||ap.value.length>L.ap_max){note.textContent="The Wi-Fi password needs "+L.ap_min+" to "+L.ap_max+" characters.";ap.focus();return;}
+      if(ap.value!==ap2.value){note.textContent="The two Wi-Fi passwords are not the same.";ap2.focus();return;}
+      if(s.admin){
+        if(ad.value.length<L.admin_min||ad.value.length>L.admin_max){note.textContent="The admin password needs "+L.admin_min+" to "+L.admin_max+" characters.";ad.focus();return;}
+        if(ad.value!==ad2.value){note.textContent="The two admin passwords are not the same.";ad2.focus();return;}
+      }
+      btn.disabled=true;note.textContent="";
+      let a;try{a=await authPost("/api/setup/passwords",s.admin?{ap_password:ap.value,admin_password:ad.value}:{ap_password:ap.value});}
+      catch{note.textContent="WiCAN did not answer. Check the connection and try again.";btn.disabled=false;return;}
+      btn.disabled=false;
+      if(!a.ok){note.textContent=a.d.error||("HTTP "+a.status);return;}
+      show("press");paint(a.d);
+    }},
+    h("h3",{},"Set up this WiCAN"),
+    h("p",{},"WiCAN starts no Wi-Fi and no service until its passwords are set. Nothing is stored before you press its button."),
+    h("label",{},"Wi-Fi password",infoBtn("About the Wi-Fi password","Wi-Fi password","The password of WiCAN's own Wi-Fi network. It replaces the factory password, which is the same on every WiCAN. 8 to 63 characters.")),
+    ap,ap2,adminPart,note,h("div",{class:"setupleft","data-left":""}),h("div",{class:"acts"},btn));
+  const press=h("div",{class:"modal","data-press":""},
+    h("h3",{},"Press the button on WiCAN"),
+    h("p",{},"Press it once, briefly. The LED blinks white while WiCAN waits. The passwords are stored then, and WiCAN restarts."),
+    h("div",{class:"setupleft","data-left":""}),
+    h("div",{class:"acts"},h("button",{class:"btn",type:"button",onclick:()=>show("form")},"Change the passwords")));
+  const done=h("div",{class:"modal","data-done":""},h("h3",{}),h("p",{}));
+  const box=h("div",{id:"login","data-setup":""},form,press,done);
+  function show(v){s.view=v;form.hidden=v!=="form";press.hidden=v!=="press";done.hidden=v!=="done";closeBubble();if(v==="form")setTimeout(()=>ap.focus(),30);}
+  function end(title,text){clearInterval(s.timer);done.querySelector("h3").textContent=title;done.querySelector("p").textContent=text;show("done");}
+  function paint(d){
+    if(!d||typeof d.phase!=="string")return;
+    s.miss=0;
+    for(const k of Object.keys(s.lim))if(d[k]>0)s.lim[k]=d[k];
+    s.admin=!d.admin_set;adminPart.hidden=!s.admin;ad.required=ad2.required=s.admin;
+    box.querySelectorAll("[data-left]").forEach(el=>{el.textContent=d.left_s>0?"The setup closes in "+mmss(d.left_s)+" unless it is used.":"";});
+    if(d.phase==="stored"){end("Stored","WiCAN restarts now. Join its Wi-Fi network again with your new Wi-Fi password, then open this page and log in with the admin password.");return;}
+    if(d.phase==="open"&&s.view==="press"){show("form");note.textContent=d.error||"WiCAN no longer waits for the button. Send the passwords again.";}
+    /* a page that was reloaded while the device waits for the button */
+    if(d.phase==="pending"&&s.view==="form"&&!ap.value)show("press");
+  }
+  async function poll(){
+    if(s.view==="done")return;
+    const d=await tryGet("/api/setup/state");
+    if(d){paint(d);return;}
+    if(++s.miss<3)return;
+    if(s.view==="press")end("WiCAN does not answer","If you pressed its button, the passwords are stored and WiCAN restarted: join its Wi-Fi network again with your new Wi-Fi password. If you did not, the setup time ran out: hold the button for 5 seconds to start again.");
+    else end("The setup has closed","WiCAN does not answer any more: the setup time ran out. Hold its button for 5 seconds to start again, then reload this page.");
+  }
+  document.body.append(box);show("form");
+  poll();s.timer=setInterval(poll,3000);
+}
+async function logout(){try{await authPost("/api/auth/logout");}catch{}location.reload();}
 function toast(msg,kind=""){const t=h("div",{class:"toast "+kind},
   h("span",{html:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'}),msg);
   $("#toasts").append(t);setTimeout(()=>{t.style.opacity=0;setTimeout(()=>t.remove(),250);},3200);}
@@ -4612,6 +5012,30 @@ function promptModal(label,def=""){return new Promise(res=>{
   const inp=h("input",{value:def});
   modal({title:label,body:h("div",{},inp),actions:[{label:"Cancel",fn:()=>res(null)},{label:"OK",kind:"pri",fn:()=>res(inp.value)}]});
   setTimeout(()=>inp.focus(),30);});}
+/* The factory reset's dialog (2026-12-04): what goes, one option for a
+   WiCAN that changes hands (the full reset: the device's backup key, and at
+   the restart what it wrote to the SD card), and the word typed as before.
+   `sd` is GET /api/sdcard (null when it did not answer). Resolves to null
+   (cancelled) or {full}. */
+function factoryResetDialog(sd){return new Promise(res=>{
+  const cb=h("input",{type:"checkbox","data-frfull":""});
+  const inp=h("input",{placeholder:"factory-reset","data-frword":"",autocomplete:"off",spellcheck:"false"});
+  const nocard=h("div",{class:"help","data-frnocard":"",style:"display:none;margin:-6px 0 12px 22px"},"No SD card that WiCAN reads is in the slot: only the backup key is erased, and a card put in later is not touched.");
+  const kept=h("span",{"data-frkept":""}," The SD card is kept.");
+  const body=h("div",{},
+    h("p",{},"Erases all settings and everything stored on WiCAN: vehicles, databases, scripts, the dashboard, certificates and the backup copy on the flash.",kept),
+    h("div",{class:"rowflex",style:"gap:2px;margin:0 0 12px;align-items:flex-start"},
+      h("label",{style:"display:flex;gap:9px;align-items:flex-start;cursor:pointer;font-size:13px;line-height:1.4"},cb,
+        h("span",{},"Also erase what WiCAN wrote to the SD card, and its backup key")),
+      infoBtn("About the full reset","For a WiCAN that changes hands","At the restart WiCAN deletes its logs, GPX tracks, recorded CAN frames, device logs and backup copies from the SD card; your own files on the card stay. The key of its encrypted backups is erased too: a backup you kept opens only with its key file afterwards. Files are deleted, not overwritten: erase the card in a computer if it leaves with the device.")),
+    nocard,
+    h("div",{class:"help",style:"margin-bottom:6px"},'Type "factory-reset" to confirm.'),inp);
+  cb.onchange=()=>{kept.textContent=cb.checked?"":" The SD card is kept.";nocard.style.display=cb.checked&&!(sd&&sd.state==="mounted")?"block":"none";};
+  modal({title:"Factory reset",body,actions:[{label:"Cancel",fn:()=>res(null)},{label:"Factory Reset",kind:"danger",fn:()=>res({full:cb.checked})}]});
+  const ok=$("#modal-root .acts button.danger");
+  if(ok){ok.disabled=true;inp.oninput=()=>{ok.disabled=inp.value.trim()!=="factory-reset";};}
+  setTimeout(()=>inp.focus(),30);
+});}
 /* the ECU a row addresses by itself (its init sets the request header):
    "ECU 58" for 18DA58F1, "ECU 7E0" on 11-bit ids; "" for a row asked of
    every ECU */
@@ -5213,6 +5637,7 @@ async function refreshSettingsList(){const list=await tryGet("/api/settings");if
 async function restartNow(){try{await api("/api/restart",{method:"POST"});}catch(e){if(e&&e.status===409){toast(e.message,"err");return;}}expectReboot("Restarting");}
 function expectReboot(reason="Rebooting"){conn.rebootUntil=Date.now()+95000;setConn("reboot",reason+", waiting for the device…");}
 async function ping(){
+  if($("#login"))return; /* the login form is up: nothing is asked behind it */
   try{const st=await api("/api/status");conn.status=st;
     conn.wifi=await tryGet("/api/wifi/status");
     paintApWarn();paintNlBar();paintSdBar();paintVehBar();
@@ -5364,6 +5789,7 @@ const LABELS={
   /* fw_update (2026-10-18) */
   "fw_update.enabled":"Check for updates automatically","fw_update.channel":"Release channel","fw_update.check_interval_h":"Check every (hours)",
   "fw_update.base_url":"Release list address","fw_update.cert_set":"Certificate set for the release list",
+  "fw_update.developer_mode":"Developer mode",
   /* wifi_manager */
   "wifi_manager.mode":"WiFi mode",ap_ssid:"AP network name (SSID)",ap_password:"AP password",ap_auth:"AP security",
   ap_ip:"AP IP address",ap_channel:"AP channel",ap_bandwidth:"AP bandwidth",ap_hidden:"Hide AP network",
@@ -5429,7 +5855,7 @@ const LABELS={
   tester_present_ms:"Tester-present interval (ms)","uds_manager.exclusive":"Exclusive bus at boot","j2534_server.exclusive":"Exclusive bus at boot","script_engine.exclusive":"Exclusive bus for scripts",
   /* log_manager / log_sinks */
   level:"Log level",console_enabled:"Console output",ring_enabled:"Keep log ring",
-  tcp_enabled:"TCP sink",tcp_port:"TCP port",udp_enabled:"UDP sink",udp_host:"UDP host",udp_port:"UDP port",ws_enabled:"WebSocket sink",
+  tcp_enabled:"TCP sink",tcp_port:"TCP port",tcp_allow_lan:"TCP sink on every network",udp_enabled:"UDP sink",udp_host:"UDP host",udp_port:"UDP port",ws_enabled:"WebSocket sink",
   file_enabled:"File sink (SD card)",file_max_kb:"File max size (KB)",file_keep:"Files kept",file_flush_s:"File flush interval (s)",
   /* mqtt_can */
   pub_topic:"Publish topic",sub_topic:"Subscribe topic",qos:"QoS",allow_rx:"Allow receiving frames",allow_tx:"Allow transmitting frames",
@@ -5437,7 +5863,7 @@ const LABELS={
   /* led / rtc / battery / button / http / cmdline / usb_acm_cli */
   idle_mode:"Idle LED",idle_r:"Idle red",idle_g:"Idle green",idle_b:"Idle blue",
   sntp:"Sync time from the internet (SNTP)",ntp_server:"NTP server",ntp_server2:"Backup NTP server",sync_interval_h:"Sync interval (h)",
-  poll_s:"Poll interval (s)",hold_s:"Hold to reset (s)",auth_enabled:"Require a password",auth_password:"Web password",
+  poll_s:"Poll interval (s)",hold_s:"Hold to reset (s)",auth_enabled:"Require a password",
   uart:"UART console","usb_acm_cli.gps":"USB GPS receiver","usb_acm_cli.console":"ESPNetLink console over USB",
   /* config_backup (issue #979, 2026-10-11) */
   "config_backup.auto_copy":"Keep the copies up to date",
@@ -5449,8 +5875,9 @@ const HELP={
   /* fw_update (2026-10-18) */
   "fw_update.enabled":"The device reads the MeatPi release list 90 s after it is online and then on the interval, and shows what is new here and in Home Assistant. Nothing installs by itself. Off: Check now and Update still work.",
   "fw_update.channel":"Stable is what everyone gets. Beta sees release candidates too, alfa every test build. A channel never offers a downgrade.",
-  "fw_update.base_url":"Where the release list lives. The default is the MeatPi repository on GitHub; a test server needs a certificate set below, or an http:// address.",
+  "fw_update.base_url":"Where the release list lives: an https:// address. The default is the MeatPi repository on GitHub; a test server needs a certificate set below. A plain http:// address is kept but not used: WiCAN checks for updates over https only.",
   "fw_update.cert_set":"A certificate set (System > Certificates) that signs a private release server. Empty: the built-in certificate bundle.",
+  "fw_update.developer_mode":"Accept a firmware file that MeatPi did not sign in Manual update below. For a firmware you built yourself. Updates from the release list are always checked, and a factory reset switches this off.",
   /* usb_acm_cli v2 (issue #978, 2026-10-11): a receiver is read by default; the console switch is the dongle's */
   "usb_acm_cli.gps":"Reads a GPS receiver plugged into the USB connector (NMEA, a u-blox for one): position, speed, heading and altitude join the vehicle data, Home Assistant and the dashboard. On by default: a receiver is read the moment it is plugged in. Off: a receiver on the connector is ignored.",
   "usb_acm_cli.console":"Lets WiCAN talk to the dongle's own console over the cable: the Dongle console tab, the acm console command, the acm bridge endpoint and a GPS poll of the dongle every 5 s in USB Ethernet mode. A USB GPS receiver does not need this.",
@@ -5478,7 +5905,7 @@ const HELP={
   sta_max_retry:"-1 = keep retrying forever.",
   ap_channel:"Only used while no station is connected: in Access point + Station the AP follows the station's channel.",
   wifi_ram_profile:"Lean frees ~14 KB of internal RAM at no measured throughput cost: recommended when WiFi and Bluetooth run together.",
-  passkey:"The 6-digit code a phone must enter when pairing. Not shown once stored: leave it blank to keep it, type a new one to replace it.",
+  passkey:"The 6-digit code a phone must enter when pairing. Not shown once stored: leave it blank to keep it, type a new one to replace it. A new code unpairs every phone: each one pairs again with it. 123456, the factory code, is not accepted while Bluetooth is on.",
   sleep_mv:"The device sleeps once the battery stays below this voltage for the sleep delay.",
   wake_mv:"The device wakes once the battery has stayed above this voltage for the wake-up delay. Keep it above the sleep voltage; a wider gap stops a battery that only rests high from waking it. Quick Setup measures both on your car.",
   wake_delay_ms:"How long the battery must stay above the wake-up voltage before the device wakes: 0.1 to 5 s. Longer ignores short spikes such as a door light or a remote unlock; shorter wakes faster.",
@@ -5506,6 +5933,7 @@ const HELP={
   routes:"Destination networks that go through the tunnel, comma separated in CIDR form, e.g. 10.66.0.0/24, 192.168.1.0/24. Include the tunnel's own network. Everything else uses the normal connection; Route all traffic (under Show advanced) sends everything through the tunnel instead.",
   default_route:"Send all internet traffic through the tunnel, not only the allowed IPs.",
   allow_lan:"Reachable from any network the WiCAN is on, not only its own AP / USB link.",
+  tcp_allow_lan:"The TCP sink sends the log to whoever connects and asks for no password. Off: it answers only a computer on the WiCAN's own WiFi or on its USB port. On: the devices of your home network and of your VPN can read the log too.",
   silent:"Receive only: the WiCAN never acknowledges frames on the bus.",
   "can_manager.baud":"The WiCAN always listens first and only talks once it has read frames at this bit rate. Automatic takes the bit rate from the traffic; on a bus that stays silent until asked, choose the bit rate yourself, or let the tool state it: a J2534 tester's connect and an slcan client's S command set the rate while nothing has been read.",
   "j1939.enabled":"Reads the SAE J1939 network of trucks, buses and machines on the CAN interface above (it must be on): the parameter groups the controllers broadcast, their trouble codes (DM1), the VIN.",
@@ -5580,7 +6008,7 @@ const PLACEHOLDER={
   client_id:"optional",topic_prefix:"optional",can_filter:"7E8",can_mask:"7FF",address:"10.0.0.2",routes:"10.66.0.0/24, 192.168.1.0/24",
   udp_host:"192.168.1.10",vehicle:"No profile loaded",std_init:"ATSP6;",custom_init:"optional AT chain",specific_init:"optional AT chain",
   dtc_init:"optional AT chain",dtc_rxheader:"7E8",dtc_uds_txid:"7E0",dtc_uds_rxid:"7E8",pub_topic:"~/can/rx",sub_topic:"~/can/tx",
-  ca_file:"optional",auth_password:"8+ characters",
+  ca_file:"optional",
 };
 const dictGet=(m,comp,key)=>(comp?m[comp+"."+key]:undefined)??m[key];
 const fieldLabel=(key,comp)=>dictGet(LABELS,comp,key)||flabel(key);
@@ -5737,8 +6165,12 @@ async function settingsForm(component,keys,opts={}){
     const v=vis?vis(values):null;
     const show=k=>(!v||v.includes(k));
     let anyAdv=false;
+    /* a row a card spliced in between the fields is judged here like a field (the logger card names its
+       filter rows in opts.visible), unless its card shows and hides it by itself and says so with
+       data-own (the Bluetooth card's notes): judged here, such a note vanished when Show advanced was
+       toggled, or showed without a reason while every key is visible (2026-12-04, probe_blekey.mjs) */
     rows.forEach(r=>{const k=r.dataset.key;
-      if(k==="__advtoggle")return;
+      if(k==="__advtoggle"||r.dataset.own)return;
       const isAdv=adv.has(k);
       if(isAdv&&show(k))anyAdv=true;
       r.style.display=(show(k)&&(!isAdv||advOn))?"":"none";});
@@ -6445,7 +6877,14 @@ const BR_MAX=6; /* BRIDGE_MANAGER_MAX_BRIDGES */
    one-shot pre-filled row (BR_PREFILL). */
 let BR_PREFILL=null;
 const brProtoForPort=port=>Number(port)===3333?"slcan":Number(port)===23?"gvret":"raw";
-const brRowForServer=s=>({iface:"can",conn:s.proto==="udp"?"udp":"tcp",port:Number(s.port),translator:brProtoForPort(s.port),enabled:true});
+const brRowForServer=s=>({iface:"can",conn:s.proto==="udp"?"udp":"tcp",port:Number(s.port),translator:brProtoForPort(s.port),enabled:true,lan:!!s.allow_lan});
+/* Who a TCP or UDP port answers (2026-12-04, socket_manager's allow_lan): a
+   port asks for no password, so from the factory it answers WiCAN's own
+   access point and its USB link only; the row's "Reachable from" opens the
+   home network and the VPN. A row keeps what its server says; a row that
+   never had a server (a new one) leaves the choice to the device (off). */
+const BR_REACH=[["0","WiCAN's own WiFi and USB"],["1","Every network WiCAN is on"]];
+const REACH_INFO="A TCP or UDP port asks for no password, because an OBD app cannot send one. So a port answers only a phone or computer that is connected to WiCAN's own WiFi (its access point) or to its USB port. Choose \"Every network WiCAN is on\" to let the devices of your home network and of your VPN use the port too. Do that only on a network you trust: everyone on it can then send requests to the car through this port.";
 function brOpenForServer(s){BR_PREFILL=brRowForServer(s);location.hash="#/settings/connections";}
 const brOrphans=(servers,bridges)=>servers.filter(s=>s.enabled&&!bridges.some(b=>b.enabled!==false&&(b.a===s.name||b.b===s.name)));
 const brWhere=s=>s.name+" ("+String(s.proto||"tcp").toUpperCase()+" "+s.port+")";
@@ -6476,6 +6915,9 @@ const CANIDS_INFO="List the CAN IDs this connection should get; leave it empty t
 async function bridgesCard(){
   const[bm,sm,wm]=await Promise.all(["bridge_manager","socket_manager","websocket_manager"].map(c=>api("/api/settings/"+c)));
   [bm,sm,wm].forEach(o=>{delete o.degraded;delete o.pending_reboot;});
+  /* what the device holds, before the staged edits are laid over it: an edit
+     that is taken back is measured against this (2026-12-04) */
+  const held={bridge_manager:JSON.stringify(bm.bridges||[]),socket_manager:JSON.stringify(sm.servers||[]),websocket_manager:JSON.stringify(wm.channels||[])};
   /* edits staged but not yet submitted stay visible across a re-render
      (the shortcut from the Socket servers card relies on it, 2026-10-16) */
   [["bridge_manager",bm],["socket_manager",sm],["websocket_manager",wm]].forEach(([c,o])=>{const p=store.pending.get(c);if(p)Object.assign(o,p);});
@@ -6487,6 +6929,16 @@ async function bridgesCard(){
      (the endpoint its row names does not exist on this device) */
   const live=await tryGet("/api/bridges");
   const reasonOf=name=>{const x=live&&(live.bridges||[]).find(b=>b.name===name);return x&&x.up===false&&x.reason?x.reason:"";};
+  /* how often a row's port refused somebody who was not on WiCAN's own WiFi or
+     USB since the last restart (/api/sockets, stats.refused_lan, 2026-12-04):
+     the row says so, where its "Reachable from" is */
+  const sock=await tryGet("/api/sockets");
+  const refusedOf=r=>{const x=sock&&(sock.servers||[]).find(s=>s.proto===r.conn&&Number(s.port)===Number(r.port));return x&&x.stats&&x.stats.refused_lan||0;};
+  /* a row's "Reachable from": its own word once it has one, else what the
+     server on its port is set to (a row just added on a port that exists), else
+     the default of a new server: WiCAN's own WiFi and USB */
+  const samePort=(a,b)=>a.conn===b.conn&&Number(a.port)===Number(b.port);
+  const lanOf=r=>r.lan!==undefined?!!r.lan:!!(servers.find(s=>s.proto===r.conn&&Number(s.port)===Number(r.port))||{}).allow_lan;
   /* A row whose connection side is a jack the device does not have (a server
      or channel renamed or removed under it, a name typed under All Settings):
      the name the card itself gives a TCP/UDP server (tcp3300, udp3333) is read
@@ -6505,7 +6957,7 @@ async function bridgesCard(){
     /* can_ids (2026-11-30): the row's list of CAN IDs travels with the row: a row that is
        read here and written back by compile() must not lose it */
     const r={name:b.name,iface,translator:b.translator||"raw",enabled:b.enabled!==false,can_ids:b.can_ids||""};
-    if(sv){r.conn=sv.proto==="udp"?"udp":"tcp";r.port=sv.port;}
+    if(sv){r.conn=sv.proto==="udp"?"udp":"tcp";r.port=sv.port;r.lan=!!sv.allow_lan;}
     else if(ch){r.conn="ws";r.path=ch.path;}
     else if(conn==="ble")r.conn="ble";
     else if(conn==="usb_obd")r.conn="usb";
@@ -6547,6 +6999,12 @@ async function bridgesCard(){
             s.name=name;s.proto=r.conn;s.port=port;}
         }
         s.enabled=s.enabled||r.enabled;jack=s.name;
+        /* the row's "Reachable from", written only where the server says
+           something else: a slot taken over from a server that was switched
+           off must not keep that server's answer under a row that shows the
+           default */
+        const want=lanOf(r);
+        if(!!s.allow_lan!==want)s.allow_lan=want;
       }else if(r.conn==="ws"){
         const path=String(r.path||"");
         if(!/^\/ws\/[\w./-]{1,26}$/.test(path)){errs.push(label+": WebSocket path must start with /ws/ (max 31 chars).");return;}
@@ -6587,11 +7045,16 @@ async function bridgesCard(){
         h("button",{class:"btn sm","data-orphan":s.name,type:"button",style:"margin-left:6px",onclick:()=>{if(rows.length+passthru.length>=BR_MAX)return toast("Max "+BR_MAX+" connections","err");rows.push(brRowForServer(s));edit();}},
           ic("plus"),"Add a CAN bus connection on "+String(s.proto||"tcp").toUpperCase()+" "+s.port+" ("+brProtoForPort(s.port)+")"))));
     if(c.errs.length||!touched)return;
-    if(JSON.stringify(c.bridges)!==JSON.stringify(bm.bridges||[]))store.stage("bridge_manager",{bridges:c.bridges});
+    /* a list that is what the device holds again is taken out of the stage:
+       until 2026-12-04 an edit that was taken back stayed staged, so a port
+       switched to "Every network" and back was still opened by the Submit
+       while its row showed the opposite */
+    const put=(comp,now,val)=>{if(JSON.stringify(now)!==held[comp])store.stage(comp,val);else if(store.pending.has(comp))store.unstage(comp);};
+    put("bridge_manager",c.bridges,{bridges:c.bridges});
     /* the whole object: a PUT replaces it, and the servers alone would put
        every other key of the component back to its default (2026-11-18) */
-    if(JSON.stringify(c.srv)!==JSON.stringify(servers))store.stage("socket_manager",{...sm,servers:c.srv});
-    if(JSON.stringify(c.chn)!==JSON.stringify(channels))store.stage("websocket_manager",{channels:c.chn});
+    put("socket_manager",c.srv,{...sm,servers:c.srv});
+    put("websocket_manager",c.chn,{channels:c.chn});
   }
   function rowBox(r,i){
     const sel=(opts,cur,cb,key)=>h("select",{"data-sel":key,onchange:e=>{cb(e.target.value);edit();}},...opts.map(([v,l])=>h("option",{value:v,selected:v===cur},l)));
@@ -6609,6 +7072,10 @@ async function bridgesCard(){
     const detail=h("div",{class:"brdetail"});
     if(r.conn==="tcp"||r.conn==="udp")detail.append(fld("Port",
       h("input",{type:"number","data-port":"",min:1,max:65535,value:r.port??"",style:"max-width:110px",onchange:e=>{r.port=Number(e.target.value);edit();}})));
+    if(r.conn==="tcp"||r.conn==="udp")detail.append(fld("Reachable from",
+      h("span",{style:"display:inline-flex;align-items:center;gap:4px"},
+        /* one port has one answer: a second row on the same port follows */
+        sel(BR_REACH,lanOf(r)?"1":"0",v=>{rows.forEach(x=>{if(x===r||samePort(x,r))x.lan=v==="1";});},"lan"),infoBtn("About who can reach this port","Reachable from",REACH_INFO))));
     if(r.conn==="ws")detail.append(fld("Path",
       h("input",{class:"mono","data-path":"",value:r.path||"",placeholder:"/ws/mybridge",style:"max-width:200px",onchange:e=>{r.path=e.target.value;edit();}})));
     if(r.iface==="can")detail.append(fld("Protocol",
@@ -6636,11 +7103,13 @@ async function bridgesCard(){
       }
     }
     const why=r.missing?"":reasonOf(r.name);
+    const kept=(r.conn==="tcp"||r.conn==="udp")&&!lanOf(r)?refusedOf(r):0;
     return h("div",{"data-row":r.name||"new","data-missing":r.missing||"",style:"border:1px solid var(--border);border-radius:9px;padding:10px 12px;background:var(--surface-2)"},
       line1,detail.childNodes.length?detail:null,idsBox,
       r.missing?h("div",{style:"margin-top:8px"},banner("warn","alert",h("b",{},r.missing+" does not exist on this device. "),
         "The server this connection used was renamed or removed. Submit re-creates it as "+String(r.conn).toUpperCase()+" "+r.port+", or remove the connection.")):null,
-      why?h("div",{class:"help",style:"margin-top:6px"},"Not running since the last restart: "+why+"."):null);
+      why?h("div",{class:"help",style:"margin-top:6px"},"Not running since the last restart: "+why+"."):null,
+      kept?h("div",{class:"help","data-lan-refused":String(kept),style:"margin-top:6px"},kept+(kept===1?" attempt":" attempts")+" to reach this port from another network "+(kept===1?"was":"were")+" refused since the last restart. To let other networks use this port, set Reachable from to \"Every network WiCAN is on\"."):null);
   }
   function refresh(){
     listEl.replaceChildren(
@@ -6849,7 +7318,7 @@ PAGES.settings=async(view,sub)=>{
         visible:st=>!st.enabled?["enabled"]:(st.ble_ram_profile==="custom"?null:keys.filter(k=>!BLE_KNOBS.includes(k))),
         onDirty:()=>leanSync()});
       const leanNote=note("","Lean runs legacy advertising on the 1M PHY, one phone at a time. Choose Full for 2M, coded PHY or extended advertising.");
-      leanNote.dataset.key="ble_lean_note";
+      leanNote.dataset.key="ble_lean_note";leanNote.dataset.own="1";
       const rowOf=k=>rows.find(r=>r.dataset&&r.dataset.key===k);
       const advRow=rowOf("advertising");
       if(advRow)rows.splice(rows.indexOf(advRow)+1,0,leanNote);
@@ -6859,13 +7328,40 @@ PAGES.settings=async(view,sub)=>{
       const bmv=await api("/api/settings/bridge_manager").catch(()=>null);
       const bleBridged=()=>!!(bmv&&(bmv.bridges||[]).some(b=>b.enabled&&(b.a==="ble"||b.b==="ble")));
       const bridgeNote=note("warn",["No connection carries the Bluetooth data pipe, so an OBD app that pairs gets no answer. Add one on the ",h("a",{href:"#/settings/connections"},"Connections page")," (OBD chip to Bluetooth (BLE))."]);
-      bridgeNote.dataset.key="ble_bridge_note";
+      bridgeNote.dataset.key="ble_bridge_note";bridgeNote.dataset.own="1";
       const enRow=rowOf("enabled");
       if(enRow)rows.splice(rows.indexOf(enRow)+1,0,bridgeNote);
+      /* the passkey rule and the pairing guard (2026-12-04, the EU cybersecurity list's item A7; GET /api/ble).
+         The settings serve the passkey as null, so the device says whether the stored one is the factory one. A
+         save with Bluetooth on and that passkey is refused by the device: the note says so before the Submit and
+         offers a random one (100000 to 999999, so no leading zero is lost on the way to the phone) */
+      let bst=await tryGet("/api/ble");
+      const keyRow=rowOf("passkey");
+      const newKey=()=>{const a=new Uint32Array(1);let n;
+        do{crypto.getRandomValues(a);n=100000+a[0]%900000;}while(a[0]>=4294800000||n===123456);return n;};
+      const keyNote=note("warn",["Bluetooth needs a passkey of your own. 123456 is the factory passkey, and WiCAN does not accept it: type another 6-digit number, or take a random one. The phone asks for it when it pairs.",
+        h("div",{class:"rowflex",style:"justify-content:flex-end;margin-top:6px"},
+          h("button",{class:"btn sm",type:"button","data-act":"ble-suggest",onclick:()=>{bv.passkey=newKey();rows.load();store.stage("ble_manager",bv);leanSync();}},"Suggest a passkey"))]);
+      keyNote.dataset.key="ble_key_note";keyNote.dataset.own="1";
+      /* failed pairings in a row cost a growing wait (ble_manager/README.md "The pairing guard"); a phone that is
+         paired already is not kept out, and the owner lifts the wait here */
+      const guardNote=note("warn","");
+      guardNote.dataset.key="ble_guard_note";guardNote.dataset.own="1";
+      if(keyRow)rows.splice(rows.indexOf(keyRow)+1,0,keyNote,guardNote);
+      const waitTxt=s=>s<90?s+" s":s<5400?Math.round(s/60)+" min":Math.round(s/3600)+" h";
+      const paintGuard=()=>{const n=(bst&&bst.pair_failed)||0,wt=(bst&&bst.pair_wait_s)||0;
+        guardNote.replaceChildren(ic("alert"),h("span",{},n+" pairing attempts in a row have failed: a wrong passkey, or a pairing that was not finished. "+(wt>0?"WiCAN listens to a new pairing again in "+waitTxt(wt)+". ":"")+"A phone that is already paired connects as before.",
+          wt>0?h("div",{class:"rowflex",style:"justify-content:flex-end;margin-top:6px"},
+            h("button",{class:"btn sm",type:"button","data-act":"ble-pair-reset",onclick:async()=>{
+              try{await api("/api/ble/pairing/reset",{method:"POST"});toast("A new phone can pair now");}catch(e){toast("Not lifted: "+e.message,"err");}
+              bst=await tryGet("/api/ble");paintGuard();leanSync();}},"Allow pairing now")):null));};
+      paintGuard();
       leanSync=()=>{const lean=String(bv.ble_ram_profile||"lean")==="lean";
         if(lean&&(bv.advertising!=="legacy"||bv.phy!=="1m")){bv.advertising="legacy";bv.phy="1m";rows.load();store.stage("ble_manager",bv);}
         for(const k of["advertising","phy"]){const r=rowOf(k);const s=r&&r.querySelector("select");if(s)s.disabled=lean;}
         leanNote.style.display=(lean&&bv.enabled)?"":"none";
+        keyNote.style.display=(bv.enabled&&(Number(bv.passkey)===123456||(bv.passkey==null&&bst&&bst.passkey_factory)))?"":"none";
+        guardNote.style.display=(bv.enabled&&bst&&(bst.pair_failed||0)>=3)?"":"none";
         bridgeNote.style.display=(bv.enabled&&bmv&&!bleBridged())?"":"none";};
       leanSync();
       return rows;};
@@ -9550,9 +10046,9 @@ PAGES.system=async(view,sub)=>{
       histBtn,
       h("button",{class:"btn sm",title:"Start over with the first-run wizard: nothing is deleted by itself",onclick:()=>{location.hash="#/setup";}},ic("sparkles"),"Run Quick Setup again"),
       h("button",{class:"btn sm danger",onclick:async()=>{
-        const c=await promptModal('Type "factory-reset" to confirm: erases all settings and everything stored on WiCAN (vehicles, databases, scripts, the dashboard, certificates, the backup copy on the flash). The SD card is kept.');
-        if(c!=="factory-reset")return;
-        try{await api("/api/settings/factory_reset",{method:"POST",body:{confirm:"factory-reset"}});expectReboot("Factory reset");}
+        const c=await factoryResetDialog(await tryGet("/api/sdcard"));
+        if(!c)return;
+        try{await api("/api/settings/factory_reset",{method:"POST",body:c.full?{confirm:"factory-reset",full:true}:{confirm:"factory-reset"}});expectReboot("Factory reset");}
         catch(e2){toast(e2.message,"err");}}},"Factory Reset")),histEl));
   /* the OBD chip and the CAN self-test cards (issue #1023, 2026-10-28): from
      the on-demand chunk web/diag.js, right after the Maintenance card, which
@@ -9597,7 +10093,14 @@ PAGES.system=async(view,sub)=>{
     msg.textContent="Uploading…";
     try{await new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open("POST",API+"/api/ota/upload");
       x.upload.onprogress=e=>{if(e.lengthComputable){const pc=(e.loaded/e.total*100);bar.style.width=pc.toFixed(0)+"%";msg.textContent="Flashing... "+pc.toFixed(0)+"%";}};
-      x.onload=()=>x.status<400?res():rej(new Error("HTTP "+x.status));x.onerror=()=>rej(new Error("network error"));
+      /* the device says why it refused a file (2026-12-04): its own words,
+         and for a file without MeatPi's signature (`signature` in the
+         answer) where the owner allows one */
+      x.onload=()=>{if(x.status<400)return res();
+        let why="HTTP "+x.status;
+        try{const j=JSON.parse(x.responseText);if(j.error)why=j.error+(j.signature?". To install a firmware you built yourself, switch on Developer mode in the update settings above.":"");}catch(_){}
+        rej(new Error(why));};
+      x.onerror=()=>rej(new Error("network error"));
       x.setRequestHeader("Content-Type","application/octet-stream");x.send(picked);});
       bar.style.width="100%";bar.style.background="var(--success)";msg.textContent="Complete, verifying and rebooting";
       expectReboot("Installing firmware");}
@@ -10550,6 +11053,66 @@ async function socketServersFoot(vals){
    here makes a token: an app asks for its own. No row at all when the device
    does not answer the list (the page in front of a firmware without the
    routes). */
+/* Web server (All Settings): the admin password itself (2026-12-04). It is
+   no setting any more: the device keeps a salted hash in a record of its own,
+   and a new password holds at once, without Submit and without a restart
+   (POST /api/auth/password). While a password is asked for, the current one
+   is asked again here. A new password signs every app and every other
+   browser out. No row in front of a firmware without the route. */
+function passwordDialog(st){return new Promise(res=>{
+  const root=$("#modal-root");
+  const close=v=>{root.classList.remove("on");root.replaceChildren();root.onclick=null;res(v);};
+  const fld=(ac,label)=>h("input",{type:"password",autocomplete:ac,"aria-label":label});
+  const cur=fld("current-password","Current password"),nw=fld("new-password","New password"),rep=fld("new-password","New password again");
+  const min=st.min_length||8;
+  const note=h("div",{class:"pwnote",role:"alert"});
+  const btn=h("button",{class:"btn pri",type:"submit"},st.password_set?"Change password":"Set password");
+  const form=h("form",{class:"modal pwdlg",onsubmit:async e=>{
+      e.preventDefault();if(btn.disabled)return;
+      if(nw.value.length<min){note.textContent="The new password needs "+min+" characters at least.";nw.focus();return;}
+      if(nw.value!==rep.value){note.textContent="The two new passwords are not the same.";rep.focus();return;}
+      btn.disabled=true;note.textContent="";
+      let a;try{a=await authPost("/api/auth/password",{current:cur.value,new:nw.value});}
+      catch{note.textContent="WiCAN did not answer. Check the connection and try again.";btn.disabled=false;return;}
+      if(a.ok){
+        /* the device asks for the password from now on and this browser has
+           no session yet (the password was just set on an open device): log in */
+        if(a.d.required&&auth.how!=="session"){try{await authPost("/api/auth/login",{password:nw.value});}catch{}}
+        close(a.d);return;}
+      btn.disabled=false;
+      note.textContent=a.status===403&&st.required?"The current password is wrong.":a.status===429?"Too many wrong passwords from this device. Wait and try again.":(a.d.error||("HTTP "+a.status));
+      if(a.d.retry_after>0)waitOn(btn,btn.textContent.replace(/ \(\d+ s\)$/,""),a.d.retry_after);
+    }},
+    h("h3",{},st.password_set?"Change the admin password":"Set the admin password"),
+    h("p",{},"The password of this page and of the API. "+min+" characters at least. Apps that hold an app token and other browsers are signed out."),
+    h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"}),
+    st.required&&st.password_set?h("label",{},"Current password"):null,st.required&&st.password_set?cur:null,
+    h("label",{},"New password"),nw,h("label",{},"New password again"),rep,note,
+    h("div",{class:"acts"},h("button",{class:"btn",type:"button",onclick:()=>close(null)},"Cancel"),btn));
+  root.replaceChildren(form);root.classList.add("on");
+  root.onclick=e=>{if(e.target===root)close(null);};
+  setTimeout(()=>(st.required&&st.password_set?cur:nw).focus(),30);
+});}
+async function adminPasswordFoot(){
+  const first=await tryGet("/api/auth/state");
+  if(!first||typeof first.password_set!=="boolean")return null;
+  const line=h("div",{class:"help",style:"grid-column:auto","data-pwstate":""});
+  const btn=h("button",{class:"btn sm",type:"button","data-pwchange":"",onclick:async()=>{
+    const st=await tryGet("/api/auth/state");if(!st)return;
+    const done=await passwordDialog(st);if(!done)return;
+    toast(st.password_set?"Password changed":"Password set","ok");
+    await authState();paint(await tryGet("/api/auth/state")||{...st,password_set:true});
+    /* the apps were signed out: the list under this row says so */
+    const tl=$("[data-apptokens]");if(tl&&tl._reload)tl._reload();
+  }});
+  function paint(s){
+    line.textContent=s.password_set?(s.mandatory?"A password is set. It can be changed, not removed.":"A password is set."):"No password is set. “Require a password” does nothing until one is.";
+    btn.textContent=s.password_set?"Change password":"Set password";
+  }
+  paint(first);
+  return h("div",{class:"frow"},h("label",{},"Admin password"),
+    h("div",{class:"ctl",style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center"},line,btn));
+}
 async function appTokensFoot(){
   const first=await tryGet("/api/auth/tokens");
   if(!first||!Array.isArray(first.tokens))return null;
@@ -10574,10 +11137,61 @@ async function appTokensFoot(){
       :[h("div",{class:"help",style:"padding-top:9px"},"No app holds a token.")]));
   }
   paint(first);
+  /* a new admin password signs every app out: the row above asks for a fresh list */
+  list._reload=async()=>{const now=await tryGet("/api/auth/tokens");if(now&&Array.isArray(now.tokens))paint(now);};
   return h("div",{class:"frow"},
     h("label",{},h("span",{class:"rowflex",style:"gap:2px;margin-top:-4px"},"App tokens", /* the button is taller than the text: the label stays on the line of the others */
       infoBtn("About app tokens","App tokens","An app token is a key of its own that WiCAN hands to an app, such as the Home Assistant integration, so the app does not have to keep your admin password. The app asks you for the password once and exchanges it for its token; WiCAN keeps up to "+(first.cap||8)+". Revoke signs one app out, and changing the admin password signs every app out."))),
     h("div",{class:"ctl"},list));
+}
+/* ---- the security log (2026-12-04): who signed in, what was refused and what
+   was changed, as the device filed it. Read only: nothing here empties it, and
+   the device has no route that would. Every text of a record is put on the page
+   as text (a refused site's Origin is whatever that site sent). ---- */
+const SECLOG_WORDS={login:"Signed in",login_failed:"Wrong password",logout:"Signed out",token_refused:"App token refused",cross_site_refused:"Request from another site refused",ble_paired:"Bluetooth device paired",ble_pair_failed:"Bluetooth pairing failed",password:"Admin password",token_created:"App token made",token_revoked:"App token revoked",settings:"Settings changed",firmware_installed:"Firmware installed",firmware_refused:"Firmware refused",firmware_rollback:"Firmware went back to the one before",factory_reset:"Factory reset",backup_export:"Backup downloaded",backup_restore:"Backup restored",ble_passkey:"Bluetooth passkey changed",developer_mode:"Developer mode",setup:"First setup"};
+const SECLOG_WAYS={http:"over the network",ble:"over Bluetooth",console:"at the console",button:"with the button",device:"by the device itself"};
+function seclogWhat(e){
+  const w=SECLOG_WORDS[e.event];if(!w)return "Event of a newer firmware";
+  const d=e.detail||"";
+  const s=!d?w:e.event==="settings"?w+": "+niceName(d):e.event==="password"?w+" "+d:w+": "+d;
+  return e.count>1?s+", "+e.count+" times":s;
+}
+/* a record filed before the clock was set carries no time: the start it was in, and how far into it */
+function seclogWhen(e){return e.time>=1577836800?new Date(e.time*1000).toLocaleString():"before the clock was set (start "+e.boot+", "+e.uptime_s+" s in)";}
+function seclogFrom(e){return e.who?"from "+e.who:(SECLOG_WAYS[e.via]||"");}
+async function securityLogView(){
+  const r=await tryGet("/api/security/log");
+  if(!r||!Array.isArray(r.events)){toast("Could not read the security log","err");return;}
+  let cls="";
+  const list=h("div",{"data-seclist":"",style:"max-height:min(60vh,520px);overflow:auto"});
+  const seg=h("div",{class:"seg",style:"margin-bottom:10px;flex-wrap:wrap"});
+  const tabs=[["","All"],["access","Sign-ins and refusals"],["change","Changes"]].map(([k,t])=>{
+    const b=h("button",{type:"button","data-seccls":k,onclick:()=>{cls=k;paint();}},t);seg.append(b);return b;});
+  function paint(){
+    tabs.forEach(b=>b.classList.toggle("on",b.getAttribute("data-seccls")===cls));
+    const ev=r.events.filter(e=>!cls||e.class===cls);
+    list.replaceChildren(...(ev.length?ev.map((e,i)=>h("div",{"data-secrec":String(e.seq),style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 0"+(i?";border-top:1px solid var(--border)":"")},
+        h("b",{style:"font-size:13.5px;overflow-wrap:anywhere"},seclogWhat(e)),
+        h("span",{class:"help",style:"text-align:right"},seclogWhen(e)),
+        h("span",{class:"help",style:"grid-column:1/-1;overflow-wrap:anywhere"},seclogFrom(e))))
+      :[h("div",{class:"help",style:"padding:9px 0"},cls?"No record of this kind.":"No record yet.")]));
+    list.scrollTop=0;
+  }
+  paint();
+  modal({title:"Security log",body:h("div",{},seg,list),actions:[{label:"Close",kind:"pri"}]});
+  const m=$("#modal-root .modal");if(m)m.classList.add("wide");
+}
+async function securityLogFoot(){
+  const first=await tryGet("/api/security/log?limit=1");
+  if(!first||!first.counts)return null;
+  const n=(v,one,many)=>v+" "+(v===1?one:many);
+  const line=h("div",{class:"help",style:"grid-column:auto","data-secstate":""},
+    n(first.counts.access||0,"sign-in or refusal","sign-ins and refusals")+", "+n(first.counts.change||0,"change","changes"));
+  const btn=h("button",{class:"btn sm",type:"button","data-secview":"",onclick:securityLogView},"View");
+  return h("div",{class:"frow"},
+    h("label",{},h("span",{class:"rowflex",style:"gap:2px;margin-top:-4px"},"Records", /* the button is taller than the text: the label stays on the line of the others */
+      infoBtn("About the security log","Security log","WiCAN keeps a record of who signed in, what was refused and what was changed: the newest "+(first.capacity||128)+" of each kind, kept across restarts and power cuts. A record never holds a password or a token. Nothing on this page erases it; a factory reset starts it over. A request that came in over Bluetooth shows the address 127.0.0.1."))),
+    h("div",{class:"ctl",style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center"},line,btn));
 }
 /* ---- All Settings ---- */
 PAGES.allsettings=async(view)=>{
@@ -10591,9 +11205,13 @@ PAGES.allsettings=async(view)=>{
     const head=h("button",{class:"legend",style:"width:100%;border:none;background:transparent;cursor:pointer;text-align:left;padding:14px 22px",onclick:async()=>{const open=body.style.display!=="none";body.style.display=open?"none":"block";head.querySelector(".chev").textContent=open?"▾":"▴";if(!open&&!loaded){loaded=true;body.replaceChildren(loading());try{
         let foot=null;const opts={};
         if(c.name==="socket_manager"){opts.values=await api("/api/settings/socket_manager");foot=await socketServersFoot(opts.values);opts.onDirty=()=>foot.paint();}
-        if(c.name==="http_server_manager")foot=await appTokensFoot(); /* the apps that hold an app token, under the password */
-        const rows=await settingsForm(c.name,null,opts);body.replaceChildren(...(rows.length?rows:[h("div",{class:"empty"},"no configurable fields")]));
-        if(foot)body.append(foot);}catch(e){body.replaceChildren(banner("crit","alert",e.message));}}}},
+        let foot2=null;
+        if(c.name==="http_server_manager"){foot=await adminPasswordFoot();foot2=await appTokensFoot();} /* the password itself, and the apps that hold an app token under it */
+        if(c.name==="security_log")foot=await securityLogFoot(); /* what the log holds: a count and a list to read */
+        /* where the password is mandatory its switch has no say: not shown */
+        if(c.name==="http_server_manager"&&auth.mandatory)opts.hide=["auth_enabled"];
+        const rows=await settingsForm(c.name,null,opts);body.replaceChildren(...(rows.length||foot?rows:[h("div",{class:"empty"},"no configurable fields")]));
+        if(foot)body.append(foot);if(foot2)body.append(foot2);}catch(e){body.replaceChildren(banner("crit","alert",e.message));}}}},
       h("h3",{},niceName(c.name)),c.degraded?chip("check settings","crit"):null,c.pending_reboot?chip("restart pending","warn"):null,
       h("span",{class:"grow"}),h("code",{style:"color:var(--text-3);font-size:11px"},c.name),h("span",{class:"chev",style:"color:var(--text-3)"},"▾"));
     acc.append(h("div",{class:"section"},head,body));
@@ -10601,10 +11219,18 @@ PAGES.allsettings=async(view)=>{
   return null;
 };
 /* ============================================================ BOOT */
-const NICE={fw_update:"Firmware updates",wifi_manager:"Wi-Fi",ble_manager:"Bluetooth",mqtt_manager:"MQTT",autopid:"AutoPID",vpn_manager:"VPN",data_logger:"Logger",sleep_manager:"Power saving",event_manager:"Automation rules",can_manager:"CAN bus",j2534_server:"J2534",usb_host_manager:"USB",led_manager:"LED",socket_manager:"Socket servers",bridge_manager:"Bridges",websocket_manager:"WebSocket channels",script_engine:"Scripts",obd_chip:"OBD chip",battery_monitor:"Battery",imu_manager:"Motion (IMU)",rtc_manager:"Clock",mdns_manager:"mDNS",cert_manager:"Certificates",usb_acm_cli:"USB serial (GPS receiver, ESPNetLink console)",espnetlink:"ESPNetLink",uds_manager:"UDS",interface_manager:"Radio arbitration",dev_status_manager:"Status flags",external_storage:"SD card",filesystem:"Filesystem",restart_tracker:"Restart tracking",log_manager:"Logging",cmdline_manager:"Console",ha_webhooks:"Home Assistant",data_destinations:"Data destinations",mqtt_can:"CAN over MQTT",http_server_manager:"Web server",obd_gate:"OBD gate",iperf_manager:"iPerf (throughput test)",log_sinks:"Log sinks",button_manager:"Button"};
+const NICE={fw_update:"Firmware updates",wifi_manager:"Wi-Fi",ble_manager:"Bluetooth",mqtt_manager:"MQTT",autopid:"AutoPID",vpn_manager:"VPN",data_logger:"Logger",sleep_manager:"Power saving",event_manager:"Automation rules",can_manager:"CAN bus",j2534_server:"J2534",usb_host_manager:"USB",led_manager:"LED",socket_manager:"Socket servers",bridge_manager:"Bridges",websocket_manager:"WebSocket channels",script_engine:"Scripts",obd_chip:"OBD chip",battery_monitor:"Battery",imu_manager:"Motion (IMU)",rtc_manager:"Clock",mdns_manager:"mDNS",cert_manager:"Certificates",usb_acm_cli:"USB serial (GPS receiver, ESPNetLink console)",espnetlink:"ESPNetLink",uds_manager:"UDS",interface_manager:"Radio arbitration",dev_status_manager:"Status flags",external_storage:"SD card",filesystem:"Filesystem",restart_tracker:"Restart tracking",log_manager:"Logging",cmdline_manager:"Console",ha_webhooks:"Home Assistant",data_destinations:"Data destinations",mqtt_can:"CAN over MQTT",http_server_manager:"Web server",obd_gate:"OBD gate",iperf_manager:"iPerf (throughput test)",log_sinks:"Log sinks",button_manager:"Button",security_log:"Security log"};
 const HIDE=new Set(["main_bench"]);
 function niceName(n){return NICE[n]||n.replace(/_manager$/,"").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());}
 async function boot(){
+  /* before anything else: does the device ask for a password, and has this
+     browser logged in? Not logged in: the login form and nothing behind it */
+  await authState();
+  $("#logoutbtn").onclick=logout;
+  /* a device that is not set up answers its setup form and nothing else */
+  if(auth.known&&auth.setup){setupShow();return;}
+  if(authFirst()){firstShow();return;}
+  if(auth.known&&auth.required&&!auth.in){loginShow();return;}
   const[list,info]=await Promise.all([tryGet("/api/settings"),tryGet("/api/info")]);
   conn.settings=(list&&list.components)||[];
   conn.info=info||{}; /* device_id / model / fw: /api/status has no id */
@@ -14197,6 +14823,9 @@ PAGES.__backup={cards,restorePreview,PARTS};
    (verified, pending, rolled back; for the dongle: updated or why not), the
    wipe dialog for a release whose partition layout formats data, and the
    fw_update settings form (staged: the global Submit changes applies it).
+   Since 2026-12-04 that form carries "Developer mode" on a firmware that
+   checks the signature of an update (/api/ota/status says `signing`): the
+   owner's word that an uploaded file needs no MeatPi signature.
    Downloads go over WiFi only: on the dongle's mobile connection the card
    lists the updates and says why the buttons wait. */
 (()=>{
@@ -14208,19 +14837,22 @@ const DONGLE_JOB_TEXT={checking:"Checking the dongle release list",downloading:"
   pending_verify:"Checking the dongle's new firmware",verified:"Dongle updated",failed:"Dongle update failed",aborted:"Cancelled"};
 const REASON_TEXT={up_to_date:"Up to date",no_release:"The channel carries no release yet",unknown_version:"This build is not in the release list: update by hand",
   no_path:"An update exists, but it needs a stepping stone this channel does not carry",layout_serial:"Needs a USB flash from a computer",
-  layout_unknown:"The release list does not know this device's partition layout",no_manifest:"Not checked yet"};
+  layout_unknown:"The release list does not know this device's partition layout",no_manifest:"Not checked yet",
+  /* 2026-12-04: updates go over https only; a stored http address is kept and not used */
+  not_https:"The release list address is plain http, and WiCAN checks for updates over https only. Set an https address (Show advanced)."};
 const DONGLE_VERDICT_TEXT={not_present:"No ESPNetLink dongle is connected",unreachable:"The dongle is not reachable right now",
   needs_usb_flash:"This dongle firmware cannot be updated from the WiCAN PRO. Update it once over USB from a computer; later releases install from here.",
   no_manifest:"Not checked yet",up_to_date:"Up to date",layout_mismatch:"The release list does not cover this dongle's partition layout: update it over USB",
   no_path:"An update exists, but it needs a stepping stone this channel does not carry",unknown_version:"This dongle build is not in the release list"};
 const CODE_TEXT={busy:"another update job is running",busy_upload:"a firmware upload is in progress",no_network:"the device is not connected",
-  no_manifest:"check for updates first",unknown_version:"no such release",not_visible:"that release is not on the selected channel",
+  no_manifest:"check for updates first",not_https:"the release list address is plain http, and updates go over https only",unknown_version:"no such release",not_visible:"that release is not on the selected channel",
   yanked:"that release was withdrawn",needs_confirm_wipe:"the new partition layout erases data",layout_serial:"needs a USB flash",
   layout_unknown:"the partition layout is unknown to the release list",cellular_blocked:"the device is online through the mobile connection: downloads need WiFi",
   insufficient_ram:"not enough free memory right now",sha256_mismatch:"the downloaded image did not match its digest",
   wrong_product:"the image is not for this device",wrong_image:"the download is not a firmware image",image_fetch_failed:"the download broke off",
   image_not_found:"the image is not where the release list says",size_mismatch:"the server offers a file of another size",
   manifest_fetch_failed:"the release list could not be fetched",flash_failed:"the flash write failed",image_invalid:"the image did not validate",
+  bad_signature:"the downloaded image is not signed by MeatPi",
   no_slot:"no free firmware slot",image_too_large:"the image does not fit the firmware slot",
   no_dongle:"no ESPNetLink dongle is reachable",needs_usb_flash:"this dongle firmware cannot be updated from here: flash it once over USB",
   dongle_busy:"the dongle is receiving another image",dongle_rejected:"the dongle refused the image",push_failed:"the image could not be sent to the dongle",
@@ -14311,8 +14943,13 @@ async function card(){
     checkBtn.disabled=true;
     try{await post("/api/fw_update/check");toast("Checking for updates","ok");pollUntilIdle();}
     catch(e){toast(e.message,"err");checkBtn.disabled=false;}}},ic("refresh"),"Check now");
-  const settingsRows=await settingsForm("fw_update",["enabled","channel","check_interval_h","base_url","cert_set","cli"],
-    {visible:false,advanced:["base_url","cert_set"]});
+  /* developer mode exists for a firmware that checks signatures; a build
+     that names no key takes every file anyway, and the row would promise
+     something it does not do */
+  const ota=await tryGet("/api/ota/status")||{};
+  const settingsRows=await settingsForm("fw_update",
+    ["enabled","channel","check_interval_h","base_url","cert_set"].concat(ota.signing?["developer_mode"]:[],["cli"]),
+    {visible:false,advanced:["base_url","cert_set","developer_mode"]});
   let timer=null;
 
   const install=async(target,opts)=>{
