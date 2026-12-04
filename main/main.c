@@ -93,6 +93,10 @@
 #include "main_park.h"
 #include "main_safemode.h"
 #include "main_seclog.h"
+#if CONFIG_WICAN_SETUP_REQUIRED
+#include "first_setup.h"
+#include "main_setup.h"
+#endif
 #include "bridge_endpoints.h"
 #include "mqtt_can.h"
 #include "translator_gvret.h"
@@ -289,6 +293,15 @@ void app_main(void)
        inbound admin surface (API/UI/WS); own-AP + USB stay open */
     (void)http_server_manager_set_request_gate(
         wifi_manager_http_request_allowed);
+#if CONFIG_WICAN_SETUP_REQUIRED
+    /* the first-use rules (items A2 and A5 of the EU cybersecurity list):
+       the admin password is mandatory, and until the first one is set the
+       page asks for it and nothing else answers. BEFORE the settings'
+       apply pass below. Off in a plain build (main/Kconfig.projbuild). */
+    http_server_manager_set_password_mandatory(true);
+    ESP_LOGI(TAG, "first-use rules on: the admin password is mandatory");
+    main_boot_init("first_setup_init", first_setup_init);
+#endif
     main_boot_init("wifi_manager_register_http", wifi_manager_register_http);
     main_boot_init("battery_monitor_register_http",
               battery_monitor_register_http);
@@ -365,6 +378,16 @@ void app_main(void)
     main_boot_init("security_log_start", security_log_start);
     main_seclog_note_start();
 
+#if CONFIG_WICAN_SETUP_REQUIRED
+    /* a device that is not set up (its access point still has the factory
+       password, the same on every device) starts no radio and no service:
+       the factory default mode INSTEAD of the start pass below (item A1 of
+       the EU cybersecurity list, main_setup.h). It ends with a restart */
+    if (main_setup_needed())
+    {
+        main_setup_run(); /* never returns */
+    }
+#endif
 
     /* the internal-RAM guard: its 10 s timer latches `internal_ram_low`
        with the heap's numbers. Never started until 2026-11-14 (the status

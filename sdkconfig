@@ -915,6 +915,13 @@ CONFIG_PARTITION_TABLE_MD5=y
 # end of WiCAN bench build
 
 #
+# WiCAN first use
+#
+# default:
+# CONFIG_WICAN_SETUP_REQUIRED is not set
+# end of WiCAN first use
+
+#
 # Compiler options
 #
 CONFIG_COMPILER_OPTIMIZATION_DEBUG=y

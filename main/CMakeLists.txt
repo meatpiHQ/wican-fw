@@ -15,6 +15,13 @@ if(CONFIG_WICAN_MQTT_BENCH_SURFACE)
     list(APPEND main_srcs "main_bench.c")
 endif()
 
+# The factory default mode (item A1 of the EU cybersecurity list) exists in a
+# build with the first-use rules only (main/Kconfig.projbuild,
+# .\build.ps1 -SetupRequired).
+if(CONFIG_WICAN_SETUP_REQUIRED)
+    list(APPEND main_srcs "main_setup.c")
+endif()
+
 idf_component_register(
     SRCS ${main_srcs}
     INCLUDE_DIRS "."
@@ -40,4 +47,5 @@ idf_component_register(
              esp_timer nvs_flash app_update spi_flash
              button_manager multipart_upload esp_wifi esp_http_server
              esp_partition esp_driver_gpio
+             first_setup
 )

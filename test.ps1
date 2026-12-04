@@ -1173,6 +1173,8 @@ function Show-Inventory {
     Write-Host '  httpauth   - the admin password (2026-11-18; a stored hash, logins, a delay and a cross-site rule since 2026-12-04): the bench switches it on and sets a password of its own by the route (no setting any more, holds without a restart), then: a request without it is 401 with the Basic prompt, with Basic or Bearer 200, a wrong one 401, the old wican_auth cookie 401; a WebSocket handshake without it is refused; a WebSocket session opened with it stays a WebSocket (the data frames used to be answered with an HTTP 401 written into the stream); a login gets the cookie wican_session, a logout ends it; a request made by another site''s page is 403; three wrong passwords are judged at once, then the address waits (429 with Retry-After), a login and a token do not; the app tokens (issue #1106, 2026-11-29): one handed out for the password and accepted as Bearer and Basic, the list without a secret, a token cannot create tokens, the same name again replaces its token, a restart asked for with the token, eight names and the ninth refused, a token revokes only itself; a change of the password by the route revokes them all and ends every other login; the password removed again (needs: rpi001; prints HTTP AUTH PASS; 49 checks, three planned restarts; a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only)'
     Write-Host '  routes     - which route answers a request (2026-12-03): the web server holds the WebSocket routes and one wildcard, http_server_manager matches the request against its own table. Every kind of answer is asked for: a route with and without a query, a specific route before the wildcard of its family, an exact path, the asset server behind the table (the page, 404), 405 for a method no route has and the session ended after it, an absolute target, three requests on one session, a WebSocket handshake with frames, 300 requests in a row; the route table as found, no restart, no new E line (needs: rpi001; prints HTTP ROUTES PASS; about 40 s; the bench only asks, it writes nothing)'
     Write-Host '  reach      - who a server without a password answers (2026-12-04, the EU cybersecurity list): a TCP or UDP server and the log tail answer the unit''s own access point and nobody else unless allow_lan / tcp_allow_lan is on. A client on the home network is closed at once, counted (refused_lan) and named in the log; a packet for the access point''s address that comes in through the station is not taken as local; a client on the unit''s own access point is answered; with the switch on the home network is answered; a version 1 settings document keeps a server that was on open and gives one that was off the new default (needs: rpi001 with sudo for ip route and nmcli, a free radio on it for the unit''s access point; prints REACH PASS; ~5 min, four planned restarts). See testing/reach.md'
+    Write-Host '  firstpw    - a firmware that makes the admin password mandatory (2026-12-04, the EU cybersecurity list): the build with the first-use rules arrives as an update on a unit that was open; the page asks for the first password and every other request is 401 until it is set; the password can be changed, not removed; the plain build back the same way (needs: .\build.ps1 AND .\build.ps1 -SetupRequired, rpi001; the unit open and on the plain build; prints FIRST PASSWORD PASS; ~3 min, three planned restarts). See testing/firstpw.md'
+    Write-Host '  factory    - the factory default mode (2026-12-04, the EU cybersecurity list): after a FACTORY RESET the build with the first-use rules brings up no radio; `setup open` on the console (the button held 5 s) opens a WPA3-only access point for one device and 3 minutes, the page takes the two passwords, `setup press` (the button) stores them; then normal use. Every part of the unit is restored from the card''s copy and the plain build put back (needs: both builds, a card in the unit, the unit''s serial console with -Port COMn, rpi001 with its two spare radios; prints FACTORY SETUP PASS; ~12 min; the reset erases the unit''s NVS). See testing/factory.md'
     Write-Host '  seclog     - the security log (2026-12-04, the EU cybersecurity list): who got in, who was turned away and what was changed, kept in two files that no route reads or deletes. One record each for a settings change, the password, wrong passwords (one record with a count), a login, a logout, an app token made, revoked and refused, another site''s request, a backup download, a file that is no firmware and a firmware upload, each with the sender''s address; the views of the route, nothing erases it, the console command, a planned restart half a second after an event, a power cut, 140 refusals that leave the change records alone (needs: .\build.ps1, the unit''s serial console with -Port COMn, the unit''s supply for one power cut; prints SECURITY LOG PASS; ~6 min, four planned restarts and one power cut; its records stay in the unit''s log). See testing/seclog.md'
     Write-Host '  nesting    - a JSON text that nests too deep (2026-12-03): the parser reads 24 levels at most (1000 before, 64 bytes of the web server task''s stack per level), a settings document may nest 12 (deeper ones made the library''s compare take twice as long per level). A 13-level document refused, texts of 25 to 15000 levels refused without costing stack, a 12-level document taken, compared at once and kept over a restart, a backup with a 13-level document refused, restore (2 planned restarts, ~2 min)'
     Write-Host '  uploadconfirm - a firmware file installed by upload is confirmed at its first start, before the OBD chip is brought up, and nothing puts the device to sleep while it is received (2026-11-21, GitHub issue #1075; it was "once it has settled" since 2026-11-18): the bench uploads build\wican-fw_obd_pro.bin to POST /api/ota/upload, reads the new slot as valid at the first status read, finds the confirm ahead of the chip''s first word in the log ring, cuts the supply inside the first minute (the same slot comes back), then lets the sleep countdown run to 22 s from its end and uploads again (the upload ends well, the unit restarts into the image) (needs: rpi001, the simulator''s supply, a unit whose bootloader can fall back; prints UPLOAD CONFIRM PASS; about 9 min with a 5 min sleep delay)'
@@ -1831,6 +1833,68 @@ try {
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
+                }
+            }
+        }
+        'firstpw' {
+            # A firmware that makes the admin password mandatory (2026-12-04,
+            # items A2 and A5 of the EU cybersecurity list). Needs BOTH builds:
+            # .\build.ps1 (build\) and .\build.ps1 -SetupRequired (build_setup\).
+            # The bench puts the build with the rules on the unit as an update,
+            # runs its legs and puts the plain build back the same way; the
+            # unit must be open and on the plain build at the start. Three
+            # planned restarts. testing/firstpw.md
+            Invoke-Stage 'the first admin password (a mandatory password)' {
+                $py = $script:BenchPy
+                $plain = & $py (Join-Path $repo 'tools\fw_bin.py') 'build'
+                if ($LASTEXITCODE -ne 0 -or -not $plain) { throw 'no plain image in build\ (.\build.ps1)' }
+                $setup = & $py (Join-Path $repo 'tools\fw_bin.py') 'build_setup'
+                if ($LASTEXITCODE -ne 0 -or -not $setup) { throw 'no image with the first-use rules in build_setup\ (.\build.ps1 -SetupRequired)' }
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                $con = Start-ConsoleTail 'firstpw'
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\wifi\first_password_bench.py" --dut 'localhost:18081' --dut-ip $DutIp --pi $BenchHost --image-setup $setup --image-plain $plain 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'firstpw' $out
+                    if (-not ($out | Select-String -Quiet '^FIRST PASSWORD PASS')) { throw 'no FIRST PASSWORD PASS (a run that died leaves the build with the rules on the unit: python tools\testbench\wifi\first_password_bench.py ... --restore-only; testing/firstpw.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                    Stop-ConsoleTail $con
+                }
+            }
+        }
+        'factory' {
+            # The factory default mode (2026-12-04, item A1 of the EU
+            # cybersecurity list). Needs BOTH builds: .\build.ps1 (build\) and
+            # .\build.ps1 -SetupRequired (build_setup\), a card in the unit (its
+            # copy is the way back) and the Pi's two spare radios. The bench
+            # puts the build with the rules on the unit as an update, makes a
+            # FACTORY RESET, runs the mode's legs, sets the unit up and restores
+            # every part from the card's copy, then puts the plain build back;
+            # the unit must be open and on the plain build at the start. The
+            # bench owns the serial console (it types `setup open` and `setup
+            # press` there): no console tail beside it. About 12 minutes. The
+            # reset erases the unit's NVS: its restart history starts anew,
+            # and pairings and app tokens are gone (the traps in the note).
+            # testing/factory.md
+            Invoke-Stage 'the factory default mode (no radio until the passwords are set)' {
+                $py = $script:BenchPy
+                if (-not ($script:Port -match '^COM\d+$')) { throw 'the factory stage needs the unit''s serial console (-Port COMn)' }
+                $plain = & $py (Join-Path $repo 'tools\fw_bin.py') 'build'
+                if ($LASTEXITCODE -ne 0 -or -not $plain) { throw 'no plain image in build\ (.\build.ps1)' }
+                $setup = & $py (Join-Path $repo 'tools\fw_bin.py') 'build_setup'
+                if ($LASTEXITCODE -ne 0 -or -not $setup) { throw 'no image with the first-use rules in build_setup\ (.\build.ps1 -SetupRequired)' }
+                if (-not (Test-Path $script:logDir)) { New-Item -ItemType Directory -Force $script:logDir | Out-Null }
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $out = & $py -u "$repo\tools\testbench\wifi\factory_setup_bench.py" --dut 'localhost:18081' --dut-ip $DutIp --pi $BenchHost --port $script:Port --image-setup $setup --image-plain $plain --logdir $script:logDir 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'factory' $out
+                    if (-not ($out | Select-String -Quiet '^FACTORY SETUP PASS')) { throw 'no FACTORY SETUP PASS (a run that died may leave the unit reset, on the build with the rules: python tools\testbench\wifi\factory_setup_bench.py ... --restore-only with the same --logdir; testing/factory.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
             }
         }

@@ -184,6 +184,31 @@ hash.
   with a `Bearer` challenge. A password or a token such a request shows is
   not looked at. `POST /api/auth/login` answers `409`.
 
+### The setup of a device that is not set up: `first_setup` registers its own routes (2026-12-04)
+
+The same build option adds the factory default mode: a device whose access
+point still has the factory password starts no radio and no service. Its
+button, held 5 s, opens a setup window: the access point (the factory
+password, WPA3 only, one station) and this server, which then answers the
+page, `GET /api/auth/state` (which says `"setup":true`) and the two routes
+below, without a login. Every other request, a WebSocket
+handshake included, gets `403 {"error":"this WiCAN is being set up: open
+its page and set its passwords","setup":true}`, whatever credential it
+shows. The two routes are registered in the mode alone. A device in normal
+use has no such path: the `GET` is the page server's 404, the `POST` the
+server's 405 (a method no route has on that path; the session is ended
+without reading a body). `first_setup/README.md` has the design.
+
+| Route | Method | Request / Response |
+|---|---|---|
+| `/api/setup/state` | GET | `{"phase":"open","left_s":174,"admin_set":false,"ap_min":8,"ap_max":63,"admin_min":8,"admin_max":64,"error":""}`: `phase` = `open` (the window waits for the passwords), `pending` (it has them and waits for a press of the button), `stored` (for 3 s, then the device restarts into normal use); `left_s` = seconds until the window closes by itself (3 min after the last request to one of these two routes, 10 min after it opened at most); `admin_set` = an admin password is stored already (a unit in use that never changed its access point password): the setup then takes the access point's password alone; `error` = why the last store failed. Reading it counts as a request |
+| `/api/setup/passwords` | POST | `{"ap_password":"...","admin_password":"..."}` → `200` the state with `"ok":true` and `"phase":"pending"`. **Nothing is stored**: the passwords wait in RAM until the button is pressed once (100 ms to 2 s), and passwords sent again replace them. `ap_password`: 8 to 63 printable ASCII characters, not the factory password; `admin_password`: 8 to 64 bytes, no control character, not the factory password, and refused when `admin_set` is true. `400 {"error":"..."}` with the reason in words for the page; `403` for a request made by another site's page |
+
+After the press the access point's password is written to the
+`wifi_manager` settings and the admin password is stored as `POST
+/api/auth/password` stores it; the device restarts and is in normal use,
+with its access point as the stored settings say.
+
 ### App tokens (2026-11-29, GitHub issue #1106)
 
 For an app that talks to a device with the admin password on (the Home

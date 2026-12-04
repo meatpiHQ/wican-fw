@@ -15,6 +15,11 @@
 #                                  # (CONFIG_WICAN_MQTT_BENCH_SURFACE). Never a
 #                                  # release image. build\ and the tracked
 #                                  # sdkconfig are not touched.
+#   .\build.ps1 -SetupRequired     # the release configuration plus the first-use
+#                                  # rules (CONFIG_WICAN_SETUP_REQUIRED: the admin
+#                                  # password is mandatory), into build_setup\.
+#                                  # build\ and the tracked sdkconfig are not
+#                                  # touched. Not together with -Bench.
 #
 # The MQTT bench surface (main\main_bench.c) is no part of a released image
 # since 2026-12-03: whoever may publish on the broker could make the unit
@@ -40,7 +45,9 @@ param(
     [string]$Flash = "",
     [switch]$Clean,
     [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed)
-    [switch]$Bench                                       # a bench build with the MQTT bench surface, into build_bench\
+    [switch]$Bench,                                      # a bench build with the MQTT bench surface, into build_bench\
+    [switch]$SetupRequired,                              # a build with the first-use rules (the admin password mandatory), into build_setup\
+    [switch]$BenchKey                                    # a build that trusts the bench PC's signing key, into build_signed\
 )
 
 $ErrorActionPreference = "Stop"
@@ -118,6 +125,20 @@ if ($Bench) {
     [System.IO.File]::WriteAllText($benchCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
     $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($benchCfg -replace '\\', '/')")
     Write-Host "build: BENCH build into $buildName\ (the MQTT bench surface is ON: never publish this image)" -ForegroundColor Yellow
+}
+if ($SetupRequired) {
+    if ($Bench) { Write-Error "-SetupRequired and -Bench are two builds: ask for one" }
+    # the same way as the bench build: its own directory, its configuration
+    # written new at every run from the tracked sdkconfig plus the one option
+    $buildName = 'build_setup'
+    $setupDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $setupDir)) { $null = New-Item -ItemType Directory $setupDir }
+    $setupCfg = Join-Path $setupDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_SETUP_REQUIRED' }
+    $cfg += 'CONFIG_WICAN_SETUP_REQUIRED=y'
+    [System.IO.File]::WriteAllText($setupCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($setupCfg -replace '\\', '/')")
+    Write-Host "build: into $buildName\ with the first-use rules ON (the admin password is mandatory: a bench without a credential gets 401 from this image)" -ForegroundColor Yellow
 }
 
 if ($Clean) {

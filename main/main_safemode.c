@@ -360,7 +360,11 @@ static void safemode_run(void)
     ap_cfg.ap.ssid_len = strlen((char *)ap_cfg.ap.ssid);
     ap_cfg.ap.channel = 6;
     ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
-    ap_cfg.ap.max_connection = 4;
+    /* one client (2026-12-04, item A6 of the EU cybersecurity list; four
+       until then): the password of this access point is public, and the
+       person recovering the unit has a hand on it. Whoever joins first
+       holds the one place; the owner who cannot join notices. */
+    ap_cfg.ap.max_connection = 1;
     ap_cfg.ap.pmf_cfg.capable = true;
 
     esp_wifi_set_storage(WIFI_STORAGE_RAM);

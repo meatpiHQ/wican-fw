@@ -276,6 +276,22 @@
     })(),
     authPosts: [],
     authGated: 0,
+    /* the factory default mode's setup window (2026-12-04): a probe presets
+       __mockPreset.setup = {phase, left_s, admin_set, error} for a device
+       that is not set up (absent = a device in normal use). While it is
+       there the mock answers as the window does: the state says `setup`,
+       /api/setup/* works, every other route is 403. The probe stands in for
+       the button: it sets setup.phase = "stored" (the press), or
+       __mockState.offline (the restart). setupPosts keeps every body sent to
+       POST /api/setup/passwords, setupGated counts the 403s, setupReads the
+       reads of the state. */
+    setup: (() => {
+      const p = (window.__mockPreset || {}).setup;
+      return p ? Object.assign({ phase: "open", left_s: 180, admin_set: false, error: "" }, p) : null;
+    })(),
+    setupPosts: [],
+    setupGated: 0,
+    setupReads: 0,
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -1026,6 +1042,41 @@
   async function handle(path, opts, full) {
     const method = ((opts && opts.method) || "GET").toUpperCase();
     const body = opts && typeof opts.body === "string" ? (() => { try { return JSON.parse(opts.body); } catch { return null; } })() : null;
+
+    /* the factory default mode's setup window (2026-12-04): the page and the
+       two setup routes, nothing else (first_setup_http.c, the web server's
+       serve_only gate) */
+    if (state.setup) {
+      const w = state.setup;
+      const open = w.phase === "open" || w.phase === "pending";
+      const doc = () => ({ phase: w.phase, left_s: open ? w.left_s : 0, admin_set: !!w.admin_set,
+        ap_min: 8, ap_max: 63, admin_min: 8, admin_max: 64, error: w.error || "" });
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: true, password_set: !!w.admin_set, authenticated: false, how: "none", min_length: 8, retry_after: 0,
+          mandatory: true, setup: true });
+      }
+      if (method === "GET" && path === "/api/setup/state") { state.setupReads++; return J(doc()); }
+      if (method === "POST" && path === "/api/setup/passwords") {
+        state.setupPosts.push(body || {});
+        const apw = body && body.ap_password, adm = body && body.admin_password;
+        if (!open) return J({ error: "the setup window is not open" }, 400);
+        if (typeof apw !== "string" || !apw) return J({ error: "a password for the access point is needed" }, 400);
+        if (apw.length < 8) return J({ error: "the access point's password is too short: 8 characters at least" }, 400);
+        if (apw.length > 63) return J({ error: "the access point's password is too long: 63 characters at most" }, 400);
+        if (apw === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another" }, 400);
+        if (w.admin_set && adm) return J({ error: "an admin password is stored already: only the access point's password is asked for" }, 400);
+        if (!w.admin_set && (typeof adm !== "string" || !adm)) return J({ error: "an admin password is needed" }, 400);
+        if (!w.admin_set && adm.length < 8) return J({ error: "the admin password is too short: 8 characters at least" }, 400);
+        if (!w.admin_set && adm === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another admin password" }, 400);
+        w.phase = "pending"; w.error = "";
+        return J({ ...doc(), ok: true });
+      }
+      if (path.startsWith("/api/")) {
+        state.setupGated++;
+        return J({ error: "this WiCAN is being set up: open its page and set its passwords", setup: true }, 403);
+      }
+    }
+
     /* the admin password (2026-12-04): the login, the logout, what a client
        may know before it has logged in, and a new password. The answers are
        the device's (http_server_manager_login.c) */
@@ -1068,6 +1119,11 @@
         return J({ ok: true, required: asked(), password_set: a.password != null, tokens_revoked: revoked, sessions_ended: 0 });
       }
       return J({ error: "mock: no such route" }, 404);
+    }
+    /* a mandatory password that nobody has set yet: nothing answers */
+    if (state.auth && state.auth.mandatory && state.auth.password == null && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "this WiCAN has no admin password yet: open its page and set one", password_set: false }, 401);
     }
     /* while a password is asked for, a request without a login is refused */
     if (state.auth && (state.auth.required || state.auth.mandatory) && state.auth.password != null && !state.auth.session && path.startsWith("/api/")) {
