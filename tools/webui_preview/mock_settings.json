@@ -1159,6 +1159,7 @@
   "values": {
    "tcp_enabled": false,
    "tcp_port": 5515,
+   "tcp_allow_lan": false,
    "udp_enabled": false,
    "udp_host": "",
    "udp_port": 5514,
@@ -1178,6 +1179,9 @@
      "type": "integer",
      "minimum": 1,
      "maximum": 65535
+    },
+    "tcp_allow_lan": {
+     "type": "boolean"
     },
     "udp_enabled": {
      "type": "boolean"
@@ -1511,6 +1515,9 @@
        },
        "enabled": {
         "type": "boolean"
+       },
+       "allow_lan": {
+        "type": "boolean"
        }
       },
       "required": [
@@ -1524,7 +1531,8 @@
       "port": 3333,
       "max_clients": 2,
       "keepalive_s": 30,
-      "enabled": false
+      "enabled": false,
+      "allow_lan": false
      }
     }
    }

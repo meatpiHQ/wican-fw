@@ -234,3 +234,12 @@ CONFIG_BOOTLOADER_PROJECT_VER=2
 # levels (settings_manager, SM_JSON_MAX_DEPTH); the deepest real one has 4.
 # The stage `.\test.ps1 nesting` reads the limit back from the running unit.
 CONFIG_CJSON_NESTING_LIMIT=24
+
+# 2026-12-04: the stack hands over, with a UDP datagram, the interface it
+# arrived on (IP_PKTINFO). A UDP socket server that answers the unit's own
+# access point and USB link only (socket_manager's allow_lan off) needs it:
+# a datagram's sender address proves nothing, since a datagram needs no
+# answer. Without the option the component net_origin calls every datagram
+# "elsewhere" and such a server takes none. Cost: the address and the port a
+# datagram was sent to, kept with every datagram that waits in a socket.
+CONFIG_LWIP_NETBUF_RECVINFO=y

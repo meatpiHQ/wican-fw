@@ -279,10 +279,13 @@ def main():
     can["silent"] = False
     sock = json.loads(json.dumps(found["socket_manager"]))
     srv = next((s for s in sock["servers"] if s["name"] == "slcan0"), None)
+    # allow_lan: the bench's client is on the unit's home network (allow_lan, 2026-12-04)
     if srv is None:
-        sock["servers"].append({"name": "slcan0", "proto": "tcp", "port": 3333, "enabled": True})
+        sock["servers"].append({"name": "slcan0", "proto": "tcp", "port": 3333, "enabled": True,
+                                "allow_lan": True})
     else:
         srv["enabled"] = True
+        srv["allow_lan"] = True
     br = json.loads(json.dumps(found["bridge_manager"]))
     br["bridges"] = [x for x in br["bridges"] if x["name"] != "br_slcan"]
     for x in br["bridges"]:
