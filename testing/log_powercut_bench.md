@@ -64,6 +64,8 @@ Two short runs came first (18 and 8 cuts) while the bench's checks were complete
 
 **The port was not changed.** These numbers are the base for that decision (a journal on the card, the PRAGMAs passed on, a check at the reopen), and for the repeat run behind whatever is changed.
 
+**Decided on 2026-12-04: the port stays as it is for now**, and the manual's Logger page says what a power cut can do to a SQLite file and names `tools/db_recover.py`. What was looked into instead, with nothing built: a watch on the supply voltage that holds the next write back when the voltage falls (`data_logger/ROBUSTNESS.md`, behind its count). This bench would be its proof too, with a second kind of cut: a supply that sags slowly.
+
 ## What it does not cover
 
 - One unit, one SD card, one firmware build.
