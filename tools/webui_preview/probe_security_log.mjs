@@ -81,8 +81,12 @@ async function scene(log, { width = 1280, height = 900 } = {}) {
   await sleep(300);                             /* the foot is appended with the rows */
   return page;
 }
-const state = (page) => page.evaluate(() => ({ reads: window.__mockState.securityLogReads.slice(),
-  dirty: window.eval("store").dirty.size, pending: window.eval("store").pending.size }));
+/* what the Security log group read. The page's own check at its start (the chip "changes since your last
+   visit", 2026-12-05: the newest change, one record) is counted apart: `start` */
+const START = "class=change&limit=1";
+const state = (page) => page.evaluate((start) => { const all = window.__mockState.securityLogReads.slice();
+  return { reads: all.filter((q) => q !== start), start: all.filter((q) => q === start).length,
+    dirty: window.eval("store").dirty.size, pending: window.eval("store").pending.size }; }, START);
 /* the row as the page shows it */
 const row = (page) => page.evaluate(() => {
   const line = document.querySelector("#view [data-secstate]");
@@ -127,6 +131,7 @@ try {
   check("the row says how many records of each kind the device holds", !!r && r.text === ACCESS + " sign-ins and refusals, " + CHANGE + " changes, " + DATA + " trip data records", r && r.text);
   check("one View button, at the right edge and beside the text", !!r && r.button === "View" && r.atRight && r.beside && r.inside, r);
   check("the row asked the device for the counts with one record, not for the whole log", s.reads.length === 1 && s.reads[0] === "limit=1", s.reads);
+  check("the page's check for changes since the last visit asked once, for one record", s.start === 1, s.start);
   check("the row does not widen the page", (await page.evaluate(() => document.documentElement.scrollWidth)) <= page.widthBefore);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "security_log_1_row.png") });
 

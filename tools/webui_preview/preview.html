@@ -2415,6 +2415,8 @@
       { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
       { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
     securityLogReads: [],
+    /* the address the mock's own browser has in the log (a probe presets __mockPreset.securityLogYou) */
+    securityLogYou: (window.__mockPreset || {}).securityLogYou !== undefined ? window.__mockPreset.securityLogYou : "192.168.80.2",
     /* the admin password (2026-12-04): what the device knows. A probe presets
        __mockPreset.auth = {required, password, session, mandatory}:
        `required` is the setting "Require a password", `password` the one
@@ -2864,6 +2866,8 @@
       return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
         boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
         dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
+        /* who asks, as a record of his would name him (2026-12-05); null = a firmware that does not say it */
+        ...(state.securityLogYou === null ? {} : { you: state.securityLogYou }),
         counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length,
           data: all.filter((e) => e.class === "data").length }, events: ev });
     },
@@ -4105,6 +4109,9 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-of
 .hdr-warn:hover{text-decoration:none;filter:brightness(.97)}
 .hdr-warn svg{width:15px;height:15px;flex:none}
 .hdr-warn[hidden]{display:none}
+/* changes since this browser's last visit (2026-12-05): the same chip as a button, in quiet colours */
+button.hdr-warn{font-family:inherit;cursor:pointer}
+.hdr-warn.info{background:var(--primary-tint);color:var(--primary);border-color:color-mix(in srgb,var(--primary) 30%,transparent)}
 /* sleep countdown (meatpi 2026-10-06): a bar under the header on every page,
    Quick Setup included, while the device counts down to its sleep entry */
 #sleepbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:9px 32px;font-size:13px;font-weight:550;
@@ -4708,6 +4715,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
     <div class="hspacer"></div>
     <a class="hdr-warn" id="sleepwarn" href="#/power" hidden title="Sleep mode is off: open Power Saving"></a>
     <a class="hdr-warn" id="apwarn" href="#/settings/wifi" hidden title="The access point still has the factory password: open WiFi settings"></a>
+    <button class="hdr-warn info" id="chgnote" type="button" hidden title="Changes on this WiCAN since your last visit that did not come from this browser: show them"></button>
     <button class="hbtn" id="themebtn" title="Toggle theme" aria-label="Theme"></button>
     <button class="hbtn" id="logoutbtn" title="Log out" aria-label="Log out" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button>
     <button id="submitbtn" disabled>
@@ -5455,11 +5463,12 @@ function sdFormatFailed(s,info){
     h("p",{style:"margin:0;font-size:13.5px;color:var(--text-2)"},"The card may be worn out, or write-protected by the small switch on a full-size adapter. Try again; if it fails twice, try the card on a computer, or another card."));
   modal({title:"The format failed",body,actions:[{label:"Close"},{label:"Try again",kind:"danger",fn:()=>sdFormatRun(info,false)}]});
 }
-function sleepAckModal(){return new Promise(res=>{
+function sleepAckModal(notes=[]){return new Promise(res=>{
   const cb=h("input",{type:"checkbox"});
   const body=h("div",{},
     h("p",{},"Applying these changes restarts WiCAN (~15 s) to take effect."),
     banner("warn","alert","Sleep mode is OFF: the WiCAN stays awake and can drain the vehicle battery when the engine is off."),
+    protectList(notes),
     h("label",{style:"display:flex;gap:9px;align-items:flex-start;margin-top:12px;cursor:pointer;font-size:13px;line-height:1.4"},cb,
       h("span",{},"I understand that the WiCAN will not sleep and the vehicle battery may be drained.")));
   modal({title:"Submit changes",body,actions:[{label:"Cancel",fn:()=>res(false)},{label:"Submit anyway",kind:"pri",fn:()=>res(true)}]});
@@ -5484,6 +5493,157 @@ function settingsSaveModal(){return new Promise(res=>{
   root.onclick=e=>{if(e.target===root){prev&&prev(e);fin(null);}};
   if(cb){const btns=[...root.querySelectorAll(".acts button")];btns.forEach(b=>b.disabled=true);cb.onchange=()=>btns.forEach(b=>b.disabled=!cb.checked);}
 });}
+/* ---- what a change means for the owner's data (2026-12-05; EN 18031 UNM-1
+   and UNM-2: the user is told about a change that affects the protection or
+   the privacy of personal information, with what changes and how it affects
+   that protection). PROTECT has one rule per settings group that can do
+   that. A rule compares the stored document (w) with the staged one (n) and
+   adds a note {what, effect, lower} for each such change; lower = the change
+   opens something, or records or sends more. store.apply() shows the notes
+   in the Submit dialog. A group without a rule adds nothing; the words a
+   group gets in the list of changes since the last visit are PROTECT_GROUPS
+   (the same keys: the probe holds the two lists together). ---- */
+const pnote=(o,lower,what,effect)=>o.push({what,effect,lower:!!lower});
+const hostOf=u=>{try{return new URL(u).host||u;}catch(_){return u;}};
+const pwAsked=()=>auth.known&&auth.required;   /* does this WiCAN ask for the admin password now */
+const ANYNET="every network WiCAN is on, your home network and your VPN included";
+const OWNNET="WiCAN's own WiFi and USB";
+const ONCARD="Files on the card are not encrypted: whoever takes the card can read them.";
+/* a TCP or UDP port for apps: it asks for no password, so who reaches it is the whole rule */
+function protectPort(o,label,w,n){
+  const was=!!(w&&w.enabled),now=!!(n&&n.enabled);
+  if(!was&&now)pnote(o,1,label+" opens.","It asks for no password: a device on "+(n.allow_lan?ANYNET:OWNNET)+" can read the car's data through it and send requests to the car.");
+  else if(was&&!now)pnote(o,0,label+" closes.","Nothing is answered on it any more.");
+  else if(now&&!w.allow_lan&&n.allow_lan)pnote(o,1,label+" will answer "+ANYNET+".","It asks for no password: every device on those networks can read the car's data through it and send requests to the car.");
+  else if(now&&w.allow_lan&&!n.allow_lan)pnote(o,0,label+" will answer "+OWNNET+" only.","Devices on your home network and your VPN are no longer answered.");
+}
+const PROTECT={
+  http_server_manager(w,n,o){
+    if(auth.mandatory||!!w.auth_enabled===!!n.auth_enabled)return;
+    if(n.auth_enabled)pnote(o,0,"The page and the API will ask for the admin password.",auth.set?"Only somebody who knows it, or an app that holds an app token, can read or change anything on WiCAN.":"No password is set yet, so nothing changes until you set one (Admin password, in the same group).");
+    else pnote(o,1,"The page and the API stop asking for the admin password.","Everyone on a network that reaches WiCAN can then read and change everything on it, the trip logs and the stored settings included.");
+  },
+  socket_manager(w,n,o){
+    const old=new Map((w.servers||[]).map(s=>[s.name,s]));
+    (n.servers||[]).forEach(s=>protectPort(o,String(s.proto||"tcp").toUpperCase()+" port "+s.port,old.get(s.name),s));
+  },
+  j2534_server(w,n,o){protectPort(o,"The J2534 server (TCP port "+n.port+")",w,n);},
+  log_sinks(w,n,o){
+    if(!w.tcp_enabled&&n.tcp_enabled)pnote(o,1,"The device log can be read on TCP port "+n.tcp_port+".","The sink asks for no password: a computer on "+(n.tcp_allow_lan?ANYNET:OWNNET)+" that connects gets the log, which names networks, addresses and what WiCAN does.");
+    else if(w.tcp_enabled&&!n.tcp_enabled)pnote(o,0,"The device log is no longer served on TCP port "+w.tcp_port+".","Nothing is answered on it any more.");
+    else if(n.tcp_enabled&&!w.tcp_allow_lan&&n.tcp_allow_lan)pnote(o,1,"The device log on TCP port "+n.tcp_port+" will answer "+ANYNET+".","The sink asks for no password: every device on those networks can read the log.");
+    else if(n.tcp_enabled&&w.tcp_allow_lan&&!n.tcp_allow_lan)pnote(o,0,"The device log on TCP port "+n.tcp_port+" will answer "+OWNNET+" only.","Devices on your home network and your VPN are no longer answered.");
+    if(n.udp_enabled&&(!w.udp_enabled||w.udp_host!==n.udp_host))pnote(o,1,"The device log is sent to "+(n.udp_host||"the address you set")+" over UDP.","The log leaves WiCAN for that computer, not encrypted. It names networks, addresses and what WiCAN does.");
+    else if(w.udp_enabled&&!n.udp_enabled)pnote(o,0,"The device log is no longer sent over UDP.","Nothing leaves WiCAN that way any more.");
+    if(!w.file_enabled&&n.file_enabled)pnote(o,1,"The device log is also written to the SD card.",ONCARD);
+    else if(w.file_enabled&&!n.file_enabled)pnote(o,0,"The device log is no longer written to the SD card.","The files that are on the card stay until you delete them.");
+  },
+  ble_manager(w,n,o){
+    if(!w.enabled&&n.enabled)pnote(o,1,"Bluetooth is switched on.","A phone in radio range that is given the passkey can pair, read the car's data and send requests to the car.");
+    else if(w.enabled&&!n.enabled)pnote(o,0,"Bluetooth is switched off.","Nothing can connect over Bluetooth any more.");
+    /* the device serves the passkey as null: one that is staged is a new one */
+    if(n.passkey!==null&&n.passkey!==undefined&&String(n.passkey)!==""&&String(n.passkey)!==String(w.passkey))
+      pnote(o,0,"The Bluetooth passkey changes.","Every phone that was paired is forgotten and has to pair again with the new passkey.");
+    if(w.sc_only!==false&&n.sc_only===false)pnote(o,1,"Bluetooth will also pair with phones that cannot do Secure Connections.","Somebody in radio range who records such a pairing can work out its key and read what goes over that link.");
+    else if(w.sc_only===false&&n.sc_only!==false)pnote(o,0,"Bluetooth will pair with Secure Connections only.","A recorded pairing gives a listener nothing; a phone that cannot do it can no longer pair.");
+  },
+  wifi_manager(w,n,o){
+    /* a hidden password is served as "": one that is staged is a new one */
+    if(n.ap_password&&n.ap_password!==w.ap_password)pnote(o,0,"The password of WiCAN's own access point changes.","Every phone and computer has to join it again with the new password; one that only knows the old password is kept out.");
+    for(const k of["sta","fallback1","fallback2","fallback3","fallback4","fallback5"]){
+      const ssid=n[k+"_ssid"];if(!ssid)continue;
+      const same=ssid===w[k+"_ssid"],tw=w[k+"_trusted"]!==false,tn=n[k+"_trusted"]!==false;
+      const open="The page and the API ask for no password: every device on that network can read and change everything on WiCAN.";
+      if(!same&&tn&&!pwAsked())pnote(o,1,"WiCAN will join the WiFi network “"+ssid+"”.",open);
+      else if(same&&!tw&&tn)pnote(o,1,"“"+ssid+"” becomes a trusted network.",pwAsked()?"The page and the API are answered on it, behind the admin password.":open);
+      else if(same&&tw&&!tn)pnote(o,0,"“"+ssid+"” becomes an untrusted network.","The page and the API are no longer answered on it.");
+    }
+  },
+  vpn_manager(w,n,o){
+    if(!w.enabled&&n.enabled)pnote(o,1,"The VPN is switched on.","The devices of your VPN can reach WiCAN as the devices of your home network can: the page and the API"+(pwAsked()?", behind the admin password":", which ask for no password")+", and every port that is open to every network.");
+    else if(w.enabled&&!n.enabled)pnote(o,0,"The VPN is switched off.","WiCAN can no longer be reached through it.");
+  },
+  data_logger(w,n,o){
+    const vals=d=>!!d.enabled&&(d.autopid_log||"off")!=="off",frames=d=>!!d.enabled&&!!d.can_log;
+    if(!w.enabled&&n.enabled)pnote(o,1,"The logger is switched on.","What WiCAN reads from the car goes to the SD card, with a GPS receiver also where the car is. "+ONCARD+" Every download and deletion is noted in the security log.");
+    else if(w.enabled&&!n.enabled)pnote(o,0,"The logger is switched off.","Nothing new is recorded. The files on the SD card stay until you delete them.");
+    else{
+      if(!vals(w)&&vals(n))pnote(o,1,"The logger also records the values WiCAN polls from the car.","They go to the SD card. "+ONCARD);
+      else if(vals(w)&&!vals(n))pnote(o,0,"The logger no longer records the values WiCAN polls from the car.","The files on the SD card stay until you delete them.");
+      if(!frames(w)&&frames(n))pnote(o,1,"The logger also records the frames of the CAN bus.","Everything the car sends on the bus goes to the SD card. "+ONCARD);
+      else if(frames(w)&&!frames(n))pnote(o,0,"The logger no longer records the frames of the CAN bus.","The files on the SD card stay until you delete them.");
+    }
+  },
+  data_destinations(w,n,o){
+    const on=d=>d.enabled!==false?(d.destinations||[]).filter(x=>x.enabled!==false):[];
+    const key=x=>x.type+" "+(x.url||"");
+    const had=new Set(on(w).map(key)),has=new Set(on(n).map(key));
+    on(n).filter(x=>!had.has(key(x))).forEach(x=>pnote(o,1,
+      "The car's data is sent to "+(x.type==="abrp"?"A Better Routeplanner (ABRP)":x.type==="mqtt"?"your MQTT broker":hostOf(x.url||"the address you set"))+" (destination “"+x.name+"”).",
+      "What this destination is set to send leaves WiCAN for that server"+(x.type==="http"?", over plain http, which is not encrypted.":".")));
+    on(w).filter(x=>!has.has(key(x))).forEach(x=>pnote(o,0,"The destination “"+x.name+"” no longer gets the car's data.","Nothing is sent there any more."));
+  },
+  mqtt_manager(w,n,o){
+    const on=d=>!!d.enabled&&!!d.url;
+    if(on(n)&&(!on(w)||w.url!==n.url))pnote(o,1,"WiCAN connects to the MQTT broker "+hostOf(n.url)+".","What WiCAN publishes (the car's values, its own state) goes to that broker"+(/^mqtt:\/\//i.test(n.url)?", over a connection that is not encrypted (mqtt://).":"."));
+    else if(on(w)&&!on(n))pnote(o,0,"WiCAN no longer connects to the MQTT broker.","Nothing is published any more.");
+  },
+  ha_webhooks(w,n,o){
+    /* the device serves the two addresses as "": one that is staged is a new one */
+    const on=d=>!!d.enabled,url=n.url||n.url2||"";
+    if(on(n)&&(!on(w)||url))pnote(o,1,"The car's data is pushed to Home Assistant"+(url?" at "+hostOf(url):"")+".","The car's values and WiCAN's state leave for that server"+(/^http:\/\//i.test(url)?", over plain http, which is not encrypted.":"."));
+    else if(on(w)&&!on(n))pnote(o,0,"The pushes to Home Assistant stop.","Nothing is sent there any more.");
+  },
+  async fw_update(w,n,o){
+    if(!!w.developer_mode!==!!n.developer_mode){
+      /* the switch has a say only in a firmware that checks signatures */
+      const st=await tryGet("/api/ota/status");
+      if(st&&st.signing){
+        if(n.developer_mode)pnote(o,1,"Developer mode is switched on.","WiCAN then installs a firmware file that MeatPi did not sign (Manual update). Such a firmware can read everything WiCAN stores. Updates from the release list are still checked.");
+        else pnote(o,0,"Developer mode is switched off.","WiCAN installs only firmware that MeatPi signed.");
+      }
+    }
+    if(w.enabled!==false&&n.enabled===false)pnote(o,1,"WiCAN stops checking for updates by itself.","A new version that fixes a security problem is shown only after you press Check now.");
+    else if(w.enabled===false&&n.enabled!==false)pnote(o,0,"WiCAN checks for updates by itself again.","A new version is shown here and in Home Assistant. Nothing installs by itself.");
+  },
+};
+/* a group of PROTECT in the list of changes since the last visit: "This group decides ..." */
+const PROTECT_GROUPS={
+  http_server_manager:"whether the page and the API ask for the admin password",
+  socket_manager:"which ports for apps are open, and to which networks",
+  j2534_server:"whether the J2534 port is open, and to which networks",
+  log_sinks:"where the device log is sent and stored",
+  ble_manager:"whether Bluetooth is on and how phones pair",
+  wifi_manager:"which networks WiCAN joins and trusts, and the password of its own access point",
+  vpn_manager:"whether WiCAN can be reached through a VPN",
+  data_logger:"what WiCAN records on the SD card",
+  data_destinations:"where the car's data is sent",
+  mqtt_manager:"which MQTT broker WiCAN publishes to",
+  ha_webhooks:"where the pushes to Home Assistant go",
+  fw_update:"how WiCAN checks for updates, and developer mode",
+};
+/* the notes of what is staged. A group the device does not answer for adds
+   nothing: its save fails a moment later and says why. */
+async function protectNotes(pending){
+  const out=[];
+  for(const[c,now]of pending){
+    const rule=PROTECT[c];if(!rule||!now)continue;
+    const was=await tryGet("/api/settings/"+c);if(!was)continue;
+    try{await rule(was,now,out);}catch(_){}
+  }
+  return out;
+}
+/* the notes as a block of the Submit dialog; nothing when there are none */
+function protectList(notes){
+  if(!notes||!notes.length)return null;
+  return h("div",{"data-protect":"",style:"margin:0 0 4px;max-height:min(46vh,340px);overflow:auto"},
+    h("b",{style:"display:block;font-size:13px"},"What this changes for your data"),
+    ...notes.map(n=>{const el=note(n.lower?"warn":"",[h("b",{},n.what)," ",n.effect]);
+      el.style.marginTop="8px";el.dataset.pnote=n.lower?"lower":"other";return el;}));
+}
+function protectModal(notes){return new Promise(res=>{
+  modal({title:"Submit changes",body:h("div",{},h("p",{},"Applying these changes restarts WiCAN (~15 s) to take effect."),protectList(notes)),
+    actions:[{label:"Cancel",fn:()=>res(false)},{label:"Continue",kind:"pri",fn:()=>res(true)}]});});}
 const store={
   pending:new Map(),dirty:new Set(),
   stage(c,v){this.pending.set(c,v);this.dirty.add(c);renderSubmit();},
@@ -5526,7 +5686,10 @@ const store={
         h("p",{class:"help",style:"margin-top:8px"},"After the restart, reconnect to the WiCAN access point with the new password.")),
         actions:[{label:"Later"},{label:"Open WiFi settings",kind:"pri",fn:()=>{location.hash="#/settings/wifi";}}]});
       return;}
-    const need=(sleepWillBeEnabled()===false)?await sleepAckModal()
+    /* what the staged changes mean for the owner's data, said before they are saved (2026-12-05) */
+    const notes=await protectNotes(this.pending);
+    const need=(sleepWillBeEnabled()===false)?await sleepAckModal(notes)
+      :notes.length?await protectModal(notes)
       :await confirmModal("Applying these changes restarts WiCAN (~15 s) to take effect. Continue?","Submit changes");
     if(!need)return;
     try{
@@ -11166,10 +11329,36 @@ function seclogWhat(e){
 /* a record filed before the clock was set carries no time: the start it was in, and how far into it */
 function seclogWhen(e){return e.time>=1577836800?new Date(e.time*1000).toLocaleString():"before the clock was set (start "+e.boot+", "+e.uptime_s+" s in)";}
 function seclogFrom(e){return e.who?"from "+e.who:(SECLOG_WAYS[e.via]||"");}
-async function securityLogView(){
+/* what a change means for the data, said with a record the owner did not see
+   being made (the list of changes since the last visit, 2026-12-05) */
+const SECLOG_EFFECT={
+  token_created:"This app can read and change everything on WiCAN without the admin password until its token is revoked (All Settings, Web server).",
+  token_revoked:"That app is signed out and has to ask for the admin password again.",
+  firmware_installed:"A firmware can change how WiCAN protects your data: the release notes of this version say what changed.",
+  firmware_rollback:"The firmware from before the update runs again, with the protections it had.",
+  factory_reset:"The settings and the passwords were erased, and the security log started over.",
+  backup_export:"A backup holds every setting with its stored passwords.",
+  backup_restore:"Every setting may be different now, the ones that protect your data included.",
+  ble_passkey:"Every phone that was paired was forgotten and has to pair again with the new passkey.",
+  developer_mode:"WiCAN installs a firmware file that MeatPi did not sign (Manual update).",
+  data_deleted:"That file is gone from the SD card.",
+  card_format:"Everything on the SD card was erased.",
+};
+function seclogEffect(e){
+  const d=e.detail||"";
+  if(e.event==="settings")return PROTECT_GROUPS[d]?"This group decides "+PROTECT_GROUPS[d]+". Have a look at it if the change is not yours.":"";
+  if(e.event==="password")return d==="removed"?"The page and the API ask for no password until a new one is set."
+    :"Whoever knows this password can read and change everything on WiCAN. Apps and other browsers were signed out.";
+  return SECLOG_EFFECT[e.event]||"";
+}
+/* cls0: the filter the view opens on; fresh: the numbers of the records to
+   mark as new, each with what it means for the data. Resolves false when the
+   device did not answer. */
+async function securityLogView(cls0,fresh){
   const r=await tryGet("/api/security/log");
-  if(!r||!Array.isArray(r.events)){toast("Could not read the security log","err");return;}
-  let cls="";
+  if(!r||!Array.isArray(r.events)){toast("Could not read the security log","err");return false;}
+  const isNew=e=>!!(fresh&&fresh.has(e.seq));
+  let cls=typeof cls0==="string"?cls0:"";
   const list=h("div",{"data-seclist":"",style:"max-height:min(60vh,520px);overflow:auto"});
   const seg=h("div",{class:"seg",style:"margin-bottom:10px;flex-wrap:wrap"});
   const tabs=[["","All"],["access","Sign-ins and refusals"],["change","Changes"],["data","Trip data"]].map(([k,t])=>{
@@ -11178,16 +11367,56 @@ async function securityLogView(){
     tabs.forEach(b=>b.classList.toggle("on",b.getAttribute("data-seccls")===cls));
     const ev=r.events.filter(e=>!cls||e.class===cls);
     list.replaceChildren(...(ev.length?ev.map((e,i)=>h("div",{"data-secrec":String(e.seq),style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 0"+(i?";border-top:1px solid var(--border)":"")},
-        h("b",{style:"font-size:13.5px;overflow-wrap:anywhere"},seclogWhat(e)),
+        h("span",{style:"display:flex;gap:8px;align-items:baseline;min-width:0"},isNew(e)?h("span",{class:"chip info","data-secnew":"",style:"flex:none"},"new"):null,
+          h("b",{style:"font-size:13.5px;overflow-wrap:anywhere;min-width:0"},seclogWhat(e))),
         h("span",{class:"help",style:"text-align:right"},seclogWhen(e)),
-        h("span",{class:"help",style:"grid-column:1/-1;overflow-wrap:anywhere"},seclogFrom(e))))
+        h("span",{class:"help",style:"grid-column:1/-1;overflow-wrap:anywhere"},seclogFrom(e)),
+        isNew(e)&&seclogEffect(e)?h("span",{"data-seceffect":"",style:"grid-column:1/-1;overflow-wrap:anywhere;font-size:12.5px;color:var(--text-2)"},seclogEffect(e)):null))
       :[h("div",{class:"help",style:"padding:9px 0"},cls?"No record of this kind.":"No record yet.")]));
     list.scrollTop=0;
   }
   paint();
   modal({title:"Security log",body:h("div",{},seg,list),actions:[{label:"Close",kind:"pri"}]});
   const m=$("#modal-root .modal");if(m)m.classList.add("wide");
+  return true;
 }
+/* ---- changes since this browser's last visit (2026-12-05; UNM-1: a change
+   the owner did not make at this page, by an app, at the console, from
+   another computer or by the device itself, is told to him at his next
+   visit). The mark is the number of the newest change this browser has
+   seen, kept per device in the browser's storage. A change that came from
+   this browser's own address was announced when it was made (the Submit
+   dialog, the action's own dialog) and moves the mark without a word. A
+   browser's first visit sets the mark and shows nothing. A firmware whose
+   log does not say who asks (`you`) gets no chip. ---- */
+const seenKey=()=>"wican-seen-"+String((conn.status&&conn.status.device_id)||(conn.info&&conn.info.device_id)||"");
+function seenGet(){try{const v=JSON.parse(localStorage.getItem(seenKey())||"null");return v&&typeof v.seq==="number"?v.seq:null;}catch(_){return null;}}
+function seenSet(seq){try{localStorage.setItem(seenKey(),JSON.stringify({seq}));}catch(_){}}
+const unseen={list:[],top:0};
+async function changesCheck(){
+  const el=$("#chgnote");if(!el)return;
+  el.hidden=true;unseen.list=[];
+  const head=await tryGet("/api/security/log?class=change&limit=1");
+  if(!head||!Array.isArray(head.events)||typeof head.you!=="string")return;
+  const top=head.events.length?head.events[0].seq:0;
+  let mark=seenGet();
+  if(mark===null){seenSet(top);return;}
+  if(typeof head.next_seq==="number"&&head.next_seq<=mark)mark=0;   /* the log started over (a factory reset): all of it is new */
+  if(top<=mark)return;
+  const all=await tryGet("/api/security/log?class=change");
+  if(!all||!Array.isArray(all.events))return;
+  unseen.top=all.events.length?all.events[0].seq:top;
+  unseen.list=all.events.filter(e=>e.seq>mark&&!(e.who&&e.who===all.you));
+  if(!unseen.list.length){seenSet(unseen.top);return;}
+  const n=unseen.list.length;
+  el.replaceChildren(ic("info"),h("span",{},n===1?"1 change since your last visit":n+" changes since your last visit"));
+  el.hidden=false;
+}
+$("#chgnote").onclick=async()=>{
+  if(!unseen.list.length)return;
+  if(await securityLogView("change",new Set(unseen.list.map(e=>e.seq)))===false)return;
+  seenSet(unseen.top);unseen.list=[];$("#chgnote").hidden=true;
+};
 async function securityLogFoot(){
   const first=await tryGet("/api/security/log?limit=1");
   if(!first||!first.counts)return null;
@@ -11243,6 +11472,7 @@ async function boot(){
   conn.info=info||{}; /* device_id / model / fw: /api/status has no id */
   renderSubmit();
   await ping();refreshSleep();route();
+  changesCheck();   /* a chip in the header when something was changed from elsewhere since the last visit */
 }
 boot();
 </script>
@@ -13437,14 +13667,17 @@ SCREENS.review=()=>{
     :W.testNote==="anyway"?line("Test failed","continuing anyway: the next screen says whether WiCAN joined")
     :line("Not tested","access point only until the restart");
   const useItem=W.use==="ha"?item("ok","Home Assistant","Automatic discovery",null,line("Home Assistant will register WiCAN after the restart."))
-    :W.use==="mqtt"?item("ok","MQTT broker",W.mqtt.url.trim(),null,line("As "+(W.mqtt.user||"anonymous"),"vehicle data every "+W.mqtt.period+" s"))
+    :W.use==="mqtt"?item("ok","MQTT broker",W.mqtt.url.trim(),null,line("As "+(W.mqtt.user||"anonymous"),"vehicle data every "+W.mqtt.period+" s"),
+        /* what the save means for the owner's data (2026-12-05, the Submit dialog's notes in this screen's words) */
+        /^mqtt:\/\//i.test(W.mqtt.url.trim())?line("The car's values go to this broker","not encrypted on the way (mqtt://)"):line("The car's values go to this broker"))
     :item("pend","Home Assistant","Skipped for now",null,line("Run Quick Setup again to add one."));
   const sta=W.wifiMode==="sta",auto=!sta&&W.apAuto;
   const link=tested?"http://"+tested.ip+"/"+resumeHash():"";
   const kv=h("ul",{class:"qs-rv"},
     item("ok","Access point",apName(),line(W.apPw?"New password":"Password kept"),
       W.noWifi?line("Stays on","the way to reach WiCAN without a home network"):sta?line("Off after the restart","hold the button 5 s to bring it up when needed"):auto?line("Off while WiCAN is on "+W.ssid,"back whenever "+W.ssid+" is lost"):null),
-    W.noWifi?item("ok","Home WiFi","None",line("Internet over the ESPNetLink"),line("Access point + Station","the access point stays on")):item(wifiState,"Home WiFi",W.ssid,line(auth,sta?"Station only":"Access point + Station"),wifiVerdict),
+    W.noWifi?item("ok","Home WiFi","None",line("Internet over the ESPNetLink"),line("Access point + Station","the access point stays on")):item(wifiState,"Home WiFi",W.ssid,line(auth,sta?"Station only":"Access point + Station"),wifiVerdict,
+      kept||pwAsked()?null:line("This page asks for no password","every device on "+W.ssid+" can open it and change everything")),
     useItem,
     ...usbReview(item,line),
     item("pend","Vehicle data","Profile, protocol and standard PIDs",null,line("Configured after the restart.")));

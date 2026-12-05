@@ -258,6 +258,8 @@
       { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
       { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
     securityLogReads: [],
+    /* the address the mock's own browser has in the log (a probe presets __mockPreset.securityLogYou) */
+    securityLogYou: (window.__mockPreset || {}).securityLogYou !== undefined ? window.__mockPreset.securityLogYou : "192.168.80.2",
     /* the admin password (2026-12-04): what the device knows. A probe presets
        __mockPreset.auth = {required, password, session, mandatory}:
        `required` is the setting "Require a password", `password` the one
@@ -707,6 +709,8 @@
       return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
         boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
         dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
+        /* who asks, as a record of his would name him (2026-12-05); null = a firmware that does not say it */
+        ...(state.securityLogYou === null ? {} : { you: state.securityLogYou }),
         counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length,
           data: all.filter((e) => e.class === "data").length }, events: ev });
     },

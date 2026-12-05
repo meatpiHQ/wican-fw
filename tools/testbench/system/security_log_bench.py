@@ -94,7 +94,7 @@ PW = ha.BENCH_PW
 ROUTE = "/api/security/log"
 KEYS = ("seq", "class", "event", "via", "who", "detail", "time", "iso", "boot", "uptime_s", "count", "span_s")
 TOP = ("capacity", "clock_set", "now", "uptime_s", "boot", "next_seq", "dropped", "write_fails", "bad_records",
-       "loaded", "counts", "events")
+       "loaded", "you", "counts", "events")
 ACCESS = ("login", "login_failed", "logout", "token_refused", "cross_site_refused", "ble_paired", "ble_pair_failed")
 DATA = ("data_read", "data_expired")
 ADDR = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
@@ -314,6 +314,9 @@ def main():
         if line is not None:
             run.check("b2_the_start_line_counts_what_the_route_counts", line == told(doc),
                       (line, doc["counts"], doc["boot"], doc["next_seq"]))
+        # the page tells its own changes from the others' by this (the chip "changes since your last visit")
+        run.check("b4_the_answer_names_who_asks_as_his_own_record_names_him",
+                  bool(peer[0]) and doc.get("you") == peer[0], (doc.get("you"), peer[0]))
         n0 = doc["next_seq"]
         st2, _, text = dut.req("/api/settings/http_server_manager", "PUT", on)
         st, doc, _ = log(pw=False)
