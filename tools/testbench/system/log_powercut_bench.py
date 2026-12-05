@@ -621,6 +621,7 @@ def main():
             run.check("L9 the settings are as found", back == found, "" if back == found else str(back)[:300])
             dbf.gate(dut, False)
             dbf.remove_mine(dut, files0)
+            dbf.remove_journal_made_here(dut, files0)
             if kept:
                 bad = []
                 for f in kept:

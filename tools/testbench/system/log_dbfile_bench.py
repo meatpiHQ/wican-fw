@@ -160,6 +160,23 @@ def remove_mine(dut, files0):
             dut.api(f"/api/fs/file?path=/sd/logs/{f}", "DELETE")
 
 
+#: the unit's own record of what its clock did (data_logger_journal.c)
+JOURNAL = "clock.jsonl"
+
+
+def remove_journal_made_here(dut, files0):
+    """On a card without a clock journal the writer makes one at its first
+    lap, as behind a full factory reset, which empties /sd/logs: then it is
+    this run that caused the file, and as found means without it. Removed
+    once, at the end (during the run the unit keeps its journal). The gate
+    is the caller's: the writer parked."""
+    if JOURNAL in files0 or JOURNAL not in listing(dut):
+        return
+    code, _ = dut.api(f"/api/fs/file?path=/sd/logs/{JOURNAL}", "DELETE")
+    print(f"L9 the card had no clock journal as found: the one the unit made in "
+          f"this run is removed (HTTP {code})")
+
+
 def download(hostport, name):
     with urllib.request.urlopen(
             f"http://{hostport}/api/fs/download?path=/sd/logs/{name}",
@@ -563,6 +580,7 @@ def main():
                       "" if back == found else str(back)[:300])
             gate(dut, False)
             remove_mine(dut, files0)
+            remove_journal_made_here(dut, files0)
             if kept:
                 bad = []
                 for f in kept:

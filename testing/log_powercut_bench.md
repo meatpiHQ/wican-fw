@@ -24,7 +24,7 @@ The index row and the other stages: [../TESTING.md](../TESTING.md).
   - the rows of this burst: the frames' numbers run on without a gap;
   - the rows the unit had counted as written are in the file.
 - A cut is **clean** (all four hold and the unit went on in the file), **noticed** (the unit set the file aside as `<name>.corrupt`, raised the fault and started a fresh file) or **silent** (one of the four fails and the unit said nothing). For a file that fails the integrity check the bench also says whether `REINDEX` on a copy repairs it (then only the time index is wrong) and whether a read by time still works. The files of a cut that is not clean are kept in `--logdir`.
-- **L9** restore: the settings as found (one restart), this run's files removed, the card's own database files put back byte for byte, the faults as found; every boot of the run a planned restart or a power-on, the stack headroom of the writer and the drain task, the heap floor.
+- **L9** restore: the settings as found (one restart), this run's files removed (since 2026-12-05 also the clock journal `clock.jsonl`, when the card had none as found and the unit made one in this run; NOT run since that change, the same function ran in the stage `logdbfile` that day), the card's own database files put back byte for byte, the faults as found; every boot of the run a planned restart or a power-on, the stack headroom of the writer and the drain task, the heap floor.
 
 A file named `STOP` in `--logdir` ends the run behind the cut in progress, with the count and the restore. Never kill the run: the restore is its last leg.
 

@@ -151,6 +151,23 @@ def remove_mine(dut, files0):
             dut.api(f"/api/fs/file?path=/sd/logs/{f}", "DELETE")
 
 
+#: the unit's own record of what its clock did (data_logger_journal.c)
+JOURNAL = "clock.jsonl"
+
+
+def remove_journal_made_here(dut, files0):
+    """On a card without a clock journal the writer makes one at its first
+    lap, as behind a full factory reset, which empties /sd/logs: then it is
+    this run that caused the file, and as found means without it. Removed
+    once, at the end. The gate is the caller's: the writer parked. (The same
+    as in log_dbfile_bench.py.)"""
+    if JOURNAL in files0 or JOURNAL not in log_files(dut):
+        return
+    code, _ = dut.api(f"/api/fs/file?path=/sd/logs/{JOURNAL}", "DELETE")
+    print(f"L9 the card had no clock journal as found: the one the unit made in "
+          f"this run is removed (HTTP {code})")
+
+
 def want_numbers():
     """The frames' numbers in the order the bursts queue them."""
     out = []
@@ -334,6 +351,7 @@ def main():
                       "" if back == found else str(back)[:300])
             gate(dut, False)
             remove_mine(dut, files0)
+            remove_journal_made_here(dut, files0)
             gate(dut, True)
             left = [f for f in log_files(dut) if f not in files0]
             # a logger that is on as found opens its files again: those stay
