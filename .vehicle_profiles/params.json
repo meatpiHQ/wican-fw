@@ -13,6 +13,15 @@
       "class": "current"
     }
   },
+  "AC_C_P": {
+    "description": "AC Charging Power",
+    "settings": {
+      "unit": "kW",
+      "class": "power",
+      "min": "0",
+      "max": "25"
+    }
+  },
   "AC_C_V": {
     "description": "AC Charging Voltage",
     "settings": {
@@ -336,6 +345,24 @@
     "settings": {
       "unit": "kWh",
       "class": "energy"
+    }
+  },
+  "HV_CHG_PWR_MAX": {
+    "description": "Maximum charge power the HV Battery accepts",
+    "settings": {
+      "unit": "kW",
+      "class": "power",
+      "min": "0",
+      "max": "400"
+    }
+  },
+  "HV_COOLANT_T": {
+    "description": "HV Battery Coolant Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "100"
     }
   },
   "HV_C_DIFF": {
