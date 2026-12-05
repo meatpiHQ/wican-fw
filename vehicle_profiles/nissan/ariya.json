@@ -1,5 +1,7 @@
 {
   "car_model": "Nissan : Ariya",
+  "note": "Tested on a 2024 Ariya, front-wheel drive, 87 kWh usable (91 kWh gross). Not yet confirmed on the 66 kWh battery or on e-4ORCE. Battery controller (18DADBF1) and VCM (18DADAF1) only: both answer whenever the car is awake (Ready, charging, or parked and awake), and the profile reads no body module. The first reply after the car wakes can be wrong (zeros, or stale values).",
+  "comment": "Single frame replies: B0 = length, B1 = 62, B2..B3 = the ID, data from B4. READY = 1 when VCM 3315 = 5, CHARGING = 1 when 3315 = 1 (AC charging; a DC charge not yet seen). The parser has no comparison operator, so 1-(((x^n)+255)>>8) is 1 only when x = n. HV_A: + = discharging.",
   "init": "ATSP7;ATST96;ATFCSH18DADBF1;ATFCSD300000;ATFCSM1;",
   "pids": [
     {
@@ -10,10 +12,158 @@
       }
     },
     {
+      "pid": "2290011",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "SOC_R": "[B4:B5]/100"
+      }
+    },
+    {
       "pid": "2290031",
       "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
       "parameters": {
         "SOH": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "2291C81",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_CAPACITY_R": "[B4:B6]/1000"
+      }
+    },
+    {
+      "pid": "2290061",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_V": "[S4:S7]/1024"
+      }
+    },
+    {
+      "pid": "2292841",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_A": "0-[S4:S7]/1000"
+      }
+    },
+    {
+      "pid": "2290071",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MAX": "[B4:B5]/1024"
+      }
+    },
+    {
+      "pid": "2290081",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MAX_NO": "B4+1"
+      }
+    },
+    {
+      "pid": "2290091",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MIN": "[B4:B5]/1024"
+      }
+    },
+    {
+      "pid": "22900A1",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MIN_NO": "B4+1"
+      }
+    },
+    {
+      "pid": "2290121",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_T_A": "[B4:B5]/16-40"
+      }
+    },
+    {
+      "pid": "2290131",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_T_MIN": "[B4:B5]/16-40"
+      }
+    },
+    {
+      "pid": "2290141",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_T_MAX": "[B4:B5]/16-40"
+      }
+    },
+    {
+      "pid": "2291CD1",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_COOLANT_T": "[B4:B5]/16-40"
+      }
+    },
+    {
+      "pid": "2290181",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_CHG_PWR_MAX": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "22925F1",
+      "pid_init": "ATSHDADBF1;ATFCSH18DADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "ODOMETER": "[B4:B7]/100"
+      }
+    },
+    {
+      "pid": "2233151",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "READY": "1-(((B4^5)+255)>>8)",
+        "CHARGING": "1-(((B4^1)+255)>>8)"
+      }
+    },
+    {
+      "pid": "222B851",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "CHARGER_CONNECTED": "B4"
+      }
+    },
+    {
+      "pid": "222B8A1",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "AC_C_V": "[B4:B5]/2"
+      }
+    },
+    {
+      "pid": "22300D1",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "AC_C_C": "[B4:B5]/10"
+      }
+    },
+    {
+      "pid": "22300E1",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "AC_C_P": "[B4:B5]/64"
+      }
+    },
+    {
+      "pid": "22331A1",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "CHARGER_DC_PWR": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "2220DE1",
+      "pid_init": "ATSHDADAF1;ATFCSH18DADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "OUTSIDE_TEMPERATURE": "[B4:B5]/10-273.15"
       }
     }
   ]
