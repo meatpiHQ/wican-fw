@@ -49,7 +49,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from ble_link import (UUID_J2534_IN, UUID_J2534_OUT, Stream, api, bt_identity,  # noqa: E402
                       clean, connect, find_dut, prep_adapter, ring_errors,
                       submit_and_wait)
@@ -198,7 +198,8 @@ def stage_configure(ip, passkey):
                  "unexpected_resets": status.get("unexpected_resets", 0)}
         json.dump(saved, open(STATE, "w"))
     check("configure_baseline", "enabled" in saved["j2534"] and device_id != "", f"device {device_id}")
-    ble = dict(saved["ble"]); ble.update({"enabled": True, "passkey": passkey})
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"])); ble.update({"enabled": True, "passkey": passkey})
     check("configure_put_ble", api(ip, "/api/settings/ble_manager", "PUT", ble)[0] == 200)
     j = dict(saved["j2534"]); j.update({"enabled": True, "allow_lan": True, "exclusive": True})
     check("configure_put_j2534", api(ip, "/api/settings/j2534_server", "PUT", j)[0] == 200)

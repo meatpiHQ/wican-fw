@@ -48,7 +48,7 @@ from bleak import BleakClient, BleakScanner
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2, UUID_MANUFACTURER
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored, bench_passkey  # noqa: E402
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 
 
 def sh(cmd):
@@ -274,8 +274,11 @@ async def run(a):
             sh(f"bluetoothctl remove {mac}")
             print(f"  removed the Pi's bond {mac}", flush=True)
 
-    if not ble_before.get("enabled"):
-        ble = dict(ble_before)
+    # the probe pairs in every cycle: no pairing window for the run (2026-12-05), also on a unit
+    # that has Bluetooth on as found
+    changed = not ble_before.get("enabled") or bool(ble_before.get("pairing_window_min"))
+    if changed:
+        ble = no_pairing_window(dict(ble_before))
         ble["enabled"] = True
         ble["passkey"] = passkey
         r = api(ip, "/api/settings/ble_manager", "PUT", ble)
@@ -312,7 +315,7 @@ async def run(a):
 
         await paired_leg(addr, passkey)
     finally:
-        if not ble_before.get("enabled"):
+        if changed:
             # the STA may be suspended for a moment after the BLE session
             wait_dut(ip, 120)
             r = api(ip, "/api/settings/ble_manager", "PUT", ble_before)

@@ -65,7 +65,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from ble_link import (UUID_HTTP_IN, UUID_HTTP_OUT, Stream, api, bt_identity,  # noqa: E402
                       btmon_start, btmon_summary, channel_stats, clean, connect,
                       find_dut, prep_adapter, ring_errors, submit_and_wait)
@@ -258,7 +258,8 @@ def stage_configure(ip, passkey, wifi_off):
     check("configure_baseline", "enabled" in saved["ble"] and device_id != "",
           f"device {device_id} sd_mounted={saved['sd_mounted']}")
 
-    ble = dict(saved["ble"]); ble.update({"enabled": True, "passkey": passkey})
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"])); ble.update({"enabled": True, "passkey": passkey})
     check("configure_put_ble", api(ip, "/api/settings/ble_manager", "PUT", ble)[0] == 200)
     bh = dict(saved["ble_http"]); bh["enabled"] = True
     check("configure_put_ble_http", api(ip, "/api/settings/ble_http", "PUT", bh)[0] == 200)

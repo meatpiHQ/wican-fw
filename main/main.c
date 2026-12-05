@@ -366,6 +366,7 @@ void app_main(void)
     main_fw_keys_wire();
     /* glue: BLE console lines run through cmdline_manager */
     main_glue_wire_ble_cli();
+    main_glue_wire_pairing();
     /* glue: the web route's factory reset is the device's full wipe */
     main_glue_wire_factory_reset();
     main_glue_wire_restart_hold();

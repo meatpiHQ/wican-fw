@@ -39,6 +39,9 @@ void main_glue_wire_battery_logger(void);
  *  yellow/blue LED alternation, 10 min timeout-reboot held open while
  *  an AP client is attached). */
 void main_glue_wire_button(void);
+/** The LED breathes blue while the Bluetooth pairing window is open. Call
+ *  before ble_manager_start(). */
+void main_glue_wire_pairing(void);
 
 /** Firmware updates (2026-10-18): the product's image names for
  *  ota_manager's refusal, the uplink word (and whether it costs mobile

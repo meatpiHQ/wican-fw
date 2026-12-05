@@ -248,6 +248,7 @@
    "passkey": 123456,
    "tx_power_dbm": 9,
    "pairing_at_boot": true,
+   "pairing_window_min": 5,
    "address": "public",
    "security_request": true,
    "bonding": true,
@@ -277,6 +278,11 @@
     },
     "pairing_at_boot": {
      "type": "boolean"
+    },
+    "pairing_window_min": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 60
     },
     "address": {
      "type": "string",
@@ -834,6 +840,18 @@
   }
  },
  "filesystem": {
+  "values": {
+   "cli": true
+  },
+  "schema": {
+   "properties": {
+    "cli": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ "first_setup": {
   "values": {
    "cli": true
   },
@@ -2627,6 +2645,13 @@
         stats: { rx_frames: 0, rx_data: 0, rx_tp_cm: 0, rx_tp_dt: 0, rx_diag: 0, rx_foreign: 0, queue_drops: 0, messages: 0, not_kept: 0, evicted: 0, long_evicted: 0, entries: 0, entries_max: 384, sources: 0, tp_open: 0, tp_max: 8 },
         tp: { started: 0, completed: 0, seq_errors: 0, timeouts: 0, aborted: 0, replaced: 0, open: 0, no_session: 0, orphan_dt: 0, bad_cm: 0 } });
 
+  /* the Bluetooth pairing window (2026-12-05), for /api/ble and /api/ble/pairing: how long an opening lasts,
+     and the state (read once from __mockBle.pairing; a probe empties __mockState.blePairingNow to set another) */
+  const bleWindow = (b, g) => g.window_s !== undefined ? g.window_s
+    : (b.bonding === false ? 0 : (b.pairing_window_min === undefined ? 5 : Number(b.pairing_window_min) || 0) * 60);
+  const blePairing = (b, g) => { if (!state.blePairingNow) { const f = g.pairing || {};
+      state.blePairingNow = { open: !!f.open, until: f.left_s ? Date.now() + f.left_s * 1000 : 0 }; }
+    return state.blePairingNow; };
   const J = (o, status = 200) => ({
     ok: status < 300, status,
     headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) },
@@ -2996,10 +3021,26 @@
     "/api/bridges": () => J({ bridges: ((S.bridge_manager && S.bridge_manager.values.bridges) || []).map((b) => ({ ...b, up: b.enabled !== false, stats: { a2b_chunks: 0, b2a_chunks: 0, a2b_bytes: 0, b2a_bytes: 0, send_errors: 0, codec_errors: 0 } })) }),
     /* 2026-10-16: `bridge` = the enabled bridge on the server / channel, null when nothing uses it */
     /* GET /api/ble (2026-12-04, item A7): whether the stored passkey is the factory one (the settings serve it as
-       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s } */
+       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s }.
+       The pairing window (2026-12-05): closed until POST /api/ble/pairing {"open":true}, then open for the stored
+       pairing_window_min (0, or bonding off: open with no end). A probe sets __mockBle.pairing = { open, left_s }
+       for the state as found, __mockBle.window_s for another length, __mockBle.no_window for a firmware
+       without the window; __mockState.blePairing lists the POSTs */
     "/api/ble": () => { const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
-      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: true, max_payload: 20,
+      const p = blePairing(b, g); const left = p.open && p.until ? Math.max(0, Math.round((p.until - Date.now()) / 1000)) : 0;
+      const open = p.open && (!p.until || left > 0);
+      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: g.no_window ? true : open,
+        ...(g.no_window ? {} : { pairing_left_s: left, pairing_window_s: bleWindow(b, g) }), max_payload: 20,
         passkey_factory: b.passkey === undefined || b.passkey === 123456, pair_failed: g.pair_failed || 0, pair_wait_s: g.pair_wait_s || 0 }); },
+    "/api/ble/pairing": (full, method, body) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      let o = {}; try { o = typeof body === "string" ? JSON.parse(body) : (body || {}); } catch (_) { o = {}; }
+      if (typeof o.open !== "boolean") return J({ error: "open: true or false" }, 400);
+      state.blePairing = [...(state.blePairing || []), o.open];
+      if (o.open && !b.enabled) return J({ error: "Bluetooth is off" }, 409);
+      const win = bleWindow(b, g);
+      state.blePairingNow = o.open ? { open: true, until: win ? Date.now() + win * 1000 : 0 } : { open: false, until: 0 };
+      return J({ ok: true, pairing_enabled: o.open, pairing_left_s: o.open ? win : 0 }); },
     "/api/ble/pairing/reset": (full, method) => { if (method !== "POST") return J({ error: "POST only" }, 405);
       const g = window.__mockBle || {}; const n = g.pair_failed || 0;
       window.__mockBle = { ...g, pair_failed: 0, pair_wait_s: 0 }; state.blePairResets = (state.blePairResets || 0) + 1; return J({ ok: true, forgotten: n }); },
@@ -5539,11 +5580,20 @@ const PROTECT={
     else if(w.file_enabled&&!n.file_enabled)pnote(o,0,"The device log is no longer written to the SD card.","The files that are on the card stay until you delete them.");
   },
   ble_manager(w,n,o){
-    if(!w.enabled&&n.enabled)pnote(o,1,"Bluetooth is switched on.","A phone in radio range that is given the passkey can pair, read the car's data and send requests to the car.");
+    /* the pairing window (2026-12-05): minutes an opening lasts, 0 = pairing is always open; null on a firmware
+       that has none. A device that keeps no pairings has no window */
+    const win=d=>d.pairing_window_min===undefined?null:d.bonding===false?0:Number(d.pairing_window_min)||0;
+    const wn=win(n),ww=win(w),self=n.pairing_at_boot!==false;
+    const after=wn===null?"":wn>0&&self?" Pairing is open for "+wn+" min after the restart; later you open it on the Bluetooth settings or with a short press of the button on WiCAN.":wn>0?" Pairing stays closed until you open it on the Bluetooth settings or with a short press of the button on WiCAN.":"";
+    if(!w.enabled&&n.enabled)pnote(o,1,"Bluetooth is switched on.","A phone in radio range that is given the passkey can pair, read the car's data and send requests to the car."+after);
     else if(w.enabled&&!n.enabled)pnote(o,0,"Bluetooth is switched off.","Nothing can connect over Bluetooth any more.");
     /* the device serves the passkey as null: one that is staged is a new one */
     if(n.passkey!==null&&n.passkey!==undefined&&String(n.passkey)!==""&&String(n.passkey)!==String(w.passkey))
-      pnote(o,0,"The Bluetooth passkey changes.","Every phone that was paired is forgotten and has to pair again with the new passkey.");
+      pnote(o,0,"The Bluetooth passkey changes.","Every phone that was paired is forgotten and has to pair again with the new passkey."+(w.enabled&&n.enabled?after:""));
+    if(n.enabled&&wn!==null&&ww!==null){
+      if(ww>0&&wn===0)pnote(o,1,n.bonding===false&&w.bonding!==false?"Bluetooth will not remember paired phones, so pairing will always be open.":"Bluetooth pairing will always be open.","Anybody in radio range can try the passkey at any time. Failed tries are slowed down, but each of them gives a little of the passkey away.");
+      else if(ww===0&&wn>0)pnote(o,0,"Bluetooth pairing will be open only in the pairing window ("+wn+" min).","A new phone pairs after you open pairing on the Bluetooth settings or with a short press of the button on WiCAN. Phones that are paired connect as before.");
+    }
     if(w.sc_only!==false&&n.sc_only===false)pnote(o,1,"Bluetooth will also pair with phones that cannot do Secure Connections.","Somebody in radio range who records such a pairing can work out its key and read what goes over that link.");
     else if(w.sc_only===false&&n.sc_only!==false)pnote(o,0,"Bluetooth will pair with Secure Connections only.","A recorded pairing gives a listener nothing; a phone that cannot do it can no longer pair.");
   },
@@ -5968,7 +6018,7 @@ const LABELS={
   sta_static_ip:"Static IP address",sta_static_netmask:"Subnet mask",sta_static_gw:"Gateway",sta_dns:"DNS server",
   sta_roam_interval_s:"Roam check interval (s)",sta_search_interval_s:"Search interval (s)",
   /* ble_manager */
-  passkey:"Pairing passkey",tx_power_dbm:"TX power (dBm)",pairing_at_boot:"Allow pairing at boot",bonding:"Remember paired devices",
+  passkey:"Pairing passkey",tx_power_dbm:"TX power (dBm)",pairing_at_boot:"Open pairing by itself",pairing_window_min:"Pairing window (minutes)",bonding:"Remember paired devices",
   sc_only:"Secure connections only",conn_profile:"Connection profile",
   "ble_manager.address":"Bluetooth address",security_request:"Ask the phone to pair at connect",
   ble_ram_profile:"Memory profile",ble_max_act:"Controller activities",ble_acl_tx_bufs:"Static ACL TX buffers",
@@ -6132,7 +6182,9 @@ const HELP={
   ble_max_act:"Connections plus advertising sets the controller can run at once, 828 bytes each. Two = one phone and one advertising set.",
   ble_acl_tx_bufs:"Packet buffers reserved when Bluetooth starts, about 270 bytes each. Fewer than 12 risks silently lost notifications when memory runs low.",
   ble_scan_cache:"Entries of the scan duplicate filter. 0 turns the scan feature off: this device never scans.",
-  bonding:"Keep pairing keys so a phone reconnects without re-entering the passkey.",
+  bonding:"Keep pairing keys so a phone reconnects without re-entering the passkey. Off: every connection pairs anew, so the pairing window does not apply and pairing is always open.",
+  pairing_window_min:"How long a new phone can pair once pairing was opened. It opens when Bluetooth is switched on, after a new passkey, with Pair a new device, and with a short press of the button on WiCAN. The first phone that pairs closes it; a phone that is already paired connects at any time. 0 = pairing is always open, as before firmware 6.0.0-beta.18.",
+  pairing_at_boot:"On: WiCAN opens pairing at the start after Bluetooth was switched on and after a new passkey (with a pairing window of 0: at every start). Off: pairing opens only when you ask for it.",
   "ble_manager.address":"Public is the device's fixed hardware address, as firmware 4.x advertised it: presence detection and apps that remember the address work. Private is a random address that changes at every reconnect and every 15 minutes; paired phones still find the device.",
   security_request:"The device asks the phone to pair the moment it connects, as firmware 4.x did, so an app's first command already goes over a paired link. Switch off only for a Windows app that runs its own pairing dialog.",
   ip_mode:"Automatic (DHCP) works for almost every network.",
@@ -7481,7 +7533,7 @@ PAGES.settings=async(view,sub)=>{
       const keys=Object.keys((bs&&bs.properties)||{});
       let leanSync=()=>{};
       const rows=await settingsForm("ble_manager",null,{values:bv,schema:bs,
-        advanced:["tx_power_dbm","pairing_at_boot","bonding","sc_only","security_request","conn_profile",...BLE_KNOBS],
+        advanced:["tx_power_dbm","pairing_window_min","pairing_at_boot","bonding","sc_only","security_request","conn_profile",...BLE_KNOBS],
         visible:st=>!st.enabled?["enabled"]:(st.ble_ram_profile==="custom"?null:keys.filter(k=>!BLE_KNOBS.includes(k))),
         onDirty:()=>leanSync()});
       const leanNote=note("","Lean runs legacy advertising on the 1M PHY, one phone at a time. Choose Full for 2M, coded PHY or extended advertising.");
@@ -7514,8 +7566,46 @@ PAGES.settings=async(view,sub)=>{
          paired already is not kept out, and the owner lifts the wait here */
       const guardNote=note("warn","");
       guardNote.dataset.key="ble_guard_note";guardNote.dataset.own="1";
-      if(keyRow)rows.splice(rows.indexOf(keyRow)+1,0,keyNote,guardNote);
+      /* the pairing window (2026-12-05; ble_manager/README.md "The pairing window"; GET /api/ble, POST
+         /api/ble/pairing): a new phone pairs only while pairing is open. The row says which it is and lets the
+         owner open or close it. Shown while Bluetooth runs, on a firmware that has the window */
+      const pairNote=note("","");
+      pairNote.dataset.key="ble_pair_note";pairNote.dataset.own="1";
+      if(keyRow)rows.splice(rows.indexOf(keyRow)+1,0,keyNote,guardNote,pairNote);
       const waitTxt=s=>s<90?s+" s":s<5400?Math.round(s/60)+" min":Math.round(s/3600)+" h";
+      const leftTxt=s=>s>=60?Math.floor(s/60)+" min "+String(s%60).padStart(2,"0")+" s":s+" s";
+      let pairTick=null;
+      const pairAsk=async open=>{
+        try{const r=await api("/api/ble/pairing",{method:"POST",body:{open}});
+          toast(!open?"Pairing is closed":r&&r.pairing_left_s?"Pairing is open for "+waitTxt(r.pairing_left_s):"Pairing is open","ok");}
+        catch(e){toast((open?"Not opened: ":"Not closed: ")+e.message,"err");}
+        bst=await tryGet("/api/ble");paintPair();leanSync();};
+      const pairBtn=(txt,act,open)=>h("div",{class:"rowflex",style:"justify-content:flex-end;margin-top:6px"},
+        h("button",{class:"btn sm",type:"button","data-act":act,onclick:()=>pairAsk(open)},txt));
+      const paintPair=()=>{
+        if(pairTick){clearInterval(pairTick);pairTick=null;}
+        if(!bst||typeof bst.pairing_left_s!=="number")return;
+        const left=bst.pairing_left_s||0;
+        if(bst.pairing_enabled&&left>0){
+          const end=Date.now()+left*1000,txt=h("b",{"data-pairleft":""},"");
+          const say=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));txt.textContent=leftTxt(s);return s;};
+          say();
+          pairNote.replaceChildren(ic("info"),h("span",{style:"flex:1"},"Pairing is open for ",txt,": connect with the phone and type the passkey. The first phone that pairs closes it.",
+            pairBtn("Close pairing","ble-pair-close",false)));
+          pairTick=setInterval(async()=>{
+            if(!pairNote.isConnected){clearInterval(pairTick);pairTick=null;return;}
+            if(say()>0)return;
+            clearInterval(pairTick);pairTick=null;
+            bst=await tryGet("/api/ble");paintPair();leanSync();},1000);
+        }else if(bst.pairing_enabled){
+          pairNote.replaceChildren(ic("info"),h("span",{style:"flex:1"},"Pairing is always open: no pairing window is set. Anybody in radio range can try the passkey.",
+            pairBtn("Close pairing","ble-pair-close",false)));
+        }else{
+          pairNote.replaceChildren(ic("info"),h("span",{style:"flex:1"},"A new phone can pair only while pairing is open. A phone that is already paired connects as before.",
+            infoBtn("About pairing","Pairing a new phone","Pairing opens for "+waitTxt(bst.pairing_window_s||0)+": when Bluetooth is switched on, after a new passkey, with this button, and with a short press of the button on WiCAN (the LED breathes blue while it is open). The first phone that pairs closes it."),
+            pairBtn("Pair a new device","ble-pair-open",true)));
+        }};
+      paintPair();
       const paintGuard=()=>{const n=(bst&&bst.pair_failed)||0,wt=(bst&&bst.pair_wait_s)||0;
         guardNote.replaceChildren(ic("alert"),h("span",{},n+" pairing attempts in a row have failed: a wrong passkey, or a pairing that was not finished. "+(wt>0?"WiCAN listens to a new pairing again in "+waitTxt(wt)+". ":"")+"A phone that is already paired connects as before.",
           wt>0?h("div",{class:"rowflex",style:"justify-content:flex-end;margin-top:6px"},
@@ -7529,6 +7619,7 @@ PAGES.settings=async(view,sub)=>{
         leanNote.style.display=(lean&&bv.enabled)?"":"none";
         keyNote.style.display=(bv.enabled&&(Number(bv.passkey)===123456||(bv.passkey==null&&bst&&bst.passkey_factory)))?"":"none";
         guardNote.style.display=(bv.enabled&&bst&&(bst.pair_failed||0)>=3)?"":"none";
+        pairNote.style.display=(bv.enabled&&bst&&bst.enabled&&typeof bst.pairing_left_s==="number")?"":"none";
         bridgeNote.style.display=(bv.enabled&&bmv&&!bleBridged())?"":"none";};
       leanSync();
       return rows;};
@@ -11316,7 +11407,7 @@ async function appTokensFoot(){
    filed it. Read only: nothing here empties it, and the device has no route
    that would. Every text of a record is put on the page as text (a refused
    site's Origin is whatever that site sent). ---- */
-const SECLOG_WORDS={login:"Signed in",login_failed:"Wrong password",logout:"Signed out",token_refused:"App token refused",cross_site_refused:"Request from another site refused",ble_paired:"Bluetooth device paired",ble_pair_failed:"Bluetooth pairing failed",password:"Admin password",token_created:"App token made",token_revoked:"App token revoked",settings:"Settings changed",firmware_installed:"Firmware installed",firmware_refused:"Firmware refused",firmware_rollback:"Firmware went back to the one before",factory_reset:"Factory reset",backup_export:"Backup downloaded",backup_restore:"Backup restored",ble_passkey:"Bluetooth passkey changed",developer_mode:"Developer mode",setup:"First setup",data_deleted:"Trip data deleted",card_format:"SD card formatted",data_read:"Trip data downloaded",data_expired:"Trip data removed by the logger"};
+const SECLOG_WORDS={login:"Signed in",login_failed:"Wrong password",logout:"Signed out",token_refused:"App token refused",cross_site_refused:"Request from another site refused",ble_paired:"Bluetooth device paired",ble_pair_failed:"Bluetooth pairing failed",password:"Admin password",token_created:"App token made",token_revoked:"App token revoked",settings:"Settings changed",firmware_installed:"Firmware installed",firmware_refused:"Firmware refused",firmware_rollback:"Firmware went back to the one before",factory_reset:"Factory reset",backup_export:"Backup downloaded",backup_restore:"Backup restored",ble_passkey:"Bluetooth passkey changed",ble_pairing:"Bluetooth pairing opened",developer_mode:"Developer mode",setup:"First setup",data_deleted:"Trip data deleted",card_format:"SD card formatted",data_read:"Trip data downloaded",data_expired:"Trip data removed by the logger"};
 /* what a data record's short word means on the page; a file's name stays as it is */
 const SECLOG_DATA={export:"the logged values",track:"a GPS track","oldest file, to make room":"the oldest log file, to make room for a new one"};
 const SECLOG_WAYS={http:"over the network",ble:"over Bluetooth",console:"at the console",button:"with the button",device:"by the device itself"};
@@ -11340,6 +11431,7 @@ const SECLOG_EFFECT={
   backup_export:"A backup holds every setting with its stored passwords.",
   backup_restore:"Every setting may be different now, the ones that protect your data included.",
   ble_passkey:"Every phone that was paired was forgotten and has to pair again with the new passkey.",
+  ble_pairing:"While pairing was open, a phone in radio range that was given the passkey could pair.",
   developer_mode:"WiCAN installs a firmware file that MeatPi did not sign (Manual update).",
   data_deleted:"That file is gone from the SD card.",
   card_format:"Everything on the SD card was erased.",

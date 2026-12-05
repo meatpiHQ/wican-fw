@@ -44,7 +44,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from bleak import BleakScanner  # noqa: E402
 
 from ble_http_pi import Tunnel, rand_blob  # noqa: E402  (rand_blob: transfer_leg, used by ble_phy_pc.py)
@@ -152,7 +152,8 @@ def stage_configure(ip, passkey, handover, nm_profile):
 
 
 def apply_phy(ip, saved, passkey, phy, adv, boot_before, tag, nm_profile=None):
-    ble = dict(saved["ble"])
+    # no pairing window for the run (2026-12-05): each link of the matrix pairs anew
+    ble = no_pairing_window(dict(saved["ble"]))
     # the Full memory profile: the Lean default (ble_manager v5, 2026-10-31)
     # runs legacy advertising on 1M only and refuses the BLE 5 words; the
     # restore puts the found profile back with the rest

@@ -32,7 +32,7 @@ from bleak import BleakClient, BleakScanner
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored, bench_passkey  # noqa: E402
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 
 fails = []
 
@@ -196,7 +196,8 @@ def main():
     passkey = bench_passkey(ble_before)
 
     # ---- 1. configure: BLE on + the production bridge ----
-    ble = dict(ble_before)
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(ble_before))
     ble["enabled"] = True
     ble["passkey"] = passkey
     r = api(ip, "/api/settings/ble_manager", "PUT", ble)

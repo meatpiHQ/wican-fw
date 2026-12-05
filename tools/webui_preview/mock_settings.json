@@ -244,6 +244,7 @@
    "passkey": 123456,
    "tx_power_dbm": 9,
    "pairing_at_boot": true,
+   "pairing_window_min": 5,
    "address": "public",
    "security_request": true,
    "bonding": true,
@@ -273,6 +274,11 @@
     },
     "pairing_at_boot": {
      "type": "boolean"
+    },
+    "pairing_window_min": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 60
     },
     "address": {
      "type": "string",
@@ -830,6 +836,18 @@
   }
  },
  "filesystem": {
+  "values": {
+   "cli": true
+  },
+  "schema": {
+   "properties": {
+    "cli": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ "first_setup": {
   "values": {
    "cli": true
   },

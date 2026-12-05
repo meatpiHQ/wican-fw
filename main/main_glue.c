@@ -395,9 +395,49 @@ static void on_button_longpress(void)
         s_cfgmode_stack, &s_cfgmode_tcb);
 }
 
+/* ---- Bluetooth pairing: the button and the LED (2026-12-05, the EU
+ * cybersecurity list) ----------------------------------------------------------
+ * A new phone pairs only while the pairing window is open (ble_manager,
+ * README "The pairing window"). A short press of the button opens it, as
+ * the page's button does: the hand on the device is the owner's. While an
+ * opening with an end is on, however it began, the LED breathes blue in
+ * the status slot (free until now): the sign that the press was taken. */
+
+static void on_pairing_window(bool open)
+{
+    static const led_manager_state_t PAIRING =
+        { .mode = LED_MANAGER_BREATHE, .r = 0, .g = 0, .b = 255 };
+
+    if (open)
+    {
+        led_manager_set(LED_MANAGER_PRIO_STATUS, &PAIRING);
+    }
+    else
+    {
+        led_manager_clear(LED_MANAGER_PRIO_STATUS);
+    }
+}
+
+static void on_button_press(void)
+{
+    static const char *TAG = "main";
+
+    if (ble_manager_pairing_open(BLE_MANAGER_PAIRING_BY_BUTTON, NULL, NULL) != ESP_OK)
+    {
+        ESP_LOGI(TAG, "button press: Bluetooth is off, there is no pairing to "
+                      "open");
+    }
+}
+
+void main_glue_wire_pairing(void)
+{
+    ble_manager_set_pairing_cb(on_pairing_window);
+}
+
 void main_glue_wire_button(void)
 {
     button_manager_set_longpress_cb(on_button_longpress);
+    button_manager_set_press_cb(on_button_press);
 }
 
 /* ---- firmware updates (2026-10-18, internal/TASK_fw_update.md) ----------------

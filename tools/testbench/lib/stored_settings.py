@@ -97,3 +97,22 @@ def bench_passkey(doc):
     except (TypeError, ValueError):
         key = None
     return BENCH_PASSKEY if key in (None, FACTORY_PASSKEY) else key
+
+
+def no_pairing_window(doc):
+    """`doc` (the ble_manager document a bench is about to store) without a
+    pairing window. Returns `doc`.
+
+    Since 2026-12-05 a new central pairs only while pairing is open: for the
+    minutes of `pairing_window_min` after Bluetooth was switched on or the
+    passkey changed, or after the owner asked, and one central an opening
+    (ble_manager, README "The pairing window"). A bench removes its bond and
+    pairs again, more than once and for longer than a window lasts, so it
+    stores 0 with the document that switches Bluetooth on: pairing is then
+    open from every start, with no end, as it was before the window. The
+    document the bench found goes back at its end, the found minutes with it.
+    A firmware without the key keeps its document as it is. The window itself
+    is the business of the stage `blesec` (ble_pairing_window_legs.py)."""
+    if isinstance(doc, dict) and "pairing_window_min" in doc:
+        doc["pairing_window_min"] = 0
+    return doc

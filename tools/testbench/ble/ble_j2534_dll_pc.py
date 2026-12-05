@@ -46,7 +46,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored, bench_passkey  # noqa: E402
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 
 word = ctypes.c_ulong
 ISO15765, FLOW_CONTROL_FILTER, ISO15765_FRAME_PAD = 6, 3, 0x40
@@ -381,7 +381,9 @@ def main():
     try:
         # ---- the unit and the pairing, the way the configurator leaves them
         unit.put("j2534_server", dict(found["j2534_server"], enabled=True))
-        unit.put("ble_manager", dict(found["ble_manager"], enabled=True, security_request=False, passkey=passkey))
+        # no pairing window for the run (2026-12-05): Windows pairs anew, later than a window lasts
+        unit.put("ble_manager", no_pairing_window(dict(found["ble_manager"], enabled=True, security_request=False,
+                                                       passkey=passkey)))
         restarts += 1 if unit.submit() else 0
         ble = unit.get("/api/ble")
         addr_text = ble["address"].upper()

@@ -66,7 +66,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored, bench_passkey  # noqa: E402
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 from bleak import BleakClient, BleakScanner                      # noqa: E402
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2  # noqa: E402
 
@@ -194,7 +194,8 @@ def stage_configure(ip, keep_sta):
           f"{st.get('boot_count')} wifi mode {saved['wifi'].get('mode')}; saved {STATE}",
           flush=True)
 
-    ble = dict(saved["ble"])
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"]))
     ble["enabled"] = True
     # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
     ble["passkey"] = bench_passkey(saved["ble"])

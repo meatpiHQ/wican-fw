@@ -39,6 +39,13 @@ passkeys need it unpaired. That part is the component's host test
 (test_pairguard.c) and the code path: the guard acts only where a passkey
 comes into play.
 
+Since 2026-12-05 (the pairing window): the legs above run without a window
+(`pairing_window_min` 0, as before: the central pairs again and again), and
+behind them come the window's own legs (ble_pairing_window_legs.py): which
+start opens pairing, the owner's opening and closing, a pairing turned away
+while it is closed, one phone an opening, a paired central while it is
+closed, the time that ends it.
+
 BLE + the full firmware composition sits on the internal-RAM cliff
 (~2 KB free), so this test needs a BLE-focused profile: **WiFi off, BLE
 on**. Pass --setup to switch the DUT into it: the found wifi_manager and
@@ -50,6 +57,7 @@ adapter) stays up with WiFi off, so the DUT is controllable throughout.
 
   python ble_security_test.py [--usb 192.168.82.1] [--bench rpi001]
                               [--passkey N] [--setup] [--restore] [--skip-guard]
+                              [--skip-window]
 
 Needs on the Pi: python3-dbus + bleak (see ble_bond_probe.py). The probe
 is scp'd to the Pi automatically.
@@ -64,6 +72,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from stored_settings import as_stored  # noqa: E402
+import ble_pairing_window_legs  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PP = "/home/meatpi/.local/lib/python3.11/site-packages"
@@ -145,6 +154,9 @@ def set_ble(usb, enabled, passkey):
     b = api(usb, "/api/settings/ble_manager")[1]
     b["enabled"] = enabled
     b["passkey"] = passkey
+    if "pairing_window_min" in b:
+        # no pairing window (2026-12-05): this bench's central pairs again and again, at any time
+        b["pairing_window_min"] = 0
     put_doc(usb, "ble_manager", b)
 
 
@@ -223,10 +235,17 @@ def scan_addr(bench, timeout=90):
 
 
 def probe(bench, addr, passkey, mode, timeout=70):
-    out = pi(bench,
-             f"cd /tmp && sudo PYTHONPATH={PP} timeout {timeout - 5} "
-             f"python3 -u ble_bond_probe.py --mac {addr} --passkey {passkey} "
-             f"--mode {mode}", timeout=timeout)
+    cmd = (f"cd /tmp && sudo PYTHONPATH={PP} timeout {timeout - 5} "
+           f"python3 -u ble_bond_probe.py --mac {addr} --passkey {passkey} "
+           f"--mode {mode}")
+    out = pi(bench, cmd, timeout=timeout)
+    if "br-connection-canceled" in out:
+        # BlueZ gave its own connect up before the link stood (seen on this bench in other
+        # Bluetooth stages since 2026-09): no pairing was begun, so the unit has nothing to
+        # count. Once more, and said, so that a unit that drops every connect still shows
+        print("  the Pi's Bluetooth stack cancelled its connect (br-connection-canceled): once more")
+        time.sleep(4)
+        out = pi(bench, cmd, timeout=timeout)
     for line in out.splitlines():
         if line.startswith("RESULT:"):
             return line
@@ -512,6 +531,9 @@ def main():
     ap.add_argument("--skip-guard", action="store_true",
                     help="without the legs of 2026-12-04 (the passkey rule, the pairing guard, "
                          "the bonds rule): they add about seven minutes and two restarts")
+    ap.add_argument("--skip-window", action="store_true",
+                    help="without the legs of 2026-12-05 (the pairing window): they add about "
+                         "six minutes and four restarts")
     args = ap.parse_args()
 
     if args.restore:
@@ -591,10 +613,22 @@ def main():
     check_host_task(args.usb, "after the reconnect")
 
     # 4) to 6) the passkey rule, the pairing guard, the bonds rule (2026-12-04)
+    addr3 = addr2
     if not args.skip_guard:
         leg_factory(args.usb)
         addr3 = leg_guard(args.usb, args.bench, addr2, args.passkey)
-        leg_bonds(args.usb, args.bench, addr3, args.passkey, submit=not args.setup)
+        # with the window's legs behind it the run's passkey must be in force again: their first start
+        # is to be the one behind "Bluetooth switched on" and no other
+        leg_bonds(args.usb, args.bench, addr3, args.passkey,
+                  submit=not args.setup or not args.skip_window)
+    # 7) the pairing window (2026-12-05)
+    if not args.skip_window:
+        ble_pairing_window_legs.leg_window(sys.modules[__name__], args.usb, args.bench, addr3,
+                                           args.passkey)
+        if not args.setup:
+            submit_reboot(args.usb)     # the run's passkey and no window, as found by the legs
+            time.sleep(10)
+            wait_dut(args.usb)
     check_ring(args.usb)
 
     if fails:

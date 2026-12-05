@@ -195,7 +195,9 @@ def main():
     link_drops = 0
     try:
         # ---- phase 1: stage the DUT
-        b = dict(found["ble_manager"]); b.update({"enabled": True, "passkey": PASSKEY, "ble_ram_profile": "lean",
+        # no pairing window for the soak (2026-12-05): the simulator pairs again after every link it loses
+        b = stored_settings.no_pairing_window(dict(found["ble_manager"]))
+        b.update({"enabled": True, "passkey": PASSKEY, "ble_ram_profile": "lean",
                                                  "phy": "1m", "advertising": "legacy", "bonding": True})
         i = dict(found["interface_manager"]); i["sta_ble_handover"] = False
         h = dict(found["ha_webhooks"]); h.update({"enabled": True, "url": WEBHOOK_URL, "interval_s": 15})

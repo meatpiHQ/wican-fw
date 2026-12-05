@@ -470,6 +470,13 @@
         stats: { rx_frames: 0, rx_data: 0, rx_tp_cm: 0, rx_tp_dt: 0, rx_diag: 0, rx_foreign: 0, queue_drops: 0, messages: 0, not_kept: 0, evicted: 0, long_evicted: 0, entries: 0, entries_max: 384, sources: 0, tp_open: 0, tp_max: 8 },
         tp: { started: 0, completed: 0, seq_errors: 0, timeouts: 0, aborted: 0, replaced: 0, open: 0, no_session: 0, orphan_dt: 0, bad_cm: 0 } });
 
+  /* the Bluetooth pairing window (2026-12-05), for /api/ble and /api/ble/pairing: how long an opening lasts,
+     and the state (read once from __mockBle.pairing; a probe empties __mockState.blePairingNow to set another) */
+  const bleWindow = (b, g) => g.window_s !== undefined ? g.window_s
+    : (b.bonding === false ? 0 : (b.pairing_window_min === undefined ? 5 : Number(b.pairing_window_min) || 0) * 60);
+  const blePairing = (b, g) => { if (!state.blePairingNow) { const f = g.pairing || {};
+      state.blePairingNow = { open: !!f.open, until: f.left_s ? Date.now() + f.left_s * 1000 : 0 }; }
+    return state.blePairingNow; };
   const J = (o, status = 200) => ({
     ok: status < 300, status,
     headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) },
@@ -839,10 +846,26 @@
     "/api/bridges": () => J({ bridges: ((S.bridge_manager && S.bridge_manager.values.bridges) || []).map((b) => ({ ...b, up: b.enabled !== false, stats: { a2b_chunks: 0, b2a_chunks: 0, a2b_bytes: 0, b2a_bytes: 0, send_errors: 0, codec_errors: 0 } })) }),
     /* 2026-10-16: `bridge` = the enabled bridge on the server / channel, null when nothing uses it */
     /* GET /api/ble (2026-12-04, item A7): whether the stored passkey is the factory one (the settings serve it as
-       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s } */
+       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s }.
+       The pairing window (2026-12-05): closed until POST /api/ble/pairing {"open":true}, then open for the stored
+       pairing_window_min (0, or bonding off: open with no end). A probe sets __mockBle.pairing = { open, left_s }
+       for the state as found, __mockBle.window_s for another length, __mockBle.no_window for a firmware
+       without the window; __mockState.blePairing lists the POSTs */
     "/api/ble": () => { const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
-      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: true, max_payload: 20,
+      const p = blePairing(b, g); const left = p.open && p.until ? Math.max(0, Math.round((p.until - Date.now()) / 1000)) : 0;
+      const open = p.open && (!p.until || left > 0);
+      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: g.no_window ? true : open,
+        ...(g.no_window ? {} : { pairing_left_s: left, pairing_window_s: bleWindow(b, g) }), max_payload: 20,
         passkey_factory: b.passkey === undefined || b.passkey === 123456, pair_failed: g.pair_failed || 0, pair_wait_s: g.pair_wait_s || 0 }); },
+    "/api/ble/pairing": (full, method, body) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      let o = {}; try { o = typeof body === "string" ? JSON.parse(body) : (body || {}); } catch (_) { o = {}; }
+      if (typeof o.open !== "boolean") return J({ error: "open: true or false" }, 400);
+      state.blePairing = [...(state.blePairing || []), o.open];
+      if (o.open && !b.enabled) return J({ error: "Bluetooth is off" }, 409);
+      const win = bleWindow(b, g);
+      state.blePairingNow = o.open ? { open: true, until: win ? Date.now() + win * 1000 : 0 } : { open: false, until: 0 };
+      return J({ ok: true, pairing_enabled: o.open, pairing_left_s: o.open ? win : 0 }); },
     "/api/ble/pairing/reset": (full, method) => { if (method !== "POST") return J({ error: "POST only" }, 405);
       const g = window.__mockBle || {}; const n = g.pair_failed || 0;
       window.__mockBle = { ...g, pair_failed: 0, pair_wait_s: 0 }; state.blePairResets = (state.blePairResets || 0) + 1; return J({ ok: true, forgotten: n }); },

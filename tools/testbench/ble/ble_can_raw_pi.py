@@ -40,7 +40,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from stored_settings import as_stored  # noqa: E402
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from ble_bench import UUID_FFF1, UUID_FFF2  # noqa: E402
 from ble_link import (Stream, api, bt_identity, clean, connect, find_dut,  # noqa: E402
                       prep_adapter, ring_errors, submit_and_wait)
@@ -134,7 +134,8 @@ def stage_configure(ip, passkey):
     _, can = api(ip, "/api/settings/can_manager")
     check("configure_baseline", "bridges" in saved["bm"] and device_id != "" and can.get("enabled") is True,
           f"device {device_id} can_manager.enabled={can.get('enabled')}")
-    ble = dict(saved["ble"]); ble.update({"enabled": True, "passkey": passkey})
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"])); ble.update({"enabled": True, "passkey": passkey})
     check("configure_put_ble", api(ip, "/api/settings/ble_manager", "PUT", ble)[0] == 200)
     bm = dict(saved["bm"])
     bridges = [dict(b) for b in bm.get("bridges", []) if b.get("name") != BRIDGE["name"]]
