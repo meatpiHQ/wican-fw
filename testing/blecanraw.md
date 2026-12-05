@@ -27,3 +27,7 @@ standing bridges. The re-run with the broadcast live is the next record.
 (111.7 s): leg A 120 records in 8 s (ids 0C0, 1A0), B 20/20 answered, the 29-bit record,
 the bridge stats, the restore clean (the factory `br_ble_obd` back enabled, 0 E lines, no
 new fault, no unexpected reset). The simulator's broadcast was put back off afterwards.
+
+**2026-12-05, the bench's closing check.** `restore_no_unexpected_resets` compared the unit's count of unexpected resets with zero. That count is one over the unit's whole history, so the check went red on a unit whose history holds a crash that another stage provokes on purpose (the bench unit reads 3 since `fwupdate`'s rollback leg of 2026-12-04). The count at the start of the run is the reference now, as in `blehttp` since 2026-12-04 ([blehttp.md](blehttp.md)).
+
+**2026-12-05 13:19, with that change: `BLE CAN RAW PASS`, 98 s** (the plain build `a00b924c...`, 4,450,416 bytes; `test-reports/2026-12-05_1319_blecanraw.md`). Every check green; the closing check read `unexpected_resets 3 at the start, 3 now` (the three crashes the stage `fwupdate` had made on purpose an hour earlier: with the comparison against zero this run would have been red). 0 E lines, no new fault, the settings as found, the bridge removed.

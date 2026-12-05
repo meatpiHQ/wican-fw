@@ -183,7 +183,9 @@ def stage_configure(ip, keep_sta):
                  "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")), "ble_manager",
                                   lambda: api(ip, "/api/settings/backup")),
                  "bm": clean(api(ip, "/api/settings/bridge_manager")),
-                 "faults": api(ip, "/api/faults").get("faults", [])}
+                 "faults": api(ip, "/api/faults").get("faults", []),
+                 # the unit's count is one over its whole history: what counts is what this run adds
+                 "unexpected_resets": st.get("unexpected_resets", 0)}
     if "wifi" not in saved:
         saved["wifi"] = clean(api(ip, "/api/settings/wifi_manager"))
     with open(STATE, "w") as f:
@@ -635,8 +637,9 @@ def stage_restore(ip):
         new = [f for f in api(nip2, "/api/faults").get("faults", []) if f["code"] not in before]
         check("no_new_faults", not new, str(new)[:200])
         st3 = api(nip2, "/api/status")
-        check("no_unexpected_resets", st3.get("unexpected_resets", 0) == 0,
-              f"unexpected_resets={st3.get('unexpected_resets')}")
+        unexp0 = saved.get("unexpected_resets", 0)
+        check("no_unexpected_resets", st3.get("unexpected_resets", 0) == unexp0,
+              f"unexpected_resets {unexp0} at the start, {st3.get('unexpected_resets')} now")
         os.replace(STATE, STATE + ".done")   # the baseline is consumed
 
 

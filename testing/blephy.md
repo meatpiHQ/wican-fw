@@ -24,3 +24,9 @@ radio API from PowerShell (`Windows.Devices.Radios.Radio`, `SetStateAsync(On)`) 
 without the Settings app. A stale Windows pairing record for the WiCAN under one of the
 earlier betas' rotating addresses (53:F5:E3:13:FD:5A, status Unknown) did not interfere:
 the device pairs under its public address now.
+
+**2026-12-05, the bench's closing check.** `restore_no_unexpected_resets` compared the unit's count of unexpected resets with zero. That count is one over the unit's whole history, so the check went red on a unit whose history holds a crash that another stage provokes on purpose (the bench unit reads 3 since `fwupdate`'s rollback leg of 2026-12-04). The count at the start of the run is the reference now, as in `blehttp` since 2026-12-04 ([blehttp.md](blehttp.md)).
+
+**2026-12-05 13:26, with that change: `BLE PHY PASS`, 209 s** (the plain build `a00b924c...`, 4,450,416 bytes; `test-reports/2026-12-05_1326_blephy.md`). The five Pi stages and both PC legs green: legacy 2 legacy reports and no extended one, `both` 2 legacy and 1 extended; from this PC's Intel adapter on 1M upload 35.6 KB/s, download 45.5 KB/s, `GET /api/status` p50 125 ms, on 2M upload 41.8 KB/s, download 73.7 KB/s, p50 109 ms; the closing check read `unexpected_resets 3 at the start, 3 now` (the three crashes the stage `fwupdate` had made on purpose that day: with the comparison against zero this run would have been red).
+
+A first run at 13:23 was red and the cause was this PC: its Bluetooth radio was off, so the PC leg on 1M ended in bleak's `Bluetooth radio is not powered on` and the stage's verdict was `no BLE PHY PASS`, with all five Pi stages green (`test-reports/2026-12-05_1323_blephy.md`). For the run above the radio was switched on through WinRT and off again behind it (the way `blej2534dll` does it for itself). The stage does not do that and does not say why a PC leg failed: the traceback is the only word.
