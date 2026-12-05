@@ -2407,6 +2407,8 @@
        __mockPreset.securityLog; null = a firmware without the route, 404),
        securityLogReads keeps the query of every read as it was sent */
     securityLog: (window.__mockPreset || {}).securityLog !== undefined ? window.__mockPreset.securityLog : [
+      { seq: 7, class: "data", event: "data_read", via: "http", who: "192.168.80.2", detail: "dl_1796371200.db", time: 1796375100, iso: "2026-12-04T09:05:00Z", boot: 2, uptime_s: 522, count: 1, span_s: 0 },
+      { seq: 6, class: "data", event: "data_read", via: "http", who: "192.168.80.30", detail: "export", time: 1796375000, iso: "2026-12-04T09:03:20Z", boot: 2, uptime_s: 422, count: 37, span_s: 74 },
       { seq: 5, class: "access", event: "login", via: "http", who: "192.168.80.2", detail: "", time: 1796374990, iso: "2026-12-04T09:03:10Z", boot: 2, uptime_s: 412, count: 1, span_s: 0 },
       { seq: 4, class: "access", event: "login_failed", via: "http", who: "192.168.80.2", detail: "", time: 1796374950, iso: "2026-12-04T09:02:30Z", boot: 2, uptime_s: 372, count: 2, span_s: 9 },
       { seq: 3, class: "change", event: "settings", via: "http", who: "192.168.80.2", detail: "wifi_manager", time: 1796371200, iso: "2026-12-04T08:00:00Z", boot: 1, uptime_s: 95, count: 1, span_s: 0 },
@@ -2846,22 +2848,24 @@
       return J({ auth_enabled: !!(S.http_server_manager && S.http_server_manager.values.auth_enabled), cap: 8, tokens: state.appTokens });
     },
     /* the security log (2026-12-04): read only, as security_log_http.c
-       answers: both classes newest first, ?class= one of them, ?limit= the
-       newest N, the counts always of everything the device holds */
+       answers: the three classes newest first (data since 2026-12-05),
+       ?class= one of them, ?limit= the newest N, the counts always of
+       everything the device holds */
     "/api/security/log": (full, method) => {
       if (state.securityLog === null) return J({ error: "mock: no such route" }, 404);
       if (method !== "GET") return J({ error: "method not allowed" }, 405);
       const query = (full || "").split("?")[1] || "", q = new URLSearchParams(query);
       state.securityLogReads.push(query);
       const cls = q.get("class"), lim = parseInt(q.get("limit") || "0", 10);
-      if (cls !== null && cls !== "access" && cls !== "change") return J({ error: "class is access or change" }, 400);
+      if (cls !== null && cls !== "access" && cls !== "change" && cls !== "data") return J({ error: "class is access, change or data" }, 400);
       const all = state.securityLog;
       let ev = cls ? all.filter((e) => e.class === cls) : all.slice();
       if (lim > 0) ev = ev.slice(0, lim);
       return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
         boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
         dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
-        counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length }, events: ev });
+        counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length,
+          data: all.filter((e) => e.class === "data").length }, events: ev });
     },
     "/api/wifi/try": (path, method, body) => {
       if (method === "POST") {
@@ -11144,16 +11148,19 @@ async function appTokensFoot(){
       infoBtn("About app tokens","App tokens","An app token is a key of its own that WiCAN hands to an app, such as the Home Assistant integration, so the app does not have to keep your admin password. The app asks you for the password once and exchanges it for its token; WiCAN keeps up to "+(first.cap||8)+". Revoke signs one app out, and changing the admin password signs every app out."))),
     h("div",{class:"ctl"},list));
 }
-/* ---- the security log (2026-12-04): who signed in, what was refused and what
-   was changed, as the device filed it. Read only: nothing here empties it, and
-   the device has no route that would. Every text of a record is put on the page
-   as text (a refused site's Origin is whatever that site sent). ---- */
-const SECLOG_WORDS={login:"Signed in",login_failed:"Wrong password",logout:"Signed out",token_refused:"App token refused",cross_site_refused:"Request from another site refused",ble_paired:"Bluetooth device paired",ble_pair_failed:"Bluetooth pairing failed",password:"Admin password",token_created:"App token made",token_revoked:"App token revoked",settings:"Settings changed",firmware_installed:"Firmware installed",firmware_refused:"Firmware refused",firmware_rollback:"Firmware went back to the one before",factory_reset:"Factory reset",backup_export:"Backup downloaded",backup_restore:"Backup restored",ble_passkey:"Bluetooth passkey changed",developer_mode:"Developer mode",setup:"First setup"};
+/* ---- the security log (2026-12-04): who signed in, what was refused, what
+   was changed and (2026-12-05) who downloaded trip data, as the device
+   filed it. Read only: nothing here empties it, and the device has no route
+   that would. Every text of a record is put on the page as text (a refused
+   site's Origin is whatever that site sent). ---- */
+const SECLOG_WORDS={login:"Signed in",login_failed:"Wrong password",logout:"Signed out",token_refused:"App token refused",cross_site_refused:"Request from another site refused",ble_paired:"Bluetooth device paired",ble_pair_failed:"Bluetooth pairing failed",password:"Admin password",token_created:"App token made",token_revoked:"App token revoked",settings:"Settings changed",firmware_installed:"Firmware installed",firmware_refused:"Firmware refused",firmware_rollback:"Firmware went back to the one before",factory_reset:"Factory reset",backup_export:"Backup downloaded",backup_restore:"Backup restored",ble_passkey:"Bluetooth passkey changed",developer_mode:"Developer mode",setup:"First setup",data_deleted:"Trip data deleted",card_format:"SD card formatted",data_read:"Trip data downloaded",data_expired:"Trip data removed by the logger"};
+/* what a data record's short word means on the page; a file's name stays as it is */
+const SECLOG_DATA={export:"the logged values",track:"a GPS track","oldest file, to make room":"the oldest log file, to make room for a new one"};
 const SECLOG_WAYS={http:"over the network",ble:"over Bluetooth",console:"at the console",button:"with the button",device:"by the device itself"};
 function seclogWhat(e){
   const w=SECLOG_WORDS[e.event];if(!w)return "Event of a newer firmware";
   const d=e.detail||"";
-  const s=!d?w:e.event==="settings"?w+": "+niceName(d):e.event==="password"?w+" "+d:w+": "+d;
+  const s=!d?w:e.event==="settings"?w+": "+niceName(d):e.event==="password"?w+" "+d:e.event==="card_format"?w+" (found: "+d+")":e.class==="data"?w+": "+(SECLOG_DATA[d]||d):w+": "+d;
   return e.count>1?s+", "+e.count+" times":s;
 }
 /* a record filed before the clock was set carries no time: the start it was in, and how far into it */
@@ -11165,7 +11172,7 @@ async function securityLogView(){
   let cls="";
   const list=h("div",{"data-seclist":"",style:"max-height:min(60vh,520px);overflow:auto"});
   const seg=h("div",{class:"seg",style:"margin-bottom:10px;flex-wrap:wrap"});
-  const tabs=[["","All"],["access","Sign-ins and refusals"],["change","Changes"]].map(([k,t])=>{
+  const tabs=[["","All"],["access","Sign-ins and refusals"],["change","Changes"],["data","Trip data"]].map(([k,t])=>{
     const b=h("button",{type:"button","data-seccls":k,onclick:()=>{cls=k;paint();}},t);seg.append(b);return b;});
   function paint(){
     tabs.forEach(b=>b.classList.toggle("on",b.getAttribute("data-seccls")===cls));
@@ -11186,11 +11193,11 @@ async function securityLogFoot(){
   if(!first||!first.counts)return null;
   const n=(v,one,many)=>v+" "+(v===1?one:many);
   const line=h("div",{class:"help",style:"grid-column:auto","data-secstate":""},
-    n(first.counts.access||0,"sign-in or refusal","sign-ins and refusals")+", "+n(first.counts.change||0,"change","changes"));
+    n(first.counts.access||0,"sign-in or refusal","sign-ins and refusals")+", "+n(first.counts.change||0,"change","changes")+", "+n(first.counts.data||0,"trip data record","trip data records"));
   const btn=h("button",{class:"btn sm",type:"button","data-secview":"",onclick:securityLogView},"View");
   return h("div",{class:"frow"},
     h("label",{},h("span",{class:"rowflex",style:"gap:2px;margin-top:-4px"},"Records", /* the button is taller than the text: the label stays on the line of the others */
-      infoBtn("About the security log","Security log","WiCAN keeps a record of who signed in, what was refused and what was changed: the newest "+(first.capacity||128)+" of each kind, kept across restarts and power cuts. A record never holds a password or a token. Nothing on this page erases it; a factory reset starts it over. A request that came in over Bluetooth shows the address 127.0.0.1."))),
+      infoBtn("About the security log","Security log","WiCAN keeps a record of who signed in, what was refused, what was changed, and when trip data (a log file, the logged values, a GPS track) was downloaded or deleted or the SD card was formatted: the newest "+(first.capacity||128)+" of each kind, kept across restarts and power cuts. A record never holds a password or a token. Nothing on this page erases it; a factory reset starts it over. A request that came in over Bluetooth shows the address 127.0.0.1."))),
     h("div",{class:"ctl",style:"display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center"},line,btn));
 }
 /* ---- All Settings ---- */

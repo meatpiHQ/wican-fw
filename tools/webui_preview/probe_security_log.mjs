@@ -1,8 +1,9 @@
 /* Probe (2026-12-04, RED / EN 18031 item F1): the security log on the page.
    All Settings > Security log gets a row "Records": how many records the
    device holds, and a View button that lists them, newest first, in plain
-   words (who signed in, what was refused, what was changed, when and from
-   where). The view is read only: it has a filter and a Close button, nothing
+   words (who signed in, what was refused, what was changed, what was done
+   with the trip data (2026-12-05), when and from where). The view is read
+   only: it has a filter and a Close button, nothing
    that erases. A record's texts are the device's and partly a stranger's (the
    Origin of a refused site): they must reach the page as text. A record of a
    start before the clock was set says so instead of showing 1970. On a
@@ -35,6 +36,12 @@ const rec = (seq, cls, event, via, who, detail, time, extra = {}) =>
   ({ seq, class: cls, event, via, who, detail, time, iso: "", boot: 2, uptime_s: 40 + seq, count: 1, span_s: 0, ...extra });
 /* newest first, as the device answers */
 const LOG = [
+  rec(18, "change", "card_format", "console", "", "exfat", T + 60),
+  rec(17, "data", "data_expired", "device", "", "oldest file, to make room", T + 50),
+  rec(16, "change", "data_deleted", "http", "10.0.0.9", "dl_1764892800.db", T + 40),
+  rec(15, "data", "data_read", "http", "10.0.0.9", "dl_1764892800.db", T + 30),
+  rec(14, "data", "data_read", "http", "10.0.0.20", "track", T + 20),
+  rec(13, "data", "data_read", "http", "10.0.0.20", "export", T + 10, { count: 240, span_s: 510 }),
   rec(12, "change", "from_the_future", "http", "10.0.0.9", "x", T),
   rec(11, "access", "cross_site_refused", "http", "10.0.0.9", MARKUP, T - 10),
   rec(10, "change", "firmware_installed", "http", "10.0.0.9", "6.0.0-beta.18 unsigned", T - 20),
@@ -48,7 +55,8 @@ const LOG = [
   rec(2, "change", "password", "http", "10.0.0.9", "set", 0, { boot: 1, uptime_s: 61 }),
   rec(1, "change", "factory_reset", "button", "", "", 0, { boot: 1, uptime_s: 3 }),
 ];
-const ACCESS = LOG.filter((e) => e.class === "access").length, CHANGE = LOG.length - ACCESS;
+const of = (cls) => LOG.filter((e) => e.class === cls);
+const ACCESS = of("access").length, CHANGE = of("change").length, DATA = of("data").length;
 const MANY = Array.from({ length: 150 }, (_, i) => rec(150 - i, i % 2 ? "access" : "change", i % 2 ? "login_failed" : "settings", "http",
   "2001:db8:85a3:8d3:1319:8a2e:370:" + (1000 + i), i % 2 ? "" : "wifi_manager", T - i));
 
@@ -116,7 +124,7 @@ try {
   let s = await state(page);
   check("All Settings has a group Security log", page.groups === 1, page.groups);
   check("its last row is Records, under the generated rows", !!r && r.label === "Records" && r.labels.length >= 2 && r.labels[r.labels.length - 1] === "Records", r && r.labels);
-  check("the row says how many records of each kind the device holds", !!r && r.text === ACCESS + " sign-ins and refusals, " + CHANGE + " changes", r && r.text);
+  check("the row says how many records of each kind the device holds", !!r && r.text === ACCESS + " sign-ins and refusals, " + CHANGE + " changes, " + DATA + " trip data records", r && r.text);
   check("one View button, at the right edge and beside the text", !!r && r.button === "View" && r.atRight && r.beside && r.inside, r);
   check("the row asked the device for the counts with one record, not for the whole log", s.reads.length === 1 && s.reads[0] === "limit=1", s.reads);
   check("the row does not widen the page", (await page.evaluate(() => document.documentElement.scrollWidth)) <= page.widthBefore);
@@ -128,7 +136,8 @@ try {
     return { title: b.querySelector("b").textContent, text: b.querySelector("p").textContent, fits: q.left >= 0 && q.right <= window.innerWidth && q.top >= 0 && q.bottom <= window.innerHeight }; });
   check("the info bubble opens with the title Security log and fits the window", !!bub && bub.title === "Security log" && bub.fits, bub && { title: bub.title, fits: bub.fits });
   check("it says what is kept, how much, that no secret is in it and that a factory reset starts it over",
-    !!bub && /who signed in, what was refused and what was changed/.test(bub.text) && /newest 128 of each kind/.test(bub.text)
+    !!bub && /who signed in, what was refused, what was changed/.test(bub.text) && /newest 128 of each kind/.test(bub.text)
+    && /when trip data .+ was downloaded or deleted or the SD card was formatted/.test(bub.text)
     && /never holds a password or a token/.test(bub.text) && /factory reset starts it over/.test(bub.text) && /127\.0\.0\.1/.test(bub.text), bub && bub.text);
   await page.keyboard.press("Escape");
   check("Escape closes the bubble", (await page.locator(".ibubble").count()) === 0);
@@ -142,7 +151,7 @@ try {
   check("View opens a wide window titled Security log with one button, Close", !!v && v.title === "Security log" && v.wide && v.acts.join("|") === "Close", v && { title: v.title, wide: v.wide, acts: v.acts });
   check("it read the whole log for that, once", s.reads.length === 2 && s.reads[1] === "", s.reads);
   check("every record is listed, newest first", !!v && v.rows.map((x) => x.seq).join(",") === LOG.map((e) => e.seq).join(","), v && v.rows.map((x) => x.seq));
-  check("the filter starts on All", !!v && v.tabs.map((t) => t.text + (t.on ? "*" : "")).join("|") === "All*|Sign-ins and refusals|Changes", v && v.tabs);
+  check("the filter starts on All", !!v && v.tabs.map((t) => t.text + (t.on ? "*" : "")).join("|") === "All*|Sign-ins and refusals|Changes|Trip data", v && v.tabs);
   check("a sign-in, with its time in the page's date form and its sender", by(5).what === "Signed in" && by(5).when === when && by(5).from === "from 10.0.0.9", by(5));
   check("wrong passwords that repeated are one row with their number", by(4).what === "Wrong password, 4 times", by(4).what);
   check("a pairing over Bluetooth has no address: the way in words", by(3).what === "Bluetooth device paired" && by(3).from === "over Bluetooth", by(3));
@@ -152,13 +161,22 @@ try {
     && by(10).what === "Firmware installed: 6.0.0-beta.18 unsigned", [by(2).what, by(6).what, by(8).what, by(10).what]);
   check("developer mode counts its starts, and the device is named as the one that did it", by(9).what === "Developer mode: on at this start, 3 times" && by(9).from === "by the device itself", by(9));
   check("a factory reset with the button says so", by(1).what === "Factory reset" && by(1).from === "with the button", by(1));
+  check("the logged values read by an app are one row with the number of reads and the app's address",
+    by(13).what === "Trip data downloaded: the logged values, 240 times" && by(13).from === "from 10.0.0.20", by(13));
+  check("a track and a log file that were downloaded say which", by(14).what === "Trip data downloaded: a GPS track"
+    && by(15).what === "Trip data downloaded: dl_1764892800.db" && by(15).from === "from 10.0.0.9", [by(14).what, by(15).what]);
+  check("a log file that somebody deleted is named, with the address that asked", by(16).what === "Trip data deleted: dl_1764892800.db" && by(16).from === "from 10.0.0.9", by(16));
+  check("the logger making room is the device's own doing, in words",
+    by(17).what === "Trip data removed by the logger: the oldest log file, to make room for a new one" && by(17).from === "by the device itself", by(17));
+  check("a format of the card says what the card was found to be and that it was typed at the console",
+    by(18).what === "SD card formatted (found: exfat)" && by(18).from === "at the console", by(18));
   check("a record from before the clock was set says so with its start, not a date of 1970",
     by(2).when === "before the clock was set (start 1, 61 s in)" && by(1).when === "before the clock was set (start 1, 3 s in)" && !v.rows.some((x) => /19[67]\d/.test(x.when)), [by(2).when, by(1).when]);
   check("an event that this page does not know is shown as one of a newer firmware", by(12).what === "Event of a newer firmware", by(12).what);
   check("a stranger's Origin is on the page as text: no element was made of it and nothing ran",
     by(11).what === "Request from another site refused: " + MARKUP && v.elements === 0 && (await page.evaluate(() => window.__pwned)) === undefined, by(11).what);
-  check("nothing in the view erases, edits or links: the three filter buttons and Close",
-    v.buttons.join("|") === "All|Sign-ins and refusals|Changes|Close" && v.inputs === 0, { buttons: v.buttons, inputs: v.inputs });
+  check("nothing in the view erases, edits or links: the four filter buttons and Close",
+    v.buttons.join("|") === "All|Sign-ins and refusals|Changes|Trip data|Close" && v.inputs === 0, { buttons: v.buttons, inputs: v.inputs });
   check("the window fits the screen and its rows stay inside it", v.fits && v.rowsInside && !v.listWide, { fits: v.fits, rowsInside: v.rowsInside, listWide: v.listWide });
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "security_log_2_view.png") });
 
@@ -166,11 +184,15 @@ try {
   await tab(page, "Changes");
   v = await view(page);
   check("Changes lists the changes only", v.rows.length === CHANGE && v.rows.map((x) => x.seq).join(",") === LOG.filter((e) => e.class === "change").map((e) => e.seq).join(",")
-    && v.tabs.map((t) => (t.on ? "*" : "-")).join("") === "--*", v.rows.map((x) => x.seq));
+    && v.tabs.map((t) => (t.on ? "*" : "-")).join("") === "--*-", v.rows.map((x) => x.seq));
   await tab(page, "Sign-ins and refusals");
   v = await view(page);
   check("Sign-ins and refusals lists those only", v.rows.length === ACCESS && v.rows.map((x) => x.seq).join(",") === LOG.filter((e) => e.class === "access").map((e) => e.seq).join(",")
-    && v.tabs.map((t) => (t.on ? "*" : "-")).join("") === "-*-", v.rows.map((x) => x.seq));
+    && v.tabs.map((t) => (t.on ? "*" : "-")).join("") === "-*--", v.rows.map((x) => x.seq));
+  await tab(page, "Trip data");
+  v = await view(page);
+  check("Trip data lists what was done with the recorded data only", v.rows.length === DATA && v.rows.map((x) => x.seq).join(",") === of("data").map((e) => e.seq).join(",")
+    && v.tabs.map((t) => (t.on ? "*" : "-")).join("") === "---*", v.rows.map((x) => x.seq));
   await tab(page, "All");
   v = await view(page);
   s = await state(page);
@@ -190,7 +212,7 @@ try {
   /* 6. a full log on a phone: the list scrolls inside the window, long addresses wrap */
   page = await scene(MANY, { width: 390, height: 800 });
   r = await row(page);
-  check("on a phone the row keeps its button inside the screen", !!r && r.inside && r.text === "75 sign-ins and refusals, 75 changes", r);
+  check("on a phone the row keeps its button inside the screen", !!r && r.inside && r.text === "75 sign-ins and refusals, 75 changes, 0 trip data records", r);
   check("the row does not widen the phone's page", (await page.evaluate(() => document.documentElement.scrollWidth)) <= page.widthBefore);
   await openView(page);
   v = await view(page);
@@ -204,7 +226,7 @@ try {
   /* 7. an empty log, and one record of each kind */
   page = await scene([]);
   r = await row(page);
-  check("an empty log says 0 of each", !!r && r.text === "0 sign-ins and refusals, 0 changes", r && r.text);
+  check("an empty log says 0 of each", !!r && r.text === "0 sign-ins and refusals, 0 changes, 0 trip data records", r && r.text);
   await openView(page);
   v = await view(page);
   check("its view says that there is no record yet", v.rows.length === 0 && v.quiet === "No record yet.", v.quiet);
@@ -212,9 +234,9 @@ try {
   v = await view(page);
   check("and a filter on it says that there is none of this kind", v.quiet === "No record of this kind.", v.quiet);
   await page.context().close();
-  page = await scene([LOG[7], LOG[11]]);
+  page = await scene([14, 5, 1].map((n) => LOG.find((e) => e.seq === n)));
   r = await row(page);
-  check("one record of each kind is counted in the singular", !!r && r.text === "1 sign-in or refusal, 1 change", r && r.text);
+  check("one record of each kind is counted in the singular", !!r && r.text === "1 sign-in or refusal, 1 change, 1 trip data record", r && r.text);
   await page.context().close();
 
   /* 8. a firmware without the route: the group opens, the row is not there */

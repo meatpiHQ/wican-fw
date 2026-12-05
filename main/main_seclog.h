@@ -3,7 +3,12 @@
  *         (2026-12-04, the logging item F1 of the EU cybersecurity list).
  *
  *  Most components that have something to report call
- *  security_log_event() themselves. Three cannot or should not:
+ *  security_log_event() themselves. These cannot or should not:
+ *    - data_logger and external_storage (2026-12-05), which stay free of
+ *      the log and of each other: the logger tells a listener who read the
+ *      export or a track and when its retention removed a file, the card's
+ *      component tells one that a format was accepted, and both listeners
+ *      are here;
  *    - http_server_manager, on which the log's own route depends: it hands
  *      its events (logins, wrong passwords, refused tokens, the admin
  *      password, the app tokens) to a listener, and the listener is here;
@@ -18,8 +23,9 @@
 
 #include "ota_manager.h"
 
-/** The web server's security events go to the log. After
- *  http_server_manager_init() and security_log_init(). */
+/** The web server's security events go to the log, and so do the data
+ *  logger's and the SD card's. After http_server_manager_init() and
+ *  security_log_init(). */
 void main_seclog_wire(void);
 
 /** What this start is, for the log: once, after security_log_start() and

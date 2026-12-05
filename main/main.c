@@ -370,7 +370,8 @@ void app_main(void)
     main_glue_wire_factory_reset();
     main_glue_wire_restart_hold();
     /* glue: the web server's logins, refusals and password changes go to
-       the security log */
+       the security log, and so does what the data logger hands out or
+       removes and a format of the SD card */
     main_seclog_wire();
 
     /* ---- the ONE settings apply pass, then start everything --------------- */

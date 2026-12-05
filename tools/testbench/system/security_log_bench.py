@@ -3,8 +3,9 @@
 
 Item F1 of the EU cybersecurity list (2026-12-04). The firmware keeps a
 small log of its own about who got in, who was turned away and what was
-changed (components/security_log): two classes of 128 records each, `access`
-and `change`, in two files under /data/seclog that no route reads, lists or
+changed (components/security_log): three classes of 128 records each,
+`access`, `change` and (2026-12-05) `data`, who read the recorded data, in
+three files under /data/seclog that no route reads, lists or
 deletes, served by GET /api/security/log and the console command `seclog`.
 A change is written at once, a new access record within 5 s, a repeat of the
 last record raises its count; a planned restart writes what is still in RAM.
@@ -41,6 +42,11 @@ Legs:
       answer 404 for the folder and leave it out of a listing, clearing the
       log ring leaves it alone
   f   the console: `seclog -n 3`, `seclog -c change -n 2`, `seclog --flush`
+  m   the recorded data (security_log_data.py): a log file downloaded,
+      the logged values and a GPS track read and the logger making room
+      are records of the class `data`, a log file replaced or removed is a
+      change; a file beside the log folder and a refused format of the
+      card file nothing
   g   a planned restart half a second after an access event: the record is
       there (the pre-restart write), the numbers go on, the start's number
       is one more, the start line counts what the route counts
@@ -51,7 +57,8 @@ Legs:
   u   the running build uploaded again: `firmware_installed` with the
       version and the sender, there after the restart
   k   140 refusals of 140 different sites: the access class holds its 128
-      newest, the change class lost nothing, nothing was dropped
+      newest, the change class and the data class lost nothing, nothing was
+      dropped
   close: the password removed and the gate off again (both filed), the
       settings as found, only the planned restarts, no record in the log
       that no leg asked for (the first run had a `firmware_rollback` that
@@ -63,7 +70,8 @@ Legs:
       [--peer 10.42.1.1] [--logdir DIR] [--no-powercut] [--restore-only]
 
 Prints `SECURITY LOG PASS` (`SECURITY LOG PARTIAL PASS` when a leg had to be
-left out: no console, no image, --no-powercut).
+left out: no console, no image, --no-powercut, no card, a card that holds
+log files).
 """
 import argparse
 import json
@@ -71,8 +79,8 @@ import os
 import re
 import sys
 import time
+import types
 import urllib.error
-import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
@@ -80,6 +88,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "wifi"))
 import http_auth_bench as ha  # noqa: E402
 import pcbench  # noqa: E402
 from bench_console import CRASH, ELINE, Console  # noqa: E402
+from security_log_data import data_leg, raw_post  # noqa: E402
 
 PW = ha.BENCH_PW
 ROUTE = "/api/security/log"
@@ -87,16 +96,24 @@ KEYS = ("seq", "class", "event", "via", "who", "detail", "time", "iso", "boot", 
 TOP = ("capacity", "clock_set", "now", "uptime_s", "boot", "next_seq", "dropped", "write_fails", "bad_records",
        "loaded", "counts", "events")
 ACCESS = ("login", "login_failed", "logout", "token_refused", "cross_site_refused", "ble_paired", "ble_pair_failed")
+DATA = ("data_read", "data_expired")
 ADDR = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 TOKEN = "seclog bench"
 TOKEN_CUT = "seclog cut"
 FLOOD = 140
-STARTED = re.compile(r"security_log: started: (\d+) access and (\d+) change record\(s\), start (\d+), next number (\d+)")
-LINE = re.compile(r"^\[(\d+)\] (\S+(?: \d+ \+\d+ s)?) (access|change) (\S+) via (\S+)")
+STARTED = re.compile(r"security_log: started: (\d+) access, (\d+) change and (\d+) data record\(s\), "
+                     r"start (\d+), next number (\d+)")
+LINE = re.compile(r"^\[(\d+)\] (\S+(?: \d+ \+\d+ s)?) (access|change|data) (\S+) via (\S+)")
 
 
 def cls_of(event):
-    return "access" if event in ACCESS else "change"
+    return "access" if event in ACCESS else "data" if event in DATA else "change"
+
+
+def told(doc):
+    """what the start line has to say about the log of @p doc"""
+    return (doc["counts"]["access"], doc["counts"]["change"], doc["counts"].get("data"), doc["boot"],
+            doc["next_seq"])
 
 
 def brief(e):
@@ -230,7 +247,7 @@ def main():
         return s
 
     def start_line(mark):
-        """what the firmware said about the log at this start: (access, change, start, next) or None"""
+        """what the firmware said about the log at this start: (access, change, data, start, next) or None"""
         if con is None:
             return None
         ln = con.wait(STARTED.pattern, 20, mark)
@@ -256,6 +273,7 @@ def main():
                  and seqs == sorted(seqs, reverse=True) and len(set(seqs)) == len(seqs)
                  and counts.get("access") == sum(1 for e in evs if e["class"] == "access")
                  and counts.get("change") == sum(1 for e in evs if e["class"] == "change")
+                 and counts.get("data") == sum(1 for e in evs if e["class"] == "data")
                  and all(e["class"] == cls_of(e["event"]) or e["event"] == "unknown" for e in evs)
                  and doc.get("next_seq", 0) > max(seqs or [0]) and doc.get("boot", 0) >= 1)
         if not run.check("a1_the_route_gives_the_log_newest_first_with_its_counters", shape,
@@ -269,8 +287,9 @@ def main():
         done[0] = seq0 - 1
         boot_a = doc["boot"]
         dropped0 = doc.get("dropped", 0)
-        print("as found: %s access, %s change, start %s, next number %s, clock %s"
-              % (counts.get("access"), counts.get("change"), boot_a, seq0, doc.get("clock_set")), flush=True)
+        print("as found: %s access, %s change, %s data, start %s, next number %s, clock %s"
+              % (counts.get("access"), counts.get("change"), counts.get("data"), boot_a, seq0,
+                 doc.get("clock_set")), flush=True)
         sample(pw=False)
 
         # ---- b: a settings change, and the restart behind it ---------------------------
@@ -293,8 +312,7 @@ def main():
                   not missing and ADDR.match(peer[0] or "") is not None and got[0]["boot"] == boot_a
                   and doc.get("boot") == boot_a + 1, (missing, shown(doc, 3), peer[0], boot_a, doc.get("boot")))
         if line is not None:
-            run.check("b2_the_start_line_counts_what_the_route_counts",
-                      line == (doc["counts"]["access"], doc["counts"]["change"], doc["boot"], doc["next_seq"]),
+            run.check("b2_the_start_line_counts_what_the_route_counts", line == told(doc),
                       (line, doc["counts"], doc["boot"], doc["next_seq"]))
         n0 = doc["next_seq"]
         st2, _, text = dut.req("/api/settings/http_server_manager", "PUT", on)
@@ -378,8 +396,8 @@ def main():
                   and [e["seq"] for e in d1.get("events", [])] == [e["seq"] for e in full[::-1]
                                                                  if e["class"] == "change"][:1],
                   (len(d3.get("events", [])), len(da.get("events", [])), len(dc.get("events", []))))
-        run.check("d3_a_class_that_is_none_is_refused", st_bad == 400 and "access or change" in dbad.get("error", ""),
-                  (st_bad, dbad))
+        run.check("d3_a_class_that_is_none_is_refused",
+                  st_bad == 400 and "access, change or data" in dbad.get("error", ""), (st_bad, dbad))
 
         # ---- e: nothing erases it ------------------------------------------------------------
         print("== e: nothing erases it", flush=True)
@@ -424,6 +442,18 @@ def main():
             leaked = [s[:6] + "..." for s in secrets if s and any(s in ln for ln in con.since(0))]
             run.check("f4_no_secret_on_the_console", not leaked, leaked)
 
+        # ---- m: the recorded data (security_log_data.py) -------------------------------------
+        print("== m: the recorded data", flush=True)
+        ctx = types.SimpleNamespace(run=run, dut=dut, con=con, auth=auth, pw=PW, log=log, events=events, want=want,
+                                    expect=expect, back=back, shown=shown, line=LINE, left_out=left_out,
+                                    restarts=[0], flush_s=5.0)
+        try:
+            data_leg(ctx)
+        finally:
+            planned += ctx.restarts[0]
+            restarts += ctx.restarts[0]
+        sample()
+
         # ---- g: a planned restart right behind an access event ------------------------------
         print("== g: a planned restart", flush=True)
         _, before, _ = log()
@@ -450,8 +480,7 @@ def main():
                   (same_list(before, doc), before.get("next_seq"), doc.get("next_seq"), before.get("boot"),
                    doc.get("boot")))
         if line is not None:
-            run.check("g3_the_start_line_counts_what_the_route_counts",
-                      line == (doc["counts"]["access"], doc["counts"]["change"], doc["boot"], doc["next_seq"]),
+            run.check("g3_the_start_line_counts_what_the_route_counts", line == told(doc),
                       (line, doc["counts"], doc["boot"], doc["next_seq"]))
         sample()
 
@@ -496,8 +525,7 @@ def main():
             if late:
                 expect(doc, [want("cross_site_refused", "http://cut-late.example")])
             if line is not None:
-                run.check("h4_the_start_line_counts_what_the_route_counts",
-                          line == (doc["counts"]["access"], doc["counts"]["change"], doc["boot"], doc["next_seq"]),
+                run.check("h4_the_start_line_counts_what_the_route_counts", line == told(doc),
                           (line, doc["counts"], doc["boot"], doc["next_seq"]))
             base = {"boot_count": s.get("boot_count"), "unexpected": s.get("unexpected_resets")}
             planned = 0
@@ -537,11 +565,12 @@ def main():
         acc = [e for e in events(doc) if e["class"] == "access"]
         chg_b = [e for e in events(before) if e["class"] == "change"]
         chg_a = [e for e in events(doc) if e["class"] == "change"]
-        run.check("k1_the_access_class_holds_its_128_newest_and_the_change_class_lost_nothing",
+        kept = [e for e in events(before) if e["class"] == "data"] == [e for e in events(doc) if e["class"] == "data"]
+        run.check("k1_the_access_class_holds_its_128_newest_and_the_other_two_classes_lost_nothing",
                   sts == {403} and doc["counts"]["access"] == 128 and len(acc) == 128
                   and acc[-1]["detail"] == "http://flood-%03d.example" % (FLOOD - 1)
-                  and acc[0]["detail"] == "http://flood-%03d.example" % (FLOOD - 128) and chg_a == chg_b,
-                  (sts, doc["counts"], acc[0]["detail"], acc[-1]["detail"], len(chg_b), len(chg_a)))
+                  and acc[0]["detail"] == "http://flood-%03d.example" % (FLOOD - 128) and chg_a == chg_b and kept,
+                  (sts, doc["counts"], acc[0]["detail"], acc[-1]["detail"], len(chg_b), len(chg_a), kept))
         run.check("k2_no_event_was_dropped_on_the_way", doc.get("dropped") == dropped0,
                   (dropped0, doc.get("dropped")))
         run.metric("flood_requests_per_s", round(FLOOD / took, 1))
@@ -604,20 +633,6 @@ def main():
 
     print("%.0f s" % (time.time() - t0), flush=True)
     sys.exit(run.verdict("without " + ", ".join(left_out) if left_out else ""))
-
-
-def raw_post(dut, path, data, headers, timeout=60):
-    """a body as it is: (status, the answer's text)"""
-    h = {"Content-Type": "application/octet-stream"}
-    h.update(headers or {})
-    req = urllib.request.Request(dut.base + path, data=data, method="POST", headers=h)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, OSError) as e:
-        return 0, str(e)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 /**
  * @file main_seclog.c
  * @brief The security log's wiring in the composition root (see the header):
- *        the web server's events, a firmware taken or refused, and what
- *        this start is.
+ *        the web server's events, what was done with the recorded data, a
+ *        firmware taken or refused, and what this start is.
  */
 #include "main_seclog.h"
 
@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data_logger.h"
+#include "external_storage.h"
 #include "fw_update.h"
 #include "http_server_manager.h"
 #include "restart_tracker.h"
@@ -65,9 +67,51 @@ static void on_http_security(http_security_event_t event, const char *peer,
                        peer, word);
 }
 
+/* ---- the recorded data (2026-12-05) --------------------------------------------------- */
+
+/** The data logger handed recorded data out, or removed its oldest file to
+ *  make room: records of the data class, which a reader that comes every
+ *  day fills without touching the logins and the changes. The file routes
+ *  file a log file themselves (api_http); one that somebody removed is a
+ *  change. */
+static void on_logger_audit(data_logger_audit_t what, const char *peer)
+{
+    switch (what)
+    {
+        case DATA_LOGGER_AUDIT_EXPORT:
+            security_log_event(SECURITY_LOG_DATA_READ, SECURITY_LOG_VIA_HTTP,
+                               peer, "export");
+            break;
+
+        case DATA_LOGGER_AUDIT_TRACK:
+            security_log_event(SECURITY_LOG_DATA_READ, SECURITY_LOG_VIA_HTTP,
+                               peer, "track");
+            break;
+
+        case DATA_LOGGER_AUDIT_RETENTION:
+            /* the logger's own rule (`max_files`): nobody asked */
+            security_log_event(SECURITY_LOG_DATA_EXPIRED, SECURITY_LOG_VIA_DEVICE,
+                               "", "oldest file, to make room");
+            break;
+
+        default:
+            break;
+    }
+}
+
+/** A format of the SD card was accepted: it erases what the card held. */
+static void on_card_format(bool console, const char *peer, const char *found)
+{
+    security_log_event(SECURITY_LOG_CARD_FORMAT,
+                       console ? SECURITY_LOG_VIA_CONSOLE : SECURITY_LOG_VIA_HTTP,
+                       console ? "" : peer, found);
+}
+
 void main_seclog_wire(void)
 {
     http_server_manager_set_security_sink(on_http_security);
+    (void)data_logger_set_audit_cb(on_logger_audit);
+    (void)external_storage_set_format_cb(on_card_format);
 }
 
 /* ---- a firmware taken or refused -------------------------------------------------------- */
