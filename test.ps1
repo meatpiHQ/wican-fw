@@ -757,6 +757,22 @@ function Invoke-BuildFlash { param([string]$AppDir)
             Write-Host "patched upstream mqtt5 SRCS bug in $mqttCmake" -ForegroundColor Yellow
         }
     }
+    # A build folder made with another ESP-IDF cannot be continued: its
+    # bootloader subproject names the old source tree, ninja stops at "does
+    # not match the source ... used to generate cache" and idf.py asks for a
+    # fullclean. Start such an app again, with its generated sdkconfig
+    # (2026-12-05: the filesystem and restart_tracker apps had last been built
+    # with 6.0.2 and both went red after 44 s; neither file is tracked).
+    $cache = "$AppDir\build\CMakeCache.txt"
+    if (Test-Path $cache) {
+        $tc = Select-String -Path $cache -Pattern '^CMAKE_TOOLCHAIN_FILE:FILEPATH=(.+)$' | Select-Object -First 1
+        $idfNow = ($env:IDF_PATH -replace '\\', '/').TrimEnd('/')
+        if ($tc -and -not $tc.Matches[0].Groups[1].Value.StartsWith("$idfNow/", [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host "the build folder of $AppDir was made with another ESP-IDF ($($tc.Matches[0].Groups[1].Value)): starting it again" -ForegroundColor Yellow
+            Remove-Item "$AppDir\build" -Recurse -Force
+            Remove-Item "$AppDir\sdkconfig" -Force -ErrorAction SilentlyContinue
+        }
+    }
     if (-not (Test-Path "$AppDir\build\flash_args")) { Invoke-Idf $AppDir @('set-target', 'esp32s3') }
     & ninja -C "$AppDir\build"
     if ($LASTEXITCODE -ne 0) { Invoke-Idf $AppDir @('build') }  # first build via idf.py
