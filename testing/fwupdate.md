@@ -70,3 +70,14 @@ seconds after power-on and before the clock chip is read, carries its time
 (`2026-12-03T23:05:05Z`, the log's start 21). On the build of 08:46 a record filed that
 early had no time, by the code; nobody read it there. The `fw_update` task's stack
 headroom 7280 B; the internal heap's floor 39,920 B; the registries as before.
+
+**2026-12-05 12:18 (`a00b924c...`, 4,450,416 B): FW UPDATE PASS, 88 checks, 485 s**
+(`test-reports/2026-12-05_1218_fwupdate.md`). The same legs on the code as it is after
+the check against the change rules and the component standard of that day (statics moved
+to external RAM, files split at the 700 line limit, the settings registry at 64
+entries); `fw_update_boot.c` and `ota_manager.c` keep their statics in external RAM
+since this day. The unit's count of resets of its own was 0 after the stage `factory`
+and is 3 after this one: the three crashes f10 makes on purpose
+(`f10_crashes_until_rollback` 3); the stage's closing check passed (`unexpected_resets 3
+-> 3`). The `fw_update` task's stack headroom 7288 B; the internal heap's floor 41,216
+B; 11 flash writes after the boot of f3; no fault left.
