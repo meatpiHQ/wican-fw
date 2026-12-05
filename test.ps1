@@ -90,8 +90,9 @@ param(
     [string]$DriveArgs = ''   # hadrive stage: arguments for the drive bench in
                               # one string, e.g. '--drive-min 90 --trips 2
                               # --park-min 8' (testing/hadrive.md lists them);
-                              # hapassword and hatls stages: the bench's own
-                              # arguments, e.g. '--integration C:\path\to\wican';
+                              # habackfill, hapassword and hatls stages: the
+                              # bench's own arguments, e.g. '--integration
+                              # C:\path\to\wican';
                               # https stage: '--only T,X' runs those legs alone
 )
 
@@ -1229,7 +1230,7 @@ function Show-Inventory {
     Write-Host '  pushfail   - A push to Home Assistant that fails says WHY, per address (2026-11-22, a field report whose unit said "failed" and esp_err=ESP_ERR_HTTP_CONNECT while the far end closed the TLS handshake): one far end on the Pi per way a push can be turned away (a name that does not exist, a port nothing listens on, an address nobody has, a close after the hello, an alert, plain http on an https address, a certificate under an unknown root, one for another name, a server that never answers, a 400, a 404, a 502); GET /api/webhook carries the reason word and the code per failed address, the cycle''s W line names them, two addresses give two entries and the unit''s own page in Chrome says both in plain words; restored afterwards (~9 min, 2 planned restarts; the far ends on rpi001 over ssh, Chrome on the PC)'
     Write-Host '  rulepost   - A rule''s http.post, plain and over https, on the event manager''s workers (GitHub issue #1067, 2026-11-16): two rules on mqtt.rx fired by one message each from the Pi''s broker; the plain post reaches a receiver on the Pi with the rendered body, the https posts (an ECDSA chain and an RSA chain) get the server''s answer, two at once put a handshake on each worker, the unit does not restart and each worker keeps 4 KB of stack; restored afterwards (~3 min, 2 planned restarts; needs internet for the DUT, the receiver on rpi001 over ssh)'
     Write-Host '  pushreply  - Settings in the reply to a push (2026-11-14): a stand-in for Home Assistant on the Pi answers the DUT''s pushes with webhook settings; taken and reported as the new revision, the same again without a flash write, refused when not JSON, too long, a bad field, pinned, or from a server a registration would not be taken from (plain http or https by IP to a public address); the revision gone after a change through the settings route; restored afterwards (~7 min, 3 planned restarts; -Untrusted adds the station''s network marked untrusted, the DUT''s USB-C on this PC, 3 more restarts)'
-    Write-Host '  habackfill - Store and forward (2026-11-06): a drive recorded on the SD card as JSON lines reaches the bench Home Assistant''s long-term statistics once the pushes return, through the export route and its cursor; the Catch up history button, nothing imported twice, the sleep countdown pushed out while the log is read (the supply at 12.5 V), everything restored (~12 min, 2 planned restarts; needs the bench HA on rpi001, the simulator answering 010C, internal/bench_ha_credentials.json)'
+    Write-Host '  habackfill - Store and forward (2026-11-06): a drive recorded on the SD card as JSON lines reaches the bench Home Assistant''s long-term statistics once the pushes return, through the export route and its cursor; the Catch up history button, nothing imported twice, the sleep countdown pushed out while the log is read (the supply at 12.5 V), everything restored (~12 min, 2 planned restarts; needs the bench HA on rpi001, the simulator answering 010C, internal/bench_ha_credentials.json; -DriveArgs ''--integration <folder>'' runs it on a copy of the integration under test, which the bench HA''s own copy of 2026-11-06 needs: it drops the pull at the return)'
     Write-Host '  hadrive    - A drive in real time, start to finish (2026-11-22, the users'' reports of holes after a drive): at home on the bench AP, the AP off for the drive while ECU sim v2 plays a drive profile, home again, the integration''s pull, the follow-up past the hour; then every value set in the simulator against what the WiCAN recorded against what Home Assistant holds (hourly statistics, states), per parameter and per period, with a chart per parameter in report.html; -DriveArgs takes the bench''s own arguments (drive length, trips, a park with the supply down, the settle, Home Assistant''s unit system); prints HA DRIVE PASS (the default: 3 min at home, 20 min away, then up to an hour for the hour to end; 2 planned restarts; needs the P4 bench AP, ECU sim v2, the fresh Home Assistant on rpi001)'
     Write-Host '  hasleep    - Home Assistant and the sleep requests (2026-12-01, Ali: Home Assistant keeps the device awake, puts it to sleep, puts it to sleep with a wake time, and knows that it goes to sleep): on a real Home Assistant on rpi001 and the bench unit, the integration''s Keep awake switch holds a 15 min lease on the device, the unit under the sleep voltage stays awake under it and Home Assistant says countdown; switched off, the unit sleeps within seconds and Home Assistant says asleep and not connected within seconds of that, with one info line and nothing at warning or error; the wake; wican.sleep with a wake time at 14 V comes back as timer_wake; the Sleep now button at 14 V is refused in plain words; a keep-awake asked for while the unit sleeps is set after its first push (needs: the ECU sim v2 supply, a Home Assistant on rpi001, -DriveArgs ''--integration <folder>'' for the integration under test; prints HA SLEEP PASS; ~6 min, two planned restarts and three wakes)'
     Write-Host '  hapassword - Home Assistant and a device with its admin password on (issue #1106, 2026-11-29): the bench switches the password on, adds the device to the Home Assistant on rpi001 (the config flow asks for the password, a wrong one is refused, the right one is exchanged for an app token: the entry keeps the token and no password), the probe finds firmware 6, the webhook registers, the Catch up history button imports a seeded hour exactly; then the token is revoked on the device: ONE re-authentication flow, the capabilities kept, no unreachable repair, the pushes go on, the dialog takes the password and the catch-up runs again; removing the entry gives the token back; -DriveArgs takes the bench''s arguments (--integration <folder> runs a copy of the integration under test, --ha-install bench|fresh); prints HA PASSWORD PASS (2 planned restarts, ~8 min; needs ECU sim v2 answering 010C and a Home Assistant on rpi001)'
@@ -3009,7 +3010,10 @@ try {
             # reaches the bench HA's long-term statistics through the export
             # route once the pushes return; the Catch up history button; the
             # sleep countdown pushed out while the log is read (the supply);
-            # everything restored. testing/habackfill.md.
+            # everything restored. -DriveArgs carries the bench's own
+            # arguments (--integration <folder>: the bench HA's installed
+            # copy is the one of 2026-11-06, which drops the pull at the
+            # return). testing/habackfill.md.
             Invoke-Stage 'Store and forward: the SD card log into Home Assistant' {
                 $py = $script:BenchPy
                 $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18086:${DutIp}:80", $BenchHost)
@@ -3017,9 +3021,11 @@ try {
                 try {
                     Start-Sleep -Seconds 3
                     if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18086 busy?)" }
-                    $out = & $py -u "$repo\tools\testbench\ha\ha_history_backfill_bench.py" '--dut' 'localhost:18086' '--dut-ip' $DutIp '--pi' $BenchHost 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    $benchArgs = @('--dut', 'localhost:18086', '--dut-ip', $DutIp, '--pi', $BenchHost)
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\ha\ha_history_backfill_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'ha_backfill' $out
-                    if (-not ($out | Select-String -Quiet 'HA BACKFILL PASS')) { throw 'no HA BACKFILL PASS (the bench HA up on rpi001? the simulator answering 010C? testing/habackfill.md)' }
+                    if (-not ($out | Select-String -Quiet 'HA BACKFILL PASS')) { throw 'no HA BACKFILL PASS (b3 without a pull: the bench HA''s installed integration, pass -DriveArgs ''--integration <folder>''; the bench HA up on rpi001? the simulator answering 010C? testing/habackfill.md)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con

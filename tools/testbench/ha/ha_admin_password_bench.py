@@ -174,21 +174,10 @@ def wait_for(fn, secs, gap=3):
     return val
 
 
-def past_the_hour_edge(dut):
-    """Not across the top of an hour: the integration's follow-up for the
-    hour in progress is booked 90 s past it, and a pull in the middle of a
-    seeding would import half a series."""
-    into = dut.now_s() % 3600
-    if into >= 3480 or into <= 150:
-        wait = (3600 - into if into >= 3480 else 0) + 160 - (into if into <= 150 else 0)
-        log(f"{into // 60:02d}:{into % 60:02d} into the hour: waiting {wait} s for the top of the hour to pass")
-        time.sleep(wait)
-
-
 def seed_and_catch_up(leg, dut, ha, entry_id, entity, button, hours_back):
     """1200 rows `hours_back` hours ago, the button, and the hour in the
     recorder. Returns the expected buckets."""
-    past_the_hour_edge(dut)
+    hb.past_the_hour_edge(dut)
     now = dut.now_s()
     t0_s = (now // 3600) * 3600 - hours_back * 3600 + 300
     w0 = dut.get("/api/logger").get("written", 0)
@@ -457,7 +446,7 @@ def main():
         # (an earlier run's, or another stage's on the same Home Assistant), and
         # the catch-up imports nothing older than the newest hour it finds
         # there: the seeded hours start from a sensor without any.
-        past_the_hour_edge(dut)
+        hb.past_the_hour_edge(dut)
         stale = sorted(ha.statistics(entity, dut.now_s() - 24 * 3600))
         ha.ws_call({"type": "recorder/clear_statistics", "statistic_ids": [entity]})
         if stale:

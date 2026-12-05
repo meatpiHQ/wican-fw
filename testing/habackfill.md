@@ -1,8 +1,8 @@
 # Store and forward: the SD card log into Home Assistant
 
-Command: `.\test.ps1 habackfill` (= `python tools/testbench/ha/ha_history_backfill_bench.py --dut localhost:18086 --dut-ip <DutIp> --pi rpi001` through an ssh tunnel to the DUT via rpi001; by hand through your own tunnel with `--dut localhost:<port>`; `--only b2,b3` picks legs, b0 and b6 always run; `--psu none` skips the supply part of b5)
+Command: `.\test.ps1 habackfill -DriveArgs '--integration <folder>'` (= `python tools/testbench/ha/ha_history_backfill_bench.py --dut localhost:18086 --dut-ip <DutIp> --pi rpi001 --integration <folder>` through an ssh tunnel to the DUT via rpi001; by hand through your own tunnel with `--dut localhost:<port>`; `--only b2,b3` picks legs, b0 and b6 always run; `--psu none` skips the supply part of b5). `--integration <folder>` (since 2026-12-06, as in `hadrive` and `hapassword`) runs a copy of the integration under test, a `custom_components/wican` folder on this PC: copied to the Pi before Home Assistant starts, the installed one set aside as `wican.installed` and put back at the end. On the bench HA the stage is red without it (the first trap).
 
-Needs: the bench HA on rpi001 (`ha-bench.service`, started by the bench when it is down and stopped at the end then; `--keep-ha` leaves it) with the integration copied from `rpi002:~/workspace/ha-wican` (the `meatpi-multi-device` branch at or after the 2026-11-06 alignment) and `homeassistant.internal_url: http://10.42.1.1:8123` in its configuration.yaml; the DUT on the bench AP running a build with the export counters (2026-11-06); the ECU simulator on the bus answering `010C` at 500 kbit/s; the ECU sim v2 supply on its port; `internal/bench_ha_credentials.json` (the bench HA's owner login) or `--ha-user`/`--ha-pass`/`--ha-token`.
+Needs: the bench HA on rpi001 (`ha-bench.service`, started by the bench when it is down and stopped at the end then; `--keep-ha` leaves it) with the integration copied from `rpi002:~/workspace/ha-wican` (the `meatpi-multi-device` branch at or after the 2026-11-06 alignment; the copy installed there IS the one of 2026-11-06, so a run brings the integration under test with `--integration`, and the Home Assistant must then be one this run starts) and `homeassistant.internal_url: http://10.42.1.1:8123` in its configuration.yaml; the DUT on the bench AP running a build with the export counters (2026-11-06); the ECU simulator on the bus answering `010C` at 500 kbit/s; the ECU sim v2 supply on its port; `internal/bench_ha_credentials.json` (the bench HA's owner login) or `--ha-user`/`--ha-pass`/`--ha-token`.
 
 Index row and the other stages: [../TESTING.md](../TESTING.md).
 
@@ -29,10 +29,48 @@ countdown, with less than 70 s left a three-page series is seeded in the
 hour before this one and the button pressed: `GET /api/sleep` must report
 `activity_s` and the entry moved out past the reads, the hour imported, the
 countdown over at 13.5 V. Restore: the settings as found (one planned
-restart), the custom AutoPID row gone, the log files of the run deleted,
-the webhook registration as found (deleted when there was none), no
+restart), the custom AutoPID row gone, the log files of the run deleted
+(and the clock journal with them when the card had none, see below),
+the statistics of the run's sensor deleted,
+the unit's push registration as it was before b0 (removed when the unit
+had none, see below), no
 unexpected reset, no E line from ha_webhooks, data_logger, sleep_manager or
-autopid. The HA entry for the bench unit stays (reloaded at the end).
+autopid. The HA entry for the bench unit stays (reloaded in b6), and the
+installed integration is back when the run brought its own.
+
+**What a run must not inherit, and must not leave (2026-12-06).** Two
+things the `hapassword` stage showed the night before
+([hapassword.md](hapassword.md)) hold for this bench as well, and it got
+the same two changes. (1) Home Assistant makes an hour of statistics from
+a sensor's live states by itself, and the integration's catch-up imports
+nothing older than the newest hour the recorder holds for the sensor: an
+earlier run's hours, or another stage's on the same Home Assistant, make
+the seeded hours "too old". b2 now deletes the statistics of the run's
+sensor before it seeds (`recorder/clear_statistics`, with a check that
+they are gone when there were any), and waits when fewer than eight
+minutes are left of the hour or the hour is younger than 150 s, so that
+b2 to b4 lie on one side of the top of an hour
+(`past_the_hour_edge()`, which `hapassword` uses too). b6 deletes the
+sensor's statistics again: the seeded hours would be the next stage's
+newest hour. (2) The logger makes the clock journal
+(`/sd/logs/clock.jsonl`) when the run switches it on; on a card that had
+none the restore left it behind. b6 removes it when the card had none at
+the start (`[b6] the clock journal the logger made in this run on a card
+without one is removed`); a journal that was there is left alone.
+(3) Found on the day's own runs: the reload of the entry registers this
+Home Assistant's webhook on the unit, in b0 and again as b6's last step,
+and the restore took the registration "as found" behind b0's reload. A
+unit that had none came out pushing every 15 s to a Home Assistant the
+run had just stopped (19 failed pushes in the five minutes before the
+next stage, three E lines of the HTTP client each). The bench now reads
+the registration and the `ha_webhooks` settings before b0 touches the
+entry, and b6 runs in this order: the statistics deleted, the entry
+reloaded, Home Assistant stopped when the run started it, the
+registration put back as it was (`[b6] the push registration this run's
+Home Assistant made is removed (the unit had none)`, or the found one
+posted again), and only then the settings with their planned restart. The
+restart comes last on purpose: `DELETE /api/webhook` marks the group
+"restart to apply" (`pending_reboot`) until the next start.
 
 **Why a custom row.** The fresh bench unit has no AutoPID rows (an empty
 vehicle store), so the bench adds one custom row (EngineRPM, `010C`,
@@ -188,6 +226,51 @@ stops it itself).
     run on the new build, where they are refused before a file is opened,
     had none. Not looked into further: see the trap below.
 
+- 2026-12-06, the firmware with ONE scratch table for the Automate tables
+  (`v6.0.0p-beta.17-24-g12dc985-dirty`, ELF `a7bba820ddbdf5db`), the bench
+  HA (2026.2.3), behind a `hadrive` run on the other Home Assistant, three
+  runs:
+  - 09:03, the stage as it was typed until then (no `--integration`: the
+    bench HA's installed copy of 2026-11-06): **FAIL, 5 of 55**
+    (`test-reports/2026-12-06_0903_habackfill.md`), the five of 2026-11-22
+    with their cause. b3 saw no pull within 360 s of the return (the last
+    run 202 s before, 17 rows of the hour in progress put off, a follow-up
+    booked: that copy drops a trigger inside its 5 min window then), b4's
+    button imported the seeded hour exactly, which its own checks read as a
+    second import. The day's two new checks held: `[b2] the hours the
+    recorder held for this sensor from before the run are deleted first`
+    found 23 hours (23:00Z to 21:00Z) and removed them, `[b6] the clock
+    journal ... is removed` answered 200; b4g and b5 whole.
+  - 09:25, with `-DriveArgs '--integration <folder>'`, the folder a copy of
+    the integration's committed tree (`meatpi-multi-device` at `9417543`,
+    compared byte for byte): **HA BACKFILL PASS, 60 checks**, 572 s
+    (`test-reports/2026-12-06_0925_habackfill.md`). The pull came 6 s after
+    the pushes returned (2 pages, 1,530 rows, the 1,200 seeded ones used,
+    330 of the hour in progress put off with the follow-up booked, the
+    hour 20:00Z exact), the button read the file again and imported nothing
+    twice (1,200 rejected, 330 put off), the track 100 points, the sleep leg
+    5 pages (5,026 rows, the hour 21:00Z exact) with the entry moved from
+    67 to 59 s; the journal removed, `[b6] the installed integration is
+    back in place`, no unexpected reset, no E line. That tree takes the
+    bench HA's entry from version 1.2 to 1.3 (one more key in its data);
+    the installed copy loads it as before. The run's first lines showed
+    what the 09:03 run had left on the unit: its webhook, 19 failed pushes
+    since the last restart (paragraph (3) above). Removed by hand, then
+    the bench changed.
+  - 09:39, the same command on the bench with the restore of paragraph (3):
+    **HA BACKFILL PASS, 61 checks**, 572 s
+    (`test-reports/2026-12-06_0939_habackfill.md`). The same figures (the
+    pull 6 s after the return, 1,528 rows in 2 pages, the hours 20:00Z and
+    21:00Z exact, 5,030 rows in 5 pages in the sleep leg), and in b6, in
+    this order: the statistics deleted, ha-bench stopped, `[b6] the push
+    registration this run's Home Assistant made is removed (the unit had
+    none)` (HTTP 204), the settings as found with the planned restart, the
+    log file and the journal removed, the installed integration back. Read
+    from the unit afterwards: no webhook URL, `ha_webhooks` off with no
+    revision, no group marked "restart to apply", `/sd/logs` empty, the
+    table of 29 rows as found, no E line in the log ring, no unexpected
+    reset.
+
 **Traps.** A request that reads the logger's active file right behind
 another one can cost an E line (seen once, 2026-11-22, on the build
 before the `since` check: `open ... failed (errno 13)` while fourteen
@@ -200,14 +283,29 @@ Not reproduced since, not fixed: a bench that fires requests at the
 export or the track in a row should leave the writer a moment between
 them, or expect this line.
 
-A run leaves the bench HA's webhook registered on the unit: the bench
-takes the push settings "as found" after its b0 has reloaded the entry,
-which registers the webhook. A unit that had no push configured before
-(`ha_webhooks` off, no URL) comes out with it on, 15 s, the bench's URL;
-with ha-bench stopped again every push then writes three E lines of the
-HTTP client, and the next stage's `no E line` check fails on a good
-image (the `cansend` stage, 2026-11-22). Put `ha_webhooks` back by hand
-when the unit is not meant to stay paired with the bench HA.
+**Without `--integration` the stage is red on the bench HA** (b3: no pull
+within 360 s; b4: the hour imported by the button). Its installed copy of
+the integration is the one of 2026-11-06, which drops a trigger that
+comes within 5 min of its last run when a follow-up is booked, and since
+the battery voltage is in the log (2026-11-22) every pull books one. It
+says nothing about the firmware. `--integration` needs the Home Assistant
+stopped: the run must be the one that starts it, or the old code stays
+loaded. A run that died leaves its copy in place and the installed one as
+`wican.installed`; the next run of this bench, of `hadrive` or of
+`hapassword` on that Home Assistant puts it back first.
+
+Until 2026-12-06 a run left the bench HA's webhook registered on the
+unit: the bench took the push settings "as found" after its b0 had
+reloaded the entry, which registers the webhook, and b6 reloaded the
+entry once more as its last step. A unit that had no push configured
+before (`ha_webhooks` off, no URL) came out with it on, 15 s, the
+bench's URL; with ha-bench stopped again every push then wrote three E
+lines of the HTTP client, and the next stage's `no E line` check failed
+on a good image (the `cansend` stage, 2026-11-22). The bench puts the
+registration back itself now (paragraph (3) of "What a run must not
+inherit, and must not leave"). A run that is killed before b6 still
+leaves it: `DELETE /api/webhook` on the unit removes it, and the next
+restart clears the "restart to apply" mark that leaves.
 
 The integration runs an automatic pull at most every 5 min
 (`HISTORY_SYNC_MIN_INTERVAL`): a gap that ends inside that window is

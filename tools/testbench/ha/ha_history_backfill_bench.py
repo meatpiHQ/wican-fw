@@ -11,7 +11,10 @@ bench AP, with the ECU simulator answering the custom row the bench adds.
 
 Legs (every check prints PASS/FAIL):
   b0  the rig: the DUT answers with the export block of this build, the bench
-      HA is up (started here when it is not; stopped at the end then), an
+      HA is up (started here when it is not; stopped at the end then; with
+      `--integration` a copy of the integration under test is put in for
+      the run first and the installed one set aside as `wican.installed`,
+      the drive bench's convention), an
       access token through the owner login, the config entry for this device
       (added through the config flow when missing), the webhook registered on
       the device with the bench AP's address and a push delivered, the DUT's
@@ -20,7 +23,10 @@ Legs (every check prints PASS/FAIL):
       custom AutoPID row (EngineRPM, 010C, the simulator answers it), the
       /ws/cli channel for the seeding command; one planned restart; the push
       then carries EngineRPM and Home Assistant has its sensor
-  b2  on the road: a known series is recorded two hours back through
+  b2  on the road: not across the top of an hour, and the hours the
+      recorder holds for the run's sensor deleted first (since 2026-12-06,
+      the traps of testing/habackfill.md); a known series is recorded two
+      hours back through
       `logger test` (explicit stamps, i * 0.5 one second apart, 1200 rows
       inside one complete hour), then the device's pushes are switched off
       (POST /api/webhook enabled:false, applied live) for longer than the
@@ -40,12 +46,19 @@ Legs (every check prints PASS/FAIL):
       (`activity_s`) and the entry moved out, the hour is imported, the
       supply back at 13.5 V ends the countdown
   b6  restore: the settings as found (one planned restart), the custom row
-      gone, the log files the run wrote deleted, the webhook as found, the
-      supply at 13.5 V, the HA entry left in place (reloaded), ha-bench
-      stopped when this run started it; no unexpected reset, no E line of
+      gone, the log files the run wrote deleted and the clock journal with
+      them when the card had none, the statistics of the run's sensor
+      deleted, the supply at 13.5 V, the HA entry left in place
+      (reloaded), the unit's push registration as it was before b0
+      (since 2026-12-06: the entry's reloads register this Home
+      Assistant's webhook, and a unit that had none is left without one
+      again), ha-bench
+      stopped when this run started it and the installed integration put
+      back when the run brought its own; no unexpected reset, no E line of
       the components involved
 
   python tools/testbench/ha/ha_history_backfill_bench.py --dut localhost:18086 --dut-ip 10.42.1.75
+      [--integration <folder with manifest.json>]
 
 Needs: the DUT on the bench AP through rpi001 (the tunnel), the ECU
 simulator on the bus answering 010C, the OWON on its port for b5 (`--psu
@@ -55,10 +68,12 @@ none` skips the voltage part of b5), `internal/bench_ha_credentials.json`
 import argparse
 import calendar
 import datetime
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -384,6 +399,24 @@ def pi(host, cmd, timeout=60):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
+def swap_integration(pi_host, ha_config, src):
+    """The integration under test onto the Pi for this run, the installed one
+    set aside as `wican.installed` (the drive bench's convention: a run that
+    died leaves it so, and the next run of this bench, of the drive bench or
+    of the password bench puts the installed one back first)."""
+    cc = f"{ha_config}/custom_components"
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        tar.add(src, arcname="wican", filter=lambda ti: None if "__pycache__" in ti.name else ti)
+    r = subprocess.run(["ssh", "-o", "BatchMode=yes", pi_host,
+                        f"rm -rf {cc}/wican.run && mkdir -p {cc}/wican.run && tar xzf - -C {cc}/wican.run && "
+                        f"mv {cc}/wican {cc}/wican.installed && mv {cc}/wican.run/wican {cc}/wican && rmdir {cc}/wican.run"],
+                       input=buf.getvalue(), capture_output=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"--integration: the copy to the Pi failed: {(r.stdout + r.stderr).decode(errors='replace')[:200]}")
+    log(f"the integration for this run: {src} ({len(buf.getvalue()) // 1024} KB), the installed one set aside")
+
+
 # ---- the known series ---------------------------------------------------------
 
 def expected_buckets(t0_s, n, step_s):
@@ -456,6 +489,24 @@ def entity_for(ha, entry_id, suffix):
 
 # ---- main -------------------------------------------------------------------------
 
+def past_the_hour_edge(dut, lead_s=120):
+    """Not across the top of an hour. The recorder makes an hour from a
+    sensor's live states once that hour is over, and the integration's
+    catch-up imports nothing older than the newest hour the recorder holds
+    for the sensor (testing/hapassword.md): a run whose seeding and whose
+    pull lie on the two sides of the top of an hour can find its seeded
+    hours too old. The integration's follow-up for the hour in progress
+    is booked 90 s past the top as well, and a pull in the middle of a
+    seeding would import half a series. Waits when less than @p lead_s
+    are left of the hour (what the caller needs from its seeding to its
+    last pull) or the hour is 150 s old at most."""
+    into = dut.now_s() % 3600
+    if into >= 3600 - lead_s or into <= 150:
+        wait = (3600 - into if into >= 3600 - lead_s else 0) + 160 - (into if into <= 150 else 0)
+        log(f"{into // 60:02d}:{into % 60:02d} into the hour: waiting {wait} s for the top of the hour to pass")
+        time.sleep(wait)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dut", default="localhost:18086", help="the DUT as reached from here (an ssh tunnel through the Pi)")
@@ -469,6 +520,12 @@ def main():
     ap.add_argument("--psu", default="auto", help="the OWON's port, or none to skip the voltage part of b5")
     ap.add_argument("--only", default="", help="comma list of legs (b0..b6); b0 and b6 always run")
     ap.add_argument("--keep-ha", action="store_true", help="leave ha-bench running even when this run started it")
+    # the bench HA's installed copy is the one of 2026-11-06: it drops the pull
+    # at the return when a follow-up is booked, which every pull books since
+    # the battery voltage is in the log (testing/habackfill.md, 2026-11-22)
+    ap.add_argument("--integration", default=None, metavar="DIR",
+                    help="a folder with the integration under test (manifest.json in it): copied to the Pi for the run, "
+                         "the installed one put back afterwards; this run must then be the one that starts the Home Assistant")
     # another Home Assistant on the Pi than the bench one (2026-11-16: the
     # fresh 2026.11 install beside it, `ha-fresh`): its unit, its config
     # folder (the integration's marks live under it) and its hass binary
@@ -485,12 +542,14 @@ def main():
     os.makedirs(logdir, exist_ok=True)
     dut = Dut(args.dut)
     t_start = time.time()
-    started_ha = False
+    started_ha = swapped = False
+    cc = f"{args.ha_config}/custom_components"
     found = {}
     saved_cfg = None
     files_before = []
+    journal_before = None
     psu = None
-    reg_before = None
+    reg_found = None            # the unit's push registration before this run touched the entry
     ha = None
     entry_id = None
 
@@ -507,13 +566,31 @@ def main():
         check("[b0] this build has activity_s on /api/sleep", "activity_s" in sl, str(sl.get("activity_s")))
         hist0 = dut.get("/api/restart/history")
         unexpected0 = hist0.get("unexpected_resets", 0)
+        # the push registration and its settings group as found: the reload
+        # of the entry below registers this Home Assistant's webhook
+        code, reg0 = dut.api("/api/webhook")
+        reg_found = reg0 if code == 200 and isinstance(reg0, dict) else None
+        found["ha_webhooks"] = dut.settings("ha_webhooks")
         ring0 = dut.ring_errors() or []
 
         rc, pi_ip = pi(args.pi, "hostname -I | awk '{print $1}'")
         ha_base = args.ha or f"http://{pi_ip}:8123"
         ha = Ha(ha_base)
         rc, active = pi(args.pi, f"systemctl is-active {args.ha_unit}")
-        if active.strip() != "active":
+        running = active.strip() == "active"
+        rc, left = pi(args.pi, f"test -d {cc}/wican.installed && echo left")
+        if "left" in left and not running:
+            pi(args.pi, f"rm -rf {cc}/wican && mv {cc}/wican.installed {cc}/wican")
+            log("an earlier run left its copy of the integration in place: the installed one is back")
+        if args.integration:
+            src = os.path.abspath(args.integration)
+            if not os.path.isfile(os.path.join(src, "manifest.json")):
+                raise RuntimeError(f"--integration: no manifest.json in {src}")
+            if running:
+                raise RuntimeError(f"--integration: {args.ha_unit} is running; this run must be the one that starts it")
+            swap_integration(args.pi, args.ha_config, src)
+            swapped = True
+        if not running:
             log(f"{args.ha_unit} is not running: starting it for this run")
             pi(args.pi, f"sudo -n systemd-run --unit={args.ha_unit} --collect -p User=meatpi -p WorkingDirectory=/home/meatpi {args.ha_bin} -c {args.ha_config}")
             started_ha = True
@@ -523,6 +600,8 @@ def main():
         check("[b0] the bench HA answers", ha.up(), ha_base)
         if not ha.up():
             raise RuntimeError("no HA")
+        if swapped:
+            time.sleep(20)              # the integrations finish loading behind the first answer
         if args.ha_token:
             ha.token = args.ha_token
         else:
@@ -564,7 +643,7 @@ def main():
             if code == 200 and reg.get("url") and args.pi_ip in reg["url"] and reg.get("success_count", 0) > 0:
                 break
             time.sleep(5)
-        reg_before = found["webhook"] = reg if isinstance(reg, dict) else None
+        found["webhook"] = reg if isinstance(reg, dict) else None
         check("[b0] the webhook registered on the device with the bench AP's address and a push delivered",
               isinstance(reg, dict) and bool(reg.get("url")) and args.pi_ip in reg.get("url", "") and reg.get("success_count", 0) > 0,
               json.dumps({k: reg.get(k) for k in ("url", "status", "success_count", "fail_count")}) if isinstance(reg, dict) else str(reg))
@@ -577,11 +656,12 @@ def main():
 
         # ---- b1 configure --------------------------------------------------------
         print("== b1 configure")
-        for name in ("data_logger", "autopid", "websocket_manager", "ha_webhooks", "bridge_manager"):
-            found[name] = dut.settings(name)
+        for name in ("data_logger", "autopid", "websocket_manager", "bridge_manager"):
+            found[name] = dut.settings(name)        # ha_webhooks: read in b0, before the reload
         saved_cfg = dut.get("/api/autopid/config")
         found["vehicles_current"] = dut.get("/api/autopid/vehicles").get("current", "")
         files_before = dut.log_files()
+        journal_before = dut.has_journal()
         if want("b1") or True:
             dl = dict(found["data_logger"])
             dl.update({"enabled": True, "format": "jsonl", "autopid_log": "all"})
@@ -647,6 +727,22 @@ def main():
         print("== b2 on the road")
         exp2 = {}
         if want("b2"):
+            # The recorder makes an hour for this sensor by itself from live
+            # states (an earlier run's, another stage's on the same Home
+            # Assistant, this run's own once the hour is over), and the
+            # catch-up imports nothing older than the newest hour it finds
+            # there: the seeded hours start from a sensor without any, and
+            # b2 to b4 (about 6 min) stay on one side of the top of an hour.
+            past_the_hour_edge(dut, 480)
+            stale = sorted(ha.statistics(found["entity"], dut.now_s() - 24 * 3600))
+            ha.ws_call({"type": "recorder/clear_statistics", "statistic_ids": [found["entity"]]})
+            if stale:
+                t0 = time.time()
+                while time.time() - t0 < 30 and ha.statistics(found["entity"], dut.now_s() - 24 * 3600):
+                    time.sleep(3)
+                check("[b2] the hours the recorder held for this sensor from before the run are deleted first",
+                      not ha.statistics(found["entity"], dut.now_s() - 24 * 3600),
+                      json.dumps([time.strftime("%H:%M", time.gmtime(h)) + "Z" for h in stale]))
             now = dut.now_s()
             hour = (now // 3600) * 3600
             t0_s = hour - 2 * 3600 + 300          # 5 min into the hour before last
@@ -937,12 +1033,44 @@ def main():
             if saved_cfg is not None:
                 code, r = dut.api("/api/autopid/config", "PUT", saved_cfg)
                 check("[b6] the AutoPID table as found", code == 200, str(code))
-            if reg_before is not None and reg_before.get("url"):
-                dut.api("/api/webhook", "POST", {"url": reg_before["url"], "enabled": bool(reg_before.get("enabled", True)),
-                                                "interval": reg_before.get("interval", PUSH_INTERVAL), "manual_override": False})
-            elif entry_id:
-                code, _ = dut.api("/api/webhook", "DELETE")
-                log(f"the webhook registration deleted (none was there before): {code}")
+            # Home Assistant's side first (it is stopped here when this run
+            # started it), then the unit's push registration, then the settings
+            if ha is not None and ha.token and found.get("entity"):
+                # the run's hours (seeded values) would be the next stage's "newest hour"
+                ha.ws_call({"type": "recorder/clear_statistics", "statistic_ids": [found["entity"]]})
+                log(f"the statistics of {found['entity']} deleted")
+            if ha is not None and ha.token and entry_id:
+                ha.reload(entry_id)
+            if started_ha and not args.keep_ha:
+                pi(args.pi, f"sudo -n systemctl stop {args.ha_unit}")
+                log(f"{args.ha_unit} stopped (this run started it)")
+            # The unit's push registration as it was before b0. The entry's
+            # reloads (b0, and the one above) register this Home Assistant's
+            # webhook on the unit: a unit that had none went on pushing to a
+            # Home Assistant this run had stopped, three E lines of the HTTP
+            # client per push, which the next stage's `no E line` check met
+            # (`cansend`, 2026-11-22; 19 failed pushes in five minutes,
+            # 2026-12-06). In front of the settings and their restart: a
+            # registration removed behind it would leave the group marked
+            # "restart to apply".
+            if reg_found is not None:
+                # a registration the reload sent is on the unit by now (a Home
+                # Assistant that stays up may still be setting the entry up)
+                time.sleep(3 if started_ha and not args.keep_ha else 12)
+                now_reg = dut.get("/api/webhook")
+                if not reg_found.get("url"):
+                    if now_reg.get("url"):
+                        code, _ = dut.api("/api/webhook", "DELETE")
+                        left = dut.get("/api/webhook")
+                        check("[b6] the push registration this run's Home Assistant made is removed (the unit had none)",
+                              code in (200, 204) and not left.get("url") and not left.get("enabled"), f"HTTP {code}")
+                elif (now_reg.get("url") != reg_found["url"]
+                      or bool(now_reg.get("enabled")) != bool(reg_found.get("enabled"))):
+                    code, _ = dut.api("/api/webhook", "POST",
+                                      {"url": reg_found["url"], "enabled": bool(reg_found.get("enabled", True)),
+                                       "interval": reg_found.get("interval", PUSH_INTERVAL),
+                                       "manual_override": bool(reg_found.get("manual_override", False))})
+                    check("[b6] the push registration as found", code in (200, 201), f"HTTP {code}")
             changed = False
             for name in ("data_logger", "autopid", "websocket_manager", "ha_webhooks", "bridge_manager"):
                 if name in found and found[name] != dut.settings(name):
@@ -963,14 +1091,21 @@ def main():
                     code, _ = dut.api("/api/fs/file?path=" + urllib.parse.quote("/sd/logs/" + name), "DELETE")
                     gone += code in (200, 204)
             log(f"{gone} log file(s) of this run deleted")
+            # the logger is off again here (the settings as found, the restart behind them)
+            code = dut.remove_journal_made_here(journal_before)
+            if code is not None:
+                check("[b6] the clock journal the logger made in this run on a card without one is removed",
+                      code == 200 and dut.has_journal() is False, f"HTTP {code}")
             hist1 = dut.get("/api/restart/history")
             check("[b6] no unexpected reset", hist1.get("unexpected_resets", 0) == unexpected0,
                   f"{unexpected0} -> {hist1.get('unexpected_resets')}, planned restarts by this run: {dut.restarts}")
-            if ha is not None and ha.token and entry_id:
-                ha.reload(entry_id)
-            if started_ha and not args.keep_ha:
-                pi(args.pi, f"sudo -n systemctl stop {args.ha_unit}")
-                log(f"{args.ha_unit} stopped (this run started it)")
+            if swapped and not args.keep_ha:
+                time.sleep(3)
+                rc, out = pi(args.pi, f"test -d {cc}/wican.installed && rm -rf {cc}/wican && mv {cc}/wican.installed {cc}/wican "
+                                      f"&& grep -c version {cc}/wican/manifest.json")
+                check("[b6] the installed integration is back in place", rc == 0, out.strip()[:80])
+            elif swapped:
+                log(f"the run's copy of the integration stays in place (--keep-ha): the installed one is {cc}/wican.installed")
         except Exception as e:
             check("[b6] restore", False, f"{type(e).__name__}: {e}")
         with open(os.path.join(logdir, "summary.json"), "w") as f:

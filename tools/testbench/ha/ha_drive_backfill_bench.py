@@ -478,8 +478,9 @@ def main():
     g.add_argument("--ha-units", choices=("as-found", "metric", "us_customary"), default="as-found",
                    help="Home Assistant's unit system for the run, put back at the end (a sensor takes its unit when it is created: "
                         "the entry must be one this run adds)")
-    g.add_argument("--clear-stats", action="store_true",
-                   help="delete the statistics Home Assistant holds for the entry's sensors before the drive (an earlier run's hours)")
+    g.add_argument("--clear-stats", action=argparse.BooleanOptionalAction, default=True,
+                   help="delete the statistics Home Assistant holds for the entry's sensors before the drive (an earlier run's "
+                        "or another stage's hours; the default since 2026-12-06, --no-clear-stats keeps them)")
     g.add_argument("--integration", default=None, metavar="DIR",
                    help="run this copy of the integration (a custom_components/wican folder on this PC) instead of the one the "
                         "Home Assistant has installed: copied to the Pi for the run, the installed one put back at the end "
@@ -563,6 +564,7 @@ def main():
     units_found, units_set, stat_ids = None, False, []
     table_found = table_set = reg_found = hist_found = None
     files_before = None
+    journal_before = None
     sim_found = {}
     psu = None
     psu_found_v = None
@@ -595,6 +597,7 @@ def main():
         doc["webhook_as_found"] = {k: reg_found.get(k) for k in ("url", "enabled", "interval", "data_mode")}
         table_found = dut.get("/api/autopid/config")
         files_before = dut.log_files()
+        journal_before = dut.has_journal()
 
         sim_net.install()
         sim_base = sim_net.sim_url(args.sim)
@@ -1271,6 +1274,11 @@ def main():
                         code, _ = dut.api("/api/fs/file?path=" + urllib.parse.quote("/sd/logs/" + name), "DELETE")
                         gone += code in (200, 204)
                 log(f"{gone} log file(s) of this run deleted from the card")
+                # the logger is off again here (the settings as found, the restart behind them)
+                code = dut.remove_journal_made_here(journal_before)
+                if code is not None:
+                    check("[d5] the clock journal the logger made in this run on a card without one is removed",
+                          code == 200 and dut.has_journal() is False, f"HTTP {code}")
             if unexpected0 is not None:
                 hist1 = dut.get("/api/restart/history")
                 check("[d5] no unexpected reset", hist1.get("unexpected_resets", 0) == unexpected0,
