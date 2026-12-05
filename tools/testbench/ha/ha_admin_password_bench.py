@@ -39,7 +39,9 @@ that against a real Home Assistant on rpi001 and the bench WiCAN PRO:
   p5  removing the entry gives the token back and clears the webhook
   p6  restore: the device's table, webhook and settings as found (the
       password removed and off, one planned restart), no token and no log file of the
-      run left, no unexpected reset, no E line; the run's statistics deleted,
+      run left (the clock journal included, when the card had none as found:
+      the logger makes one when this run switches it on), no unexpected
+      reset, no E line; the run's statistics deleted,
       the Home Assistant stopped when this run started it and its installed
       integration back in place
 
@@ -253,6 +255,7 @@ def main():
     dut = Dut(args.dut)
     t_start = time.time()
     found, saved_cfg, reg_before, files_before = {}, None, None, None
+    journal_before = None
     unexpected0, ring0 = None, []
     ha, entry_id, entity = None, None, None
     started_ha = swapped = False
@@ -339,6 +342,7 @@ def main():
         code, reg_before = dut.api("/api/webhook")
         reg_before = reg_before if code == 200 and isinstance(reg_before, dict) else {}
         files_before = dut.log_files()
+        journal_before = dut.has_journal()
         dl = dict(found["data_logger"])
         dl.update({"enabled": True, "format": "jsonl", "autopid_log": "all"})
         dut.put_settings("data_logger", dl)
@@ -449,6 +453,17 @@ def main():
         # ---- p3 the catch-up with the password on ---------------------------------------------
         print("== p3 the history catch-up with the password on")
         uses0 = next((t.get("uses", 0) for t in dut.tokens() or [] if t.get("name") == ha_name), 0)
+        # The recorder makes an hour for this sensor by itself from live states
+        # (an earlier run's, or another stage's on the same Home Assistant), and
+        # the catch-up imports nothing older than the newest hour it finds
+        # there: the seeded hours start from a sensor without any.
+        past_the_hour_edge(dut)
+        stale = sorted(ha.statistics(entity, dut.now_s() - 24 * 3600))
+        ha.ws_call({"type": "recorder/clear_statistics", "statistic_ids": [entity]})
+        if stale:
+            gone = wait_for(lambda: not ha.statistics(entity, dut.now_s() - 24 * 3600), 30)
+            check("[p3] the hours the recorder held for this sensor from before the run are deleted first", bool(gone),
+                  json.dumps([time.strftime("%H:%M", time.gmtime(h)) + "Z" for h in stale]))
         exp3 = seed_and_catch_up("p3", dut, ha, entry_id, entity, button, 3)
         uses1 = next((t.get("uses", 0) for t in dut.tokens() or [] if t.get("name") == ha_name), 0)
         check("[p3] the reads went on the token (its uses on the device grew)", uses1 > uses0, f"{uses0} -> {uses1}")
@@ -573,6 +588,11 @@ def main():
                         code, _ = dut.api("/api/fs/file?path=" + urllib.parse.quote("/sd/logs/" + name), "DELETE")
                         gone += code in (200, 204)
                 log(f"{gone} log file(s) of this run deleted from the card")
+                # the logger is off again here (the settings as found, the restart behind them)
+                code = dut.remove_journal_made_here(journal_before)
+                if code is not None:
+                    check("[p6] the clock journal the logger made in this run on a card without one is removed",
+                          code == 200 and dut.has_journal() is False, f"HTTP {code}")
             if unexpected0 is not None:
                 hist1 = dut.get("/api/restart/history")
                 check("[p6] no unexpected reset", hist1.get("unexpected_resets", 0) == unexpected0,

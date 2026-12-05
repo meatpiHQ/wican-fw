@@ -220,6 +220,28 @@ class Dut:
         return sorted(e["name"] for e in r.get("entries", []) if isinstance(e, dict)
                       and str(e.get("name", "")).startswith("dl_") and not e.get("dir"))
 
+    #: the unit's own record of what its clock did (data_logger_journal.c)
+    JOURNAL = "clock.jsonl"
+
+    def has_journal(self):
+        """Whether the card holds the clock journal; None when the folder
+        cannot be read."""
+        code, r = self.api("/api/fs/list?path=/sd/logs")
+        if code != 200 or not isinstance(r, dict):
+            return None
+        return any(isinstance(e, dict) and e.get("name") == self.JOURNAL for e in r.get("entries", []))
+
+    def remove_journal_made_here(self, had):
+        """On a card without a clock journal the logger makes one when it
+        starts: then it is the run that switched the logger on that caused the
+        file, and as found means without it (as in log_burst_bench.py).
+        @p had is has_journal() from before the run; call this with the
+        logger off again. The DELETE's status, None when nothing was to do."""
+        if had is not False or not self.has_journal():
+            return None
+        code, _ = self.api("/api/fs/file?path=/sd/logs/" + self.JOURNAL, "DELETE")
+        return code
+
 
 class Ha:
     def __init__(self, base, token=None):
