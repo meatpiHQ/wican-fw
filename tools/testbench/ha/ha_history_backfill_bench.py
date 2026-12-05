@@ -326,6 +326,25 @@ class Ha:
             out[st_s] = {"mean": row.get("mean"), "min": row.get("min"), "max": row.get("max")}
         return out
 
+    def clear_statistics_of(self, prefix):
+        """Delete what the recorder keeps as statistics (hourly and five
+        minute rows) for every sensor whose id begins with @p prefix: a
+        bench's own device. The ids.
+
+        Why a bench needs it: Home Assistant makes statistics from a
+        sensor's live states by itself, every five minutes while the entity
+        exists, and the hourly row once the hour is over (at its next start
+        when it was down). The integration's catch-up imports nothing older
+        than the newest hour the recorder holds, so an hour left by one run
+        makes the next run's seeded hours "too old": seen 2026-12-06, a
+        `hatls` run right behind `hapassword`, and the `hapassword` after
+        them red in its catch-up."""
+        ids = [s.get("statistic_id") for s in (self.ws_call({"type": "recorder/list_statistic_ids"}) or [])
+               if isinstance(s, dict) and str(s.get("statistic_id", "")).startswith(prefix)]
+        if ids:
+            self.ws_call({"type": "recorder/clear_statistics", "statistic_ids": ids})
+        return ids
+
     def device_id_for(self, entry_id):
         """The HA device registry id of the entry's device (the service target)."""
         for dev in self.ws_call({"type": "config/device_registry/list"}):

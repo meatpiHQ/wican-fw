@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hatls', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05; build.ps1 -Idf has the same table)
@@ -90,8 +90,9 @@ param(
     [string]$DriveArgs = ''   # hadrive stage: arguments for the drive bench in
                               # one string, e.g. '--drive-min 90 --trips 2
                               # --park-min 8' (testing/hadrive.md lists them);
-                              # hapassword stage: its bench's arguments, e.g.
-                              # '--integration C:\path\to\wican'
+                              # hapassword and hatls stages: the bench's own
+                              # arguments, e.g. '--integration C:\path\to\wican';
+                              # https stage: '--only T,X' runs those legs alone
 )
 
 # 'Continue', not 'Stop': PS 5.1 turns redirected native stderr into
@@ -1232,6 +1233,7 @@ function Show-Inventory {
     Write-Host '  hadrive    - A drive in real time, start to finish (2026-11-22, the users'' reports of holes after a drive): at home on the bench AP, the AP off for the drive while ECU sim v2 plays a drive profile, home again, the integration''s pull, the follow-up past the hour; then every value set in the simulator against what the WiCAN recorded against what Home Assistant holds (hourly statistics, states), per parameter and per period, with a chart per parameter in report.html; -DriveArgs takes the bench''s own arguments (drive length, trips, a park with the supply down, the settle, Home Assistant''s unit system); prints HA DRIVE PASS (the default: 3 min at home, 20 min away, then up to an hour for the hour to end; 2 planned restarts; needs the P4 bench AP, ECU sim v2, the fresh Home Assistant on rpi001)'
     Write-Host '  hasleep    - Home Assistant and the sleep requests (2026-12-01, Ali: Home Assistant keeps the device awake, puts it to sleep, puts it to sleep with a wake time, and knows that it goes to sleep): on a real Home Assistant on rpi001 and the bench unit, the integration''s Keep awake switch holds a 15 min lease on the device, the unit under the sleep voltage stays awake under it and Home Assistant says countdown; switched off, the unit sleeps within seconds and Home Assistant says asleep and not connected within seconds of that, with one info line and nothing at warning or error; the wake; wican.sleep with a wake time at 14 V comes back as timer_wake; the Sleep now button at 14 V is refused in plain words; a keep-awake asked for while the unit sleeps is set after its first push (needs: the ECU sim v2 supply, a Home Assistant on rpi001, -DriveArgs ''--integration <folder>'' for the integration under test; prints HA SLEEP PASS; ~6 min, two planned restarts and three wakes)'
     Write-Host '  hapassword - Home Assistant and a device with its admin password on (issue #1106, 2026-11-29): the bench switches the password on, adds the device to the Home Assistant on rpi001 (the config flow asks for the password, a wrong one is refused, the right one is exchanged for an app token: the entry keeps the token and no password), the probe finds firmware 6, the webhook registers, the Catch up history button imports a seeded hour exactly; then the token is revoked on the device: ONE re-authentication flow, the capabilities kept, no unreachable repair, the pushes go on, the dialog takes the password and the catch-up runs again; removing the entry gives the token back; -DriveArgs takes the bench''s arguments (--integration <folder> runs a copy of the integration under test, --ha-install bench|fresh); prints HA PASSWORD PASS (2 planned restarts, ~8 min; needs ECU sim v2 answering 010C and a Home Assistant on rpi001)'
+    Write-Host '  hatls      - Home Assistant and a device with its encrypted connection (2026-12-05, item C5 of the EU cybersecurity list): on a real Home Assistant on rpi001 and the bench unit, with a real TLS handshake on both sides: adding the device keeps the SHA-256 of the unit''s certificate (the diagnostics show it) and nobody is asked; with "plain http: Redirected" on the unit a request in clear is 307, and the button, the probe, the webhook registration, the removal and a new config flow all still work, so they went over https; a fingerprint the unit never had, written into the stopped Home Assistant''s entry, opens ONE re-authentication flow that shows the kept and the shown fingerprint and raises no "unreachable" repair, Submit keeps the shown one; HTTPS switched off on the unit asks once (certificate_off), Submit drops the certificate and the entry speaks plain http; switched on again, the same certificate is kept again without a question; no E line on the unit''s console (~3 min, 4 planned restarts of the unit, the Home Assistant started twice; -DriveArgs ''--integration <folder>'' runs it on a copy of the integration under test; testing/hatls.md)'
     Write-Host '  espnleasy  - the ESPNetLink easy-setup surfaces on the DUT (2026-10-13): the usb summary on /api/status against /api/espnetlink, the sim_pin key (a no-op PUT, no restart), the UI doors in the served page, the GPS hint counting away from home (ap off on the P4 for 100 s, home again) (~6 min; needs the P4 daemon)'
     Write-Host '  espnlapn   - the carrier settings relay in the USB modes (2026-10-28): a bench APN set on the WiCAN reaches the dongle through the share pass (one planned dongle restart), a plain WiCAN restart writes nothing, the APN restored as found and the LTE back (~8 min, 3 to 4 planned WiCAN restarts, 2 dongle restarts; the dongle on the connector in a USB mode with its console on; its LTE is down while the bench APN is on it)'
     Write-Host '  garage     - the garage story with the ESPNetLink (2026-10-12): home WiFi on the P4, away on the dongle LTE with the VPN to betty, home again, flaps, a dongle reboot away, sleep/wake both ways; the data path judged at a receiver on betty by the source address of every POST; the default legs in usb_rndis with VPN variant A (~35 min; wifi_modem, variant B, g9 and g11 by hand)'
@@ -3069,6 +3071,37 @@ try {
                     $out = & $py -u "$repo\tools\testbench\ha\ha_admin_password_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'ha_password' $out
                     if (-not ($out | Select-String -Quiet 'HA PASSWORD PASS')) { throw 'no HA PASSWORD PASS (a run that died leaves the password on: python tools\testbench\wifi\http_auth_bench.py --restore-only; testing/hapassword.md)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                    Stop-ConsoleTail $con
+                }
+            }
+        }
+        'hatls' {
+            # Home Assistant and a device with its encrypted connection
+            # (2026-12-05, item C5 of the EU cybersecurity list): the
+            # integration keeps the SHA-256 of the unit's certificate at the
+            # first contact and speaks https to that certificate only. Both
+            # of the unit's servers ride the tunnel (port 80 and port 443):
+            # the bench sets "plain http: Redirected", switches HTTPS off and
+            # on again, and puts the web server's settings back as found.
+            # The console capture goes to the bench: it counts the unit's E
+            # lines. -DriveArgs carries the bench's own arguments
+            # (--integration <folder>). testing/hatls.md.
+            Invoke-Stage 'Home Assistant and the encrypted connection: the certificate kept' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18086:${DutIp}:80", '-L', "18443:${DutIp}:443", $BenchHost)
+                $con = Start-ConsoleTail 'ha_tls'
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (ports 18086/18443 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18086', '--tls', 'localhost:18443', '--dut-ip', $DutIp, '--pi', $BenchHost)
+                    if ($con) { $benchArgs += @('--console', $con.Log) }
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\ha\ha_device_tls_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'ha_tls' $out
+                    foreach ($m in ($out | Select-String -Pattern '^METRIC: ' )) { Add-Metric 'hatls' $m.Line }
+                    if (-not ($out | Select-String -Quiet 'HA TLS PASS')) { throw 'no HA TLS PASS (a run that died may leave plain http sent on or HTTPS off: python tools\testbench\ha\ha_device_tls_bench.py --restore-only with the two tunnels up; testing/hatls.md)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                     Stop-ConsoleTail $con
