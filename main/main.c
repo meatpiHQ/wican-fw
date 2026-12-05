@@ -534,6 +534,9 @@ void app_main(void)
     /* the manifest updater's task: after ota_manager (its pipe) and the
        network owners (it waits for the network bit itself) */
     bool fwu_ok = main_boot_start("fw_update", fw_update_start);
+    /* glue: the names in the certificate the HTTPS server makes for this
+       unit at its first start */
+    main_glue_wire_https();
     bool http_ok = main_boot_start("http_server_manager",
                                    http_server_manager_start);
 

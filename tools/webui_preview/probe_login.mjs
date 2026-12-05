@@ -100,16 +100,26 @@ const field = (page, label) => page.locator('#modal-root.on form.pwdlg input[ari
 const submitDialog = (page) => page.locator("#modal-root.on form.pwdlg button[type=submit]").click();
 const staged = (page) => page.evaluate(() => ({ dirty: window.eval("store").dirty.size, pending: window.eval("store").pending.size }));
 
+/* The dialog puts the focus on its first field 30 ms after it opens. A probe
+   that types before that has its text land in the field the focus moves to
+   (seen 2026-12-05: about one run in six ended with "The two new passwords
+   are not the same"). Nobody types that fast by hand. */
+const dialogFocused = (page) => page.waitForFunction(() => {
+  const a = document.activeElement;
+  return !!a && a.tagName === "INPUT" && !!a.closest("#modal-root.on form.pwdlg");
+});
+
 try {
   /* A. a device that asks for no password and has none */
   let page = await scene({ required: false, password: null });
   check("no password asked for: no login form and no Log out button", (await loginOf(page)) === null && !(await logoutShown(page)));
   await openWebServer(page);
   let r = await rowOf(page);
-  check("Web server: Require a password, Admin password, App tokens, in that order", !!r && r.labels.join("|") === "Require a password|Admin password|App tokens", r && r.labels);
+  check("Web server: Require a password, the two HTTPS settings, Admin password, App tokens, in that order", !!r && r.labels.join("|") === "Require a password|HTTPS|Plain http from the home network|Admin password|App tokens", r && r.labels);
   check("the row says that no password is set and offers Set password at the right edge", !!r && /No password is set/.test(r.line) && r.button === "Set password" && r.atRight && r.beside && r.inside, r);
   await page.locator("#view [data-pwchange]").click();
   await page.waitForSelector("#modal-root.on form.pwdlg");
+  await dialogFocused(page);
   let d = await dialogOf(page);
   check("the dialog sets a password: no current password is asked, two fields, Cancel and Set password at the right edge",
     !!d && d.title === "Set the admin password" && d.fields === 2 && d.labels.join("|") === "New password|New password again" && d.buttons.join("|") === "Cancel|Set password" && d.atRight && d.fits, d);
@@ -189,6 +199,7 @@ try {
   check("two apps hold a token before the change", (await page.locator("#view [data-apptokens] [data-token]").count()) === 2);
   await page.locator("#view [data-pwchange]").click();
   await page.waitForSelector("#modal-root.on form.pwdlg");
+  await dialogFocused(page);
   d = await dialogOf(page);
   check("Change password asks the current password again: three fields",
     !!d && d.title === "Change the admin password" && d.fields === 3 && d.labels.join("|") === "Current password|New password|New password again" && d.buttons.join("|") === "Cancel|Change password", d);
@@ -214,6 +225,7 @@ try {
   check("this browser stays logged in and nothing is staged for Submit", (await loginOf(page)) === null && m.auth.session === true && (await staged(page)).dirty === 0);
   await page.locator("#view [data-pwchange]").click();
   await page.waitForSelector("#modal-root.on form.pwdlg");
+  await dialogFocused(page);
   await page.locator("#modal-root.on form.pwdlg .acts .btn", { hasText: "Cancel" }).click();
   await sleep(200);
   check("Cancel closes the dialog and sends nothing", (await dialogOf(page)) === null && (await mock(page)).posts.length === m.posts.length);

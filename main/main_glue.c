@@ -434,6 +434,38 @@ void main_glue_wire_pairing(void)
     ble_manager_set_pairing_cb(on_pairing_window);
 }
 
+/* ---- HTTPS (2026-12-05): the names in the unit's own certificate -------------
+ * The certificate is made once, at the first start of the HTTPS server, so
+ * these are the names of that moment: the unit's name (it never changes),
+ * the same name as the home network resolves it, and the access point's
+ * address as stored then. A browser warns about a certificate that nobody
+ * vouches for whatever name it holds; the names serve a client that pins
+ * the certificate and checks the name too. */
+void main_glue_wire_https(void)
+{
+    static const char *TAG = "main";
+    char name[40];
+    char local[48];
+    char ap[20] = "";
+    const char *alt[3];
+    size_t count = 0;
+
+    snprintf(name, sizeof(name), "wican_%s", dev_status_manager_device_id());
+    snprintf(local, sizeof(local), "%s.local", name);
+    alt[count++] = local;
+    alt[count++] = name;
+
+    if (wifi_manager_get_ap_ip(ap, sizeof(ap)) == ESP_OK && ap[0] != '\0')
+    {
+        alt[count++] = ap;
+    }
+
+    if (http_server_manager_set_tls_names(name, alt, count) != ESP_OK)
+    {
+        ESP_LOGW(TAG, "https: the certificate's names were not taken");
+    }
+}
+
 void main_glue_wire_button(void)
 {
     button_manager_set_longpress_cb(on_button_longpress);

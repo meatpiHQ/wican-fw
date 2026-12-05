@@ -53,3 +53,13 @@ Uncommitted.
 - **Trap: the installer's pip step fails on a PC whose antivirus inspects HTTPS** (`SSLCertVerificationError ... self-signed certificate in certificate chain` for the package index: the scanner's own root is in the Windows certificate store and not in pip's list). `$env:PIP_USE_FEATURE = 'truststore'` makes pip use the Windows store, with the verification on, and `eim fix -p C:\esp\v6.1.1\esp-idf` finishes the install.
 - **Trap: the installer makes the new version the selected one.** `eim select v5.5.3` put the selection back to what it was. The firmware's scripts do not read it (they name their tree), other projects on the PC do.
 - Afterwards: `.\build.ps1 -Flash COM116`, the app's files removed, `SNAPSHOT SAME` against the copy taken before, the unit on the firmware build with no unexpected reset.
+
+**2026-12-05 23:51 to 2026-12-06 00:19: `http_server_manager` with a new marker, `PRIO` (the request lock must leave the server task's priority alone), red first, then green.**
+
+- **23:51, with a mutex as the request lock: red, as meant.** `PRIO status=200 lent=+10 after=+10`, then `TEST FAILED: the server's task kept a lent priority (PRIO)` and no `TEST DONE`: the stage FAIL (`test-reports/2026-12-05_2351_target_http_server_manager.md`). A handler took a mutex of its own, a task 10 above waited for it, the handler gave it back and was still 10 above its own priority: the kernel takes a lent priority back only when the task holds no mutex at all, and the request lock was one.
+- **23:58, with the lock as a binary semaphore that keeps its owner: `TEST DONE`, 44 s, `errors=0 warnings=6`**, `PRIO status=200 lent=+10 after=+0`, `TABLE used=12 cap=176` (one route more, the marker's own), every other marker as before (`test-reports/2026-12-05_2358_target_http_server_manager.md`).
+- **00:19, again on the final sources of that night** (the HTTPS server's own read of a session, three more lines left out of the log at a restart): the same markers, 86 s (`test-reports/2026-12-06_0019_target_http_server_manager.md`).
+- **A check that must bite withholds `TEST DONE`.** The stage's judge compares no marker (the record of 2026-11-29 above), so a marker that reads wrong passes. This check prints `TEST FAILED: ...` in the place of `TEST DONE`, and the runner then says FAIL.
+- Afterwards (after 23:58 and after 00:19): `.\build.ps1 -Flash COM116`, the app's files removed, `SNAPSHOT SAME` against the copy taken before.
+
+Uncommitted.

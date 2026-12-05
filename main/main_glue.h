@@ -42,6 +42,10 @@ void main_glue_wire_button(void);
 /** The LED breathes blue while the Bluetooth pairing window is open. Call
  *  before ble_manager_start(). */
 void main_glue_wire_pairing(void);
+/** The names the unit's own certificate for HTTPS holds. Call after
+ *  wifi_manager_start() (the access point's address) and before
+ *  http_server_manager_start(). */
+void main_glue_wire_https(void);
 
 /** Firmware updates (2026-10-18): the product's image names for
  *  ota_manager's refusal, the uplink word (and whether it costs mobile

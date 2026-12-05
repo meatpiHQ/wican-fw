@@ -62,14 +62,29 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072
 CONFIG_FREERTOS_IN_IRAM=y
 CONFIG_LOG_COLORS=y
-CONFIG_LWIP_MAX_SOCKETS=18
+# 24 since 2026-12-05 (was 18): the HTTPS server's listener, its control
+# socket and its four sessions come on top of what every server had
+CONFIG_LWIP_MAX_SOCKETS=24
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=20480
 CONFIG_LWIP_TCP_WND_DEFAULT=20480
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_LWIP_PPP_SUPPORT=y
 CONFIG_LWIP_SNTP_MAX_SERVERS=2
 CONFIG_LWIP_HOOK_IP6_INPUT_NONE=y
-CONFIG_MBEDTLS_THREADING_C=n
+# The crypto library's locks (2026-12-05). Off since this file's first
+# version, when a TLS connection kept everything it used to itself. With
+# ESP-IDF 6 the library keeps ONE table of keys for every task (PSA) and
+# guards it with locks that exist only with this option: without it two TLS
+# handshakes in two tasks at the same moment (the HTTPS server's and an
+# outgoing one of MQTT, a Home Assistant push or the update check) write
+# that table unguarded. The IDF's own default is on.
+CONFIG_MBEDTLS_THREADING_C=y
+CONFIG_MBEDTLS_THREADING_PTHREAD=y
+# The unit makes its own certificate for HTTPS at its first start
+# (http_server_manager_cert.c)
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CRT_WRITE_C=y
+CONFIG_MBEDTLS_X509_CSR_WRITE_C=n
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
 # A server chain that ends in a cross-signed copy of a root the bundle holds

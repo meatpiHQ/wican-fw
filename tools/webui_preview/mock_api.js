@@ -280,6 +280,25 @@
     })(),
     authPosts: [],
     authGated: 0,
+    /* HTTPS (2026-12-05): what GET /api/auth/state says about the second
+       server. A probe presets __mockPreset.https with the members it wants
+       otherwise ({enabled, running, port, secure, plain_http, fingerprint,
+       not_after}); null = a firmware without it (no `https` in the answer).
+       `sent_on: true` is a unit that sends a request in clear on to https
+       (the setting "Plain http from the home network"): a fetch then fails,
+       as it does in a browser (a page in clear may not follow to another
+       scheme), and one that asks not to follow gets the opaque redirect.
+       sentOnAsks counts the requests such a unit was asked, manualAsks the
+       requests that asked not to follow (whatever the unit is). */
+    https: (() => {
+      const p = (window.__mockPreset || {}).https;
+      if (p === null) return null;
+      return Object.assign({ enabled: true, running: true, port: 443, secure: false, plain_http: "serve",
+        fingerprint: "3A:7F:0C:91:E4:5B:D2:68:1F:A0:47:C3:9E:25:B6:0D:F8:72:4A:E1:5C:93:0B:D7:6E:14:A9:CF:38:82:5D:F0",
+        not_after: "2049-12-31", sent_on: false }, p || {});
+    })(),
+    sentOnAsks: 0,
+    manualAsks: 0,
     /* the factory default mode's setup window (2026-12-04): a probe presets
        __mockPreset.setup = {phase, left_s, admin_set, error} for a device
        that is not set up (absent = a device in normal use). While it is
@@ -477,6 +496,9 @@
   const blePairing = (b, g) => { if (!state.blePairingNow) { const f = g.pairing || {};
       state.blePairingNow = { open: !!f.open, until: f.left_s ? Date.now() + f.left_s * 1000 : 0 }; }
     return state.blePairingNow; };
+  /* the `https` member of the auth state: absent on a firmware without it */
+  const httpsDoc = () => { if (!state.https) return {};
+    const { sent_on, ...doc } = state.https; return { https: doc }; };
   const J = (o, status = 200) => ({
     ok: status < 300, status,
     headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) },
@@ -683,7 +705,7 @@
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
       temp_c: 38.4,
-      health: { log_errors: 0, log_warnings: 7,
+      health: { log_errors: 0, log_warnings: 7, log_muted: 0,
         flash: { writes: 0, write_bytes: 0, erases: 0, erase_bytes: 0 },
         caps: { settings: { used: 34, cap: 40 }, cmdline: { used: 34, cap: 48 }, bridge_ep: { used: 14, cap: 24 } },
         faults: (S.__faults || (window.__mockPreset || {}).faults || [0]).length },
@@ -1112,7 +1134,7 @@
         ap_min: 8, ap_max: 63, admin_min: 8, admin_max: 64, error: w.error || "" });
       if (method === "GET" && path === "/api/auth/state") {
         return J({ required: true, password_set: !!w.admin_set, authenticated: false, how: "none", min_length: 8, retry_after: 0,
-          mandatory: true, setup: true });
+          mandatory: true, setup: true, ...httpsDoc() });
       }
       if (method === "GET" && path === "/api/setup/state") { state.setupReads++; return J(doc()); }
       if (method === "POST" && path === "/api/setup/passwords") {
@@ -1147,7 +1169,7 @@
       const keep = () => { try { sessionStorage.setItem("mockAuth", JSON.stringify({ password: a.password, session: a.session, fails: a.fails })); } catch { /* no storage */ } };
       if (method === "GET" && path === "/api/auth/state") {
         return J({ required: asked() || first(), password_set: a.password != null, authenticated: !first() && (!asked() || !!a.session),
-          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory });
+          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory, ...httpsDoc() });
       }
       if (method === "POST") state.authPosts.push({ path, body: body || {} });
       if (method === "POST" && path === "/api/auth/login") {
@@ -1753,7 +1775,15 @@
       return state.linkAnswers ? Promise.resolve({ ok: false, status: 0, type: "opaque", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
         : Promise.reject(new TypeError("mock: " + u + " is out of reach"));
     }
+    /* asked without following a redirect: only the page's look for a unit that sends it on to https does that */
+    if (opts && opts.redirect === "manual") state.manualAsks++;
     if (state.offline) return Promise.reject(new TypeError("mock: the page's origin is out of reach"));
+    if (state.https && state.https.sent_on) {
+      state.sentOnAsks++;
+      return opts && opts.redirect === "manual"
+        ? Promise.resolve({ ok: false, status: 0, type: "opaqueredirect", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
+        : Promise.reject(new TypeError("mock: sent on to https, where a page in clear may not follow"));
+    }
     const path = u.startsWith("http") ? new URL(u).pathname + (new URL(u).search || "") : u;
     const clean = path.split("?")[0];
     return Promise.resolve(handle(clean, opts, path));

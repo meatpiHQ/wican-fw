@@ -966,12 +966,24 @@
  },
  "http_server_manager": {
   "values": {
-   "auth_enabled": false
+   "auth_enabled": false,
+   "https": true,
+   "plain_http": "serve"
   },
   "schema": {
    "properties": {
     "auth_enabled": {
      "type": "boolean"
+    },
+    "https": {
+     "type": "boolean"
+    },
+    "plain_http": {
+     "type": "string",
+     "enum": [
+      "serve",
+      "redirect"
+     ]
     }
    }
   }
@@ -2455,6 +2467,25 @@
     })(),
     authPosts: [],
     authGated: 0,
+    /* HTTPS (2026-12-05): what GET /api/auth/state says about the second
+       server. A probe presets __mockPreset.https with the members it wants
+       otherwise ({enabled, running, port, secure, plain_http, fingerprint,
+       not_after}); null = a firmware without it (no `https` in the answer).
+       `sent_on: true` is a unit that sends a request in clear on to https
+       (the setting "Plain http from the home network"): a fetch then fails,
+       as it does in a browser (a page in clear may not follow to another
+       scheme), and one that asks not to follow gets the opaque redirect.
+       sentOnAsks counts the requests such a unit was asked, manualAsks the
+       requests that asked not to follow (whatever the unit is). */
+    https: (() => {
+      const p = (window.__mockPreset || {}).https;
+      if (p === null) return null;
+      return Object.assign({ enabled: true, running: true, port: 443, secure: false, plain_http: "serve",
+        fingerprint: "3A:7F:0C:91:E4:5B:D2:68:1F:A0:47:C3:9E:25:B6:0D:F8:72:4A:E1:5C:93:0B:D7:6E:14:A9:CF:38:82:5D:F0",
+        not_after: "2049-12-31", sent_on: false }, p || {});
+    })(),
+    sentOnAsks: 0,
+    manualAsks: 0,
     /* the factory default mode's setup window (2026-12-04): a probe presets
        __mockPreset.setup = {phase, left_s, admin_set, error} for a device
        that is not set up (absent = a device in normal use). While it is
@@ -2652,6 +2683,9 @@
   const blePairing = (b, g) => { if (!state.blePairingNow) { const f = g.pairing || {};
       state.blePairingNow = { open: !!f.open, until: f.left_s ? Date.now() + f.left_s * 1000 : 0 }; }
     return state.blePairingNow; };
+  /* the `https` member of the auth state: absent on a firmware without it */
+  const httpsDoc = () => { if (!state.https) return {};
+    const { sent_on, ...doc } = state.https; return { https: doc }; };
   const J = (o, status = 200) => ({
     ok: status < 300, status,
     headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) },
@@ -2858,7 +2892,7 @@
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
       temp_c: 38.4,
-      health: { log_errors: 0, log_warnings: 7,
+      health: { log_errors: 0, log_warnings: 7, log_muted: 0,
         flash: { writes: 0, write_bytes: 0, erases: 0, erase_bytes: 0 },
         caps: { settings: { used: 34, cap: 40 }, cmdline: { used: 34, cap: 48 }, bridge_ep: { used: 14, cap: 24 } },
         faults: (S.__faults || (window.__mockPreset || {}).faults || [0]).length },
@@ -3287,7 +3321,7 @@
         ap_min: 8, ap_max: 63, admin_min: 8, admin_max: 64, error: w.error || "" });
       if (method === "GET" && path === "/api/auth/state") {
         return J({ required: true, password_set: !!w.admin_set, authenticated: false, how: "none", min_length: 8, retry_after: 0,
-          mandatory: true, setup: true });
+          mandatory: true, setup: true, ...httpsDoc() });
       }
       if (method === "GET" && path === "/api/setup/state") { state.setupReads++; return J(doc()); }
       if (method === "POST" && path === "/api/setup/passwords") {
@@ -3322,7 +3356,7 @@
       const keep = () => { try { sessionStorage.setItem("mockAuth", JSON.stringify({ password: a.password, session: a.session, fails: a.fails })); } catch { /* no storage */ } };
       if (method === "GET" && path === "/api/auth/state") {
         return J({ required: asked() || first(), password_set: a.password != null, authenticated: !first() && (!asked() || !!a.session),
-          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory });
+          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory, ...httpsDoc() });
       }
       if (method === "POST") state.authPosts.push({ path, body: body || {} });
       if (method === "POST" && path === "/api/auth/login") {
@@ -3928,7 +3962,15 @@
       return state.linkAnswers ? Promise.resolve({ ok: false, status: 0, type: "opaque", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
         : Promise.reject(new TypeError("mock: " + u + " is out of reach"));
     }
+    /* asked without following a redirect: only the page's look for a unit that sends it on to https does that */
+    if (opts && opts.redirect === "manual") state.manualAsks++;
     if (state.offline) return Promise.reject(new TypeError("mock: the page's origin is out of reach"));
+    if (state.https && state.https.sent_on) {
+      state.sentOnAsks++;
+      return opts && opts.redirect === "manual"
+        ? Promise.resolve({ ok: false, status: 0, type: "opaqueredirect", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
+        : Promise.reject(new TypeError("mock: sent on to https, where a page in clear may not follow"));
+    }
     const path = u.startsWith("http") ? new URL(u).pathname + (new URL(u).search || "") : u;
     const clean = path.split("?")[0];
     return Promise.resolve(handle(clean, opts, path));
@@ -4820,7 +4862,7 @@ async function tryGet(p){try{return await api(p);}catch{return null;}}
    A firmware that makes the password mandatory (`mandatory` in the state)
    shows nothing until the first one is set: the page then puts the form for
    it over everything, in the login form's place. */
-const auth={known:false,required:false,set:false,in:true,how:"open",mandatory:false,setup:false};
+const auth={known:false,required:false,set:false,in:true,how:"open",mandatory:false,setup:false,https:null};
 const authFirst=()=>auth.known&&auth.mandatory&&!auth.set;
 const _fetch=window.fetch.bind(window);
 const ownUrl=u=>typeof u==="string"&&(u.startsWith("/")||(API!==""&&u.startsWith(API)));
@@ -4832,7 +4874,7 @@ window.fetch=async(u,o)=>{
 };
 async function authState(){
   try{const s=await api("/api/auth/state");
-    if(s&&typeof s.required==="boolean"){auth.known=true;auth.required=s.required;auth.set=!!s.password_set;auth.in=!!s.authenticated;auth.how=s.how||"";auth.mandatory=!!s.mandatory;auth.setup=!!s.setup;}
+    if(s&&typeof s.required==="boolean"){auth.known=true;auth.required=s.required;auth.set=!!s.password_set;auth.in=!!s.authenticated;auth.how=s.how||"";auth.mandatory=!!s.mandatory;auth.setup=!!s.setup;auth.https=(s.https&&typeof s.https==="object")?s.https:null;}
   }catch{}
   const b=$("#logoutbtn");if(b)b.hidden=!(auth.known&&auth.required&&auth.how==="session");
   return auth;
@@ -5560,6 +5602,11 @@ function protectPort(o,label,w,n){
 }
 const PROTECT={
   http_server_manager(w,n,o){
+    const tls=x=>x.https!==false,sent=x=>x.plain_http==="redirect";
+    if(tls(w)&&!tls(n))pnote(o,1,"HTTPS is switched off.","The page and the API are then served in clear only. On your home network and your VPN what the page sends, the admin password included, can be read by other devices there.");
+    else if(!tls(w)&&tls(n))pnote(o,0,"HTTPS is switched on.","After the restart WiCAN also answers at https:// with a certificate of its own. Your browser warns about it once: compare the fingerprint shown in this group.");
+    if(tls(n)&&!sent(w)&&sent(n))pnote(o,0,"Plain http from your home network and your VPN is sent on to https.","An app or an integration that only speaks http stops working there until it is set to https. WiCAN's own Wi-Fi and the USB link are still answered in clear.");
+    else if(sent(w)&&!sent(n))pnote(o,1,"Plain http from your home network and your VPN is answered again.","What a browser or an app sends that way, the admin password included, can be read by other devices on that network.");
     if(auth.mandatory||!!w.auth_enabled===!!n.auth_enabled)return;
     if(n.auth_enabled)pnote(o,0,"The page and the API will ask for the admin password.",auth.set?"Only somebody who knows it, or an app that holds an app token, can read or change anything on WiCAN.":"No password is set yet, so nothing changes until you set one (Admin password, in the same group).");
     else pnote(o,1,"The page and the API stop asking for the admin password.","Everyone on a network that reaches WiCAN can then read and change everything on it, the trip logs and the stored settings included.");
@@ -5853,6 +5900,18 @@ async function refreshSettingsList(){const list=await tryGet("/api/settings");if
    2026-11-21) and nothing restarts */
 async function restartNow(){try{await api("/api/restart",{method:"POST"});}catch(e){if(e&&e.status===409){toast(e.message,"err");return;}}expectReboot("Restarting");}
 function expectReboot(reason="Rebooting"){conn.rebootUntil=Date.now()+95000;setConn("reboot",reason+", waiting for the device…");}
+/* The unit sends a request in clear on to https (the setting "Plain http
+   from the home network"): every request of this page then fails, because a
+   page in clear may not follow to another scheme. Asked without following,
+   the answer shows it, and the page moves to the https address itself. */
+let httpsAsked=0;
+async function followToHttps(){
+  if(location.protocol!=="http:"||API||Date.now()-httpsAsked<15000)return;
+  httpsAsked=Date.now();
+  try{const r=await _fetch("/api/auth/state",{redirect:"manual"});
+    if(r.type==="opaqueredirect")location.replace("https://"+location.hostname+location.pathname+location.search+location.hash);
+  }catch{}
+}
 async function ping(){
   if($("#login"))return; /* the login form is up: nothing is asked behind it */
   try{const st=await api("/api/status");conn.status=st;
@@ -5864,7 +5923,8 @@ async function ping(){
     /* under the sleep voltage, a countdown on the bar, or the sleep entry
        under way (a sleep an app asked for comes with no countdown): keep it honest */
     if((st&&st.bits&&(st.bits.wake_voltage_ok===false||st.bits.sleep===true))||sleepSoon.cause!=="none")refreshSleep();
-  }catch{if(conn.state==="reboot"&&Date.now()<conn.rebootUntil){/*hold*/}
+  }catch{followToHttps();
+    if(conn.state==="reboot"&&Date.now()<conn.rebootUntil){/*hold*/}
     /* on the wizard's reconnect screen the phone has usually LEFT the access
        point this page came from: not a device that went down */
     else{setConn("offline",location.hash.startsWith("#/setup/reconnect")?"WiCAN's access point is out of reach from here: follow the steps on this screen":sleepSoonGone());}}
@@ -6081,6 +6141,7 @@ const LABELS={
   idle_mode:"Idle LED",idle_r:"Idle red",idle_g:"Idle green",idle_b:"Idle blue",
   sntp:"Sync time from the internet (SNTP)",ntp_server:"NTP server",ntp_server2:"Backup NTP server",sync_interval_h:"Sync interval (h)",
   poll_s:"Poll interval (s)",hold_s:"Hold to reset (s)",auth_enabled:"Require a password",
+  "http_server_manager.https":"HTTPS","http_server_manager.plain_http":"Plain http from the home network",
   uart:"UART console","usb_acm_cli.gps":"USB GPS receiver","usb_acm_cli.console":"ESPNetLink console over USB",
   /* config_backup (issue #979, 2026-10-11) */
   "config_backup.auto_copy":"Keep the copies up to date",
@@ -6173,6 +6234,8 @@ const HELP={
   sta_ble_handover:"Frees radio time for Bluetooth by pausing the WiFi station while a phone is connected; the station reconnects when the phone leaves.",
   ap_ble_exclusive:"The access point and Bluetooth both advertise while idle: whichever a phone connects to wins, and the other comes back when it disconnects.",
   auth_enabled:"Ask for a password before the web UI and API can be used.",
+  "http_server_manager.https":"WiCAN also answers at https:// (port 443), encrypted, with a certificate it made for itself. Off: the page and the API are served in clear only.",
+  "http_server_manager.plain_http":"What a request in clear from your home network or your VPN gets: an answer as before, or the https address to go to. WiCAN's own Wi-Fi and the USB link are always answered in clear, so a phone in a setup never meets a certificate warning.",
   ntp_server:"Blank = pool.ntp.org.",
   connect_on:"The broker connection follows this link: it starts when the link comes up and stops when it goes, so WiCAN never keeps retrying a broker it cannot reach. A broker on your home network wants the WiFi station.",
   sntp:"Set the clock from the internet whenever an uplink is available.",
@@ -6191,6 +6254,7 @@ const HELP={
   sta_ip_mode:"Automatic (DHCP) works for almost every network.",
 };
 const ENUMS={
+  "http_server_manager.plain_http":{serve:"Answered",redirect:"Sent on to https"},
   "fw_update.channel":{stable:"Stable",beta:"Beta (release candidates)",alfa:"Alfa (every test build)"},
   "wifi_manager.mode":{off:"Off",sta:"Station only (join a network)",ap:"Access point only",apsta:"Access point + Station"},
   "j1939.mode":{listen:"Listen only (never transmits)",active:"Active (claims an address, can ask and clear)"},
@@ -11351,6 +11415,30 @@ function passwordDialog(st){return new Promise(res=>{
   root.onclick=e=>{if(e.target===root)close(null);};
   setTimeout(()=>(st.required&&st.password_set?cur:nw).focus(),30);
 });}
+/* HTTPS (2026-12-05): what the second server does, the way over to the
+   encrypted page, and the certificate's fingerprint to compare with what the
+   browser shows. The fingerprint is no secret: it is read over the link the
+   page already has. */
+const HTTPS_WHY="Nobody but this WiCAN vouches for its certificate, so your browser warns about it once. Open the certificate in that warning and compare its SHA-256 fingerprint with this one: if they are the same, the connection is to this WiCAN and nobody sits in between.";
+async function httpsFoot(){
+  const st=await tryGet("/api/auth/state"),t=st&&st.https;
+  if(!t||typeof t!=="object")return null;
+  const here=location.protocol==="https:";
+  const line=h("div",{class:"help",style:"grid-column:auto","data-https":""},
+    !t.enabled?"HTTPS is off: the page and the API are served in clear only."
+    :!t.running?"HTTPS is on and did not start. The device log says why."
+    :here?"This page is on an encrypted connection."
+    :"HTTPS is on. This page was opened in clear.");
+  const go=(t.running&&!here&&!API)?h("a",{class:"btn sm","data-httpsgo":"",href:"https://"+location.hostname+(t.port&&t.port!==443?":"+t.port:"")+"/"+location.hash},"Open over https"):null;
+  const grid="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center";
+  const rows=[h("div",{class:"frow"},h("label",{},"Encrypted connection"),h("div",{class:"ctl",style:grid},line,go))];
+  if(t.fingerprint)rows.push(h("div",{class:"frow"},
+    h("label",{},"Certificate fingerprint",infoBtn("About the certificate's fingerprint","Is this really my WiCAN?",HTTPS_WHY)),
+    h("div",{class:"ctl",style:grid},
+      h("code",{"data-httpsfp":"",style:"word-break:break-all;font-size:11px"},t.fingerprint),
+      h("button",{class:"btn sm",type:"button",onclick:()=>copyText(t.fingerprint,"Fingerprint copied")},"Copy"))));
+  return h("div",{},...rows);
+}
 async function adminPasswordFoot(){
   const first=await tryGet("/api/auth/state");
   if(!first||typeof first.password_set!=="boolean")return null;
@@ -11533,13 +11621,13 @@ PAGES.allsettings=async(view)=>{
     const head=h("button",{class:"legend",style:"width:100%;border:none;background:transparent;cursor:pointer;text-align:left;padding:14px 22px",onclick:async()=>{const open=body.style.display!=="none";body.style.display=open?"none":"block";head.querySelector(".chev").textContent=open?"▾":"▴";if(!open&&!loaded){loaded=true;body.replaceChildren(loading());try{
         let foot=null;const opts={};
         if(c.name==="socket_manager"){opts.values=await api("/api/settings/socket_manager");foot=await socketServersFoot(opts.values);opts.onDirty=()=>foot.paint();}
-        let foot2=null;
-        if(c.name==="http_server_manager"){foot=await adminPasswordFoot();foot2=await appTokensFoot();} /* the password itself, and the apps that hold an app token under it */
+        let foot2=null,foot0=null;
+        if(c.name==="http_server_manager"){foot0=await httpsFoot();foot=await adminPasswordFoot();foot2=await appTokensFoot();} /* the password itself, and the apps that hold an app token under it */
         if(c.name==="security_log")foot=await securityLogFoot(); /* what the log holds: a count and a list to read */
         /* where the password is mandatory its switch has no say: not shown */
         if(c.name==="http_server_manager"&&auth.mandatory)opts.hide=["auth_enabled"];
         const rows=await settingsForm(c.name,null,opts);body.replaceChildren(...(rows.length||foot?rows:[h("div",{class:"empty"},"no configurable fields")]));
-        if(foot)body.append(foot);if(foot2)body.append(foot2);}catch(e){body.replaceChildren(banner("crit","alert",e.message));}}}},
+        if(foot0)body.append(foot0);if(foot)body.append(foot);if(foot2)body.append(foot2);}catch(e){body.replaceChildren(banner("crit","alert",e.message));}}}},
       h("h3",{},niceName(c.name)),c.degraded?chip("check settings","crit"):null,c.pending_reboot?chip("restart pending","warn"):null,
       h("span",{class:"grow"}),h("code",{style:"color:var(--text-3);font-size:11px"},c.name),h("span",{class:"chev",style:"color:var(--text-3)"},"▾"));
     acc.append(h("div",{class:"section"},head,body));

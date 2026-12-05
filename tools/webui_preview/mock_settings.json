@@ -962,12 +962,24 @@
  },
  "http_server_manager": {
   "values": {
-   "auth_enabled": false
+   "auth_enabled": false,
+   "https": true,
+   "plain_http": "serve"
   },
   "schema": {
    "properties": {
     "auth_enabled": {
      "type": "boolean"
+    },
+    "https": {
+     "type": "boolean"
+    },
+    "plain_http": {
+     "type": "string",
+     "enum": [
+      "serve",
+      "redirect"
+     ]
     }
    }
   }

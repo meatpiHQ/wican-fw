@@ -83,6 +83,15 @@ const rowOf = (page) => page.evaluate(() => {
     empty: !!frow.parentElement.querySelector(".empty") };
 });
 
+/* The dialog puts the focus on its first field 30 ms after it opens. A probe
+   that types before that has its text land in the field the focus moves to
+   (seen 2026-12-05: about one run in six ended with "The two new passwords
+   are not the same"). Nobody types that fast by hand. */
+const dialogFocused = (page) => page.waitForFunction(() => {
+  const a = document.activeElement;
+  return !!a && a.tagName === "INPUT" && !!a.closest("#modal-root.on form.pwdlg");
+});
+
 try {
   /* A. mandatory, none stored: the form for the first password */
   for (const [name, size] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 780 }]]) {
@@ -122,10 +131,11 @@ try {
   /* B. logged in on a device with a mandatory password: no switch, the row's words, the dialog asks for the current one */
   await openWebServer(page);
   let r = await rowOf(page);
-  check("Web server: no Require a password switch, the Admin password row and the App tokens row", !!r && r.labels.join("|") === "Admin password|App tokens" && !r.empty, r);
+  check("Web server: no Require a password switch, the Admin password row and the App tokens row", !!r && r.labels.join("|") === "HTTPS|Plain http from the home network|Admin password|App tokens" && !r.empty, r);
   check("the row says the password can be changed, not removed", !!r && /can be changed, not removed/.test(r.line) && r.button === "Change password", r);
   await page.locator("#view [data-pwchange]").click();
   await page.waitForSelector("#modal-root.on form.pwdlg");
+  await dialogFocused(page);
   const labels = await page.evaluate(() => [...document.querySelectorAll("#modal-root.on form.pwdlg label")].map((l) => l.textContent));
   check("the dialog asks for the current password", labels.join("|") === "Current password|New password|New password again", labels);
   await page.context().close();
@@ -154,7 +164,7 @@ try {
   check("not mandatory and no password: no form at all", (await formOf(page)) === null);
   await openWebServer(page);
   r = await rowOf(page);
-  check("not mandatory: Require a password is offered as before", !!r && r.labels.join("|") === "Require a password|Admin password|App tokens", r && r.labels);
+  check("not mandatory: Require a password is offered as before", !!r && r.labels.join("|") === "Require a password|HTTPS|Plain http from the home network|Admin password|App tokens", r && r.labels);
   await page.context().close();
 
   check("no page error and no console error", errors.length === 0, errors.slice(0, 3));

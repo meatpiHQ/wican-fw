@@ -94,7 +94,7 @@ try {
   let v = await view(page);
   const whenSet = await page.evaluate((t) => "made " + new Date(t * 1000).toLocaleString(), T_SET);
   check("the App tokens row is the last row of the Web server group, under Admin password",
-    !!v && v.label === "App tokens" && v.labels.join("|") === "Require a password|Admin password|App tokens", v && v.labels);
+    !!v && v.label === "App tokens" && v.labels.join("|") === "Require a password|HTTPS|Plain http from the home network|Admin password|App tokens", v && v.labels);
   check("two apps are listed by name, in the device's order", !!v && v.rows.map((r) => r.name).join("|") === TWO.map((t) => t.name).join("|"), v && v.rows.map((r) => r.name));
   check("a row says when the token was made, in the page's date form", !!v && v.rows[0].when === whenSet, v && [v.rows[0].when, whenSet]);
   check("a token made before the clock was set says so", !!v && v.rows[1].when === "made before the device's clock was set", v && v.rows[1].when);

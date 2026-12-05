@@ -38,7 +38,8 @@ Legs (each check prints PASS/FAIL; the verdict is the last line):
   C   over the unit's own access point: the marker files are gone, the
       owner's two files are there with their content; the security log
       starts with the reset as number 1, via http, `full, card erased`; the
-      key is another one; the unit is a unit at its defaults
+      key is another one; the unit is a unit at its defaults; its HTTPS
+      certificate is another one, made at that start (2026-12-05)
   K   the note survives a power cut: new marker files, the full reset
       again, the power off right behind the answer; the next start removes
       them; one record; a restart after that removes nothing more
@@ -355,6 +356,21 @@ def main():
         auth = ap.get("/api/auth/state")
         check("C5 the unit is at its defaults: no network of the owner's stored, no admin password",
               code == 200 and wm.get("sta_ssid", "") == "" and auth.get("password_set") is False, (code, auth))
+        # the unit's HTTPS certificate (a firmware of 2026-12-05 on): its key is
+        # kept in the NVS that every factory reset erases, so the start behind
+        # the reset makes a new pair. A fingerprint is no secret.
+        fp0 = (state.get("https") or {}).get("fingerprint")
+        if fp0:
+            fp1 = (auth.get("https") or {}).get("fingerprint")
+            made = re.search(r"it was (made new|read from the store): (\d+) of (\d+) bytes",
+                             " ".join(con.cmd("http auth")))
+            check("C6 the unit's HTTPS certificate is another one, made at the start behind the reset: the key "
+                  "went with the reset", bool(fp1) and fp1 != fp0 and bool(made) and made.group(1) == "made new",
+                  {"before": fp0[:23], "after": (fp1 or "")[:23], "console": made.group(0) if made else None})
+            if made:
+                print("METRIC certificate_made_stack_never_used_bytes=%s" % made.group(2), flush=True)
+                check("C6b making the pair left 2 KB of its task's stack unused", int(made.group(2)) >= 2048,
+                      (int(made.group(2)), int(made.group(3))))
 
         # ---- K: the note survives a power cut ----
         if a.no_powercut:

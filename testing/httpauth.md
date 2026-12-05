@@ -2,7 +2,7 @@
 
 Command: `.\test.ps1 httpauth` (= `python tools\testbench\wifi\http_auth_bench.py --dut localhost:18081 [--restore-only]`; the stage opens the tunnel through rpi001).
 
-Needs: rpi001 (the tunnel). Prints `HTTP AUTH PASS`, 49 checks, three planned restarts of the DUT (the switch on, a restart asked for with a token, the switch off). The run sits out the delays it provokes itself (1, 2 and 4 s, some of them twice).
+Needs: rpi001 (the tunnel). Prints `HTTP AUTH PASS`, 50 checks, three planned restarts of the DUT (the switch on, a restart asked for with a token, the switch off). The run sits out the delays it provokes itself (1, 2 and 4 s, some of them twice).
 
 The index row and the other stages: [../TESTING.md](../TESTING.md). The feature: `http_server_manager`'s README in the components repo, "Admin password" and "App tokens"; the routes: `components/HTTP_API.md` section 1b. The page's side of it (the login form, the password dialog) is checked without a unit: `node tools\webui_preview\probe_login.mjs`.
 
@@ -16,7 +16,7 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The feature:
 | P2 | the switch on with no password stored: the device stays open, and the boot says so in ONE line, a W |
 | P3 | a password that breaks the rule is refused with the reason (7 characters, a tab inside, no `"new"` at all) and none is stored |
 | P4 | a password set by the route holds at once, without a restart: the next request without it is 401 |
-| P5 | the password is no setting: the settings document has the switch alone, and a document that brings `auth_password` is refused (400) with the route's name in the reason |
+| P5 | the password is no setting: the settings document has the switch and no key with `password` in its name (since 2026-12-05 it also holds `https` and `plain_http`), and a document that brings `auth_password` is refused (400) with the route's name in the reason |
 | A1 | a request without the password is answered 401 with `WWW-Authenticate: Basic`; the page's own request (`X-WiCAN-Page`) gets `Bearer` instead, so the browser's prompt stays away |
 | A2 | with `Authorization: Basic` (any user name) and with `Bearer` it is 200 |
 | A3 | the cookie `wican_auth` of the first design is not read any more: 401 |
@@ -24,6 +24,7 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The feature:
 | A5 | without a login the page itself and the state route are served; a path that is no file of the page is not |
 | W1 | a WebSocket handshake on `/ws/obd` without the password is refused with the `401` a route gives, and its challenge is `Bearer`, not `Basic` (since 2026-12-04; before, the connection was closed without an answer) |
 | W2 | a handshake with the password is accepted, and the session then stays a WebSocket: a carriage return and `ATI` sent as frames are answered with frames, everything the unit sends parses as frames, no `HTTP/1.` text anywhere in the stream |
+| W3 | the session's end (since 2026-12-05): the client's close frame is answered with a close frame of two bytes, and no `HTTP/1.` text follows it in the stream |
 | S1 | `POST /api/auth/login` with a wrong password: 401 and no cookie; with the right one: 200 and `wican_session` (32 hex digits; `Path=/`, `HttpOnly`, `SameSite=Strict`) |
 | S2 | the cookie opens a route and the state says `session`; one digit off, or the same value under another cookie's name, is 401 |
 | S3 | a WebSocket handshake with the cookie is accepted |
@@ -104,3 +105,7 @@ One thing seen at that update that is not the password's: the restart history st
 - The restart of T6 ends every login (they are kept in RAM): the bench logs in again before the D legs. A check added after T6 that still uses the first login's cookie fails with 401.
 
 **2026-12-05 11:55: `HTTP AUTH PASS`, 49 checks, 75 s** (the plain build `a00b924c...`, 4,450,416 bytes, the code as it is after the check against the change rules and the component standard of that day (statics moved to external RAM, files split at the 700 line limit, the settings registry at 64 entries; no behaviour changed but the two login lines, which are DEBUG now); `test-reports/2026-12-05_1155_httpauth.md`). The same 49 checks with the same answers. The password's record, its copy for the write, the boot's key and the digest of the right password are in external RAM since this day: the password set, changed, removed and compared from there, and kept across the restarts of the run.
+
+**2026-12-05 20:55: `HTTP AUTH FAIL`, 50 checks, 1 failed** (the build with HTTPS, 4,486,144 bytes; `test-reports/2026-12-05_2055_httpauth.md`). Red: P5, and the bench was wrong, not the unit: it asked for a settings document with the one key `auth_enabled`, and the document holds `https` and `plain_http` since that day. P5 now asks what it is there for: the switch is in the document, and no key with `password` in its name is.
+
+**2026-12-05 20:57: `HTTP AUTH PASS`, 50 checks, 86 s** (the same build; `test-reports/2026-12-05_2057_httpauth.md`). The new check W3 was green in both runs: the close frame came back as two bytes and nothing behind it. It is the check for a fault the `https` stage found ([https.md](https.md)): with a password set, a WebSocket session's last frame was answered with `HTTP/1.1 401` in the stream, because the gates asked the IDF's server whether the session is a WebSocket and the IDF says "no" from the moment a close frame arrives. W2 never saw it: it reads the answers to its two commands and then drops the connection without a close frame. In every firmware from the fix of 2026-11-18 (6.0.0-beta.12) on. The web server keeps its own record of WebSocket sessions now.

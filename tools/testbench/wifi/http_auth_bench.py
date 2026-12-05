@@ -18,7 +18,8 @@ found:
       character, no `new`) and none is stored
   P4  a password is set by the route: 200, and it holds at once, without a
       restart (the next request without it is 401)
-  P5  the password is no setting: the settings have the switch alone, and a
+  P5  the password is no setting: the settings have the switch and no
+      password (since 2026-12-05 also `https` and `plain_http`), and a
       settings document that brings a password is refused with the route
   A1  a request without the password is answered 401 with the Basic prompt;
       the page's own request (X-WiCAN-Page) gets no Basic prompt
@@ -33,6 +34,8 @@ found:
   W2  a WebSocket session opened WITH the password stays a WebSocket: the
       frames the client sends afterwards are answered with frames, and no
       HTTP text ever arrives in the stream
+  W3  the session's end: the client's close frame is answered with a close
+      frame, and no HTTP text arrives in the stream then either
   S1  a login with a wrong password is 401 and sets no cookie; with the
       right one it is 200 and sets `wican_session` (32 hex digits; Path=/,
       HttpOnly, SameSite=Strict)
@@ -82,7 +85,11 @@ found:
 
 W2 is why the bench exists (2026-11-18): the password check ran again for
 every data frame of an open session, found no HTTP headers on a frame, and
-wrote `HTTP/1.1 401 Unauthorized` into the WebSocket stream.
+wrote `HTTP/1.1 401 Unauthorized` into the WebSocket stream. W3 is the rest
+of it (2026-12-05): the same happened to a session's last frame, the close
+frame, because the server counts a session as "no WebSocket" from the moment
+that frame arrives; the client got the 401 text where it waited for the
+answer to its close frame.
 
 If the bench dies with the password still on, the unit asks for it: the
 password is the constant BENCH_PW below (BENCH_PW2 after C2; any user
@@ -388,6 +395,12 @@ def gate_legs(dut):
               clean and b"HTTP/1." not in raw and len(text) > 0,
               {"bytes": len(raw), "frames": len(payloads), "http_in_stream": b"HTTP/1." in raw,
                "start": raw[:60].decode(errors="replace")})
+        # the session's end: a close frame (no status code), and its answer
+        s.sendall(struct.pack("!BB", 0x88, 0x80) + os.urandom(4))
+        raw, payloads, clean = ws_read(s, 2.0)
+        check("W3 the client's close frame is answered with a close frame, no HTTP text in the stream",
+              clean and b"HTTP/1." not in raw and raw.endswith(b"\x88\x00"),
+              {"bytes": len(raw), "http_in_stream": b"HTTP/1." in raw, "end": raw[-40:].decode(errors="replace")})
         s.close()
 
 
@@ -724,8 +737,9 @@ def main():
         bad = dict(s)
         bad["auth_password"] = BENCH_PW2
         st, _, text = dut.req("/api/settings/http_server_manager", "PUT", bad, {"Authorization": basic(BENCH_PW)})
-        check("P5 the password is no setting: the settings have the switch alone, a document that brings a password "
-              "is refused and names the route", sorted(s) == ["auth_enabled"] and st == 400
+        check("P5 the password is no setting: the settings have the switch and no password, a document that brings "
+              "a password is refused and names the route",
+              "auth_enabled" in s and not any("password" in k for k in s) and st == 400
               and "/api/auth/password" in text and status_with(dut, bearer(BENCH_PW2)) == 401, (sorted(s), st, text[:90]))
         status_with(dut, bearer(BENCH_PW))       # the count of this address starts anew
 
