@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
 
@@ -41,10 +42,10 @@ static const char BENCH_KEY[] =
     "WICAN-BENCH-FW-KEY:" CONFIG_WICAN_FW_BENCH_KEY_DIGEST;
 #define BENCH_KEY_DIGEST (BENCH_KEY + sizeof("WICAN-BENCH-FW-KEY:") - 1U)
 
-static uint8_t s_keys[FW_KEYS_MAX][32];
-static size_t s_count;
-static bool s_bench;
-static bool s_loaded;
+static uint8_t s_keys[FW_KEYS_MAX][32] EXT_RAM_BSS_ATTR;
+static size_t s_count EXT_RAM_BSS_ATTR;
+static bool s_bench EXT_RAM_BSS_ATTR;
+static bool s_loaded EXT_RAM_BSS_ATTR;
 
 static int nibble(char c)
 {
@@ -132,7 +133,7 @@ const uint8_t (*main_fw_keys(size_t *count))[32]
 
 void main_fw_keys_wire(void)
 {
-    static ota_manager_signing_t s_signing;
+    static ota_manager_signing_t s_signing EXT_RAM_BSS_ATTR;
     size_t count = 0;
 
     s_signing.trusted = main_fw_keys(&count);

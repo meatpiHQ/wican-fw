@@ -10,6 +10,7 @@
 
 #include <stdbool.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "freertos/FreeRTOS.h"
@@ -48,7 +49,8 @@ typedef struct
 } fr_job_t;
 
 static bool s_busy; /* one reset at a time (the web route and the console) */
-static main_factory_card_t s_card; /* what this start did with the card */
+/* what this start did with the card */
+static main_factory_card_t s_card EXT_RAM_BSS_ATTR;
 
 /* what the device writes to the card (data_logger, log_sinks,
    config_backup): the folders a full reset removes */

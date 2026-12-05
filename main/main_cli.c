@@ -382,7 +382,8 @@ static int cmd_debug(int argc, char **argv)
 #define FACTORY_RESET_TIMEOUT_MS 60000 /* legacy 60 s confirm window */
 
 static bool s_freset_pending;
-static bool s_freset_full; /* --full: the backup key and the SD card's logs too */
+/* --full: the backup key and the SD card's logs too */
+static bool s_freset_full EXT_RAM_BSS_ATTR;
 static int64_t s_freset_deadline_ms;
 
 static int64_t uptime_ms_now(void)

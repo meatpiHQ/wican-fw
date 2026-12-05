@@ -14,8 +14,7 @@
  *      log, so this is the new log's first record), the firmware went back
  *      to the previous one, developer mode is on.
  */
-#ifndef MAIN_SECLOG_H
-#define MAIN_SECLOG_H
+#pragma once
 
 #include "ota_manager.h"
 
@@ -30,5 +29,3 @@ void main_seclog_note_start(void);
 /** An update session changed its state (main_glue.c's listener passes it
  *  on): an image taken or refused is filed. */
 void main_seclog_ota(ota_manager_state_t state);
-
-#endif /* MAIN_SECLOG_H */
