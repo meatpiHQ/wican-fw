@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
-    [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed; build.ps1 -Idf has the same table)
+    [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05; build.ps1 -Idf has the same table)
     [string]$Port = 'COM10',  # UART0 external USB-serial = console/flash
                               # ('auto' = whatever the preflight detects);
                               # works in EVERY USB-connector mode. COM numbers
@@ -705,12 +705,17 @@ function Write-Report {
 # ---------------------------------------------------------------- idf env
 function Use-IdfEnv {
     # -Idf picks the install (2026-10-27: 6.1 beside 6.0.2; build.ps1 carries
-    # the same table): both share the tool versions below, only the IDF tree
-    # and its python environment differ. The 6.0.2 venv's base interpreter
-    # vanished on 2026-10-19, so its stand-in is taken when the venv is dead.
+    # the same table): they share the tool versions below, only the IDF tree,
+    # its python environment and the ROM file set differ (6.1.1, installed
+    # 2026-12-05, asks for the set of 20260528). The 6.0.2 venv's base
+    # interpreter vanished on 2026-10-19, so its stand-in is taken when the
+    # venv is dead. Ver is what ESP_IDF_VERSION gets: ESP-IDF's own activation
+    # sets major.minor ("6.1" for 6.1.1); the two older rows keep the word
+    # they always had.
     $idfEnvs = @{
-        '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env' }
-        '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = '' }
+        '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env'; Rom = '20241011'; Ver = '6.0.2' }
+        '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = ''; Rom = '20241011'; Ver = '6.1' }
+        '6.1.1' = @{ Path = 'C:\esp\v6.1.1\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.1.1\venv'; Alt = ''; Rom = '20260528'; Ver = '6.1' }
     }
     $e = $idfEnvs[$Idf]
     $venv = $e.Venv
@@ -721,10 +726,10 @@ function Use-IdfEnv {
     $env:IDF_TOOLS_PATH = 'C:\Espressif'
     $env:IDF_PYTHON_ENV_PATH = $venv
     $env:IDF_PYTHON_CHECK_CONSTRAINTS = 'no'
-    $env:ESP_IDF_VERSION = $Idf
+    $env:ESP_IDF_VERSION = $e.Ver
     # gdbinit generation needs this or ninja aborts BEFORE the app image
     # (the stale-bin trap, CHECKLIST 2026-07-05)
-    $env:ESP_ROM_ELF_DIR = 'C:\Espressif\tools\esp-rom-elfs\20241011\'
+    $env:ESP_ROM_ELF_DIR = "C:\Espressif\tools\esp-rom-elfs\$($e.Rom)\"
     # ccache MUST be on PATH: build dirs configured from a ccache-enabled
     # shell bake `ccache gcc` into build.ninja, without it every compile
     # dies with "CreateProcess failed" (the 2026-07-05 `all` build failures)

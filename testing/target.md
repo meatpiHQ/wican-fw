@@ -46,3 +46,10 @@ Traps of that day:
 - The serial flash starts the restart history anew: `unexpected_resets` read 0 afterwards (3 before, the three crashes the stage `fwupdate` makes on purpose).
 
 Uncommitted.
+
+**2026-12-05 15:33: the `restart_tracker` app on ESP-IDF 6.1.1: the same two red checks as on 6.1, `RT TARGET FAIL (2 of 85 checks): step7_int_wdt_cpu1, summary`** (`.\test.ps1 target restart_tracker -Idf 6.1.1 -DeviceId 14c19f457fd9 -Port COM116`, about 110 s; `test-reports/2026-12-05_1533_target_restart_tracker.md`). The question was whether the patch release changes which core ESP-IDF names for an interrupt watchdog of the second core (the record of 13:48 to 14:19 above). It does not: the app says `ESP-IDF: v6.1.1`, the console says `Core  0 panic'ed (Interrupt wdt timeout on CPU0)` for the task that spins on core 1 with its interrupts off, and the note reads core 0. The other 83 checks are green on 6.1.1 as on 6.1. Nothing is changed in the step or in the tracker.
+
+- **6.1.1 was installed for this run** with the ESP-IDF Installation Manager (`eim install -i v6.1.1`: the tree `C:\esp\v6.1.1\esp-idf`, its Python environment under `C:\Espressif\tools\python\v6.1.1`). `test.ps1` and `build.ps1` take `-Idf 6.1.1` now; the default stays 6.1, which is what the firmware is built and released with.
+- **Trap: the installer's pip step fails on a PC whose antivirus inspects HTTPS** (`SSLCertVerificationError ... self-signed certificate in certificate chain` for the package index: the scanner's own root is in the Windows certificate store and not in pip's list). `$env:PIP_USE_FEATURE = 'truststore'` makes pip use the Windows store, with the verification on, and `eim fix -p C:\esp\v6.1.1\esp-idf` finishes the install.
+- **Trap: the installer makes the new version the selected one.** `eim select v5.5.3` put the selection back to what it was. The firmware's scripts do not read it (they name their tree), other projects on the PC do.
+- Afterwards: `.\build.ps1 -Flash COM116`, the app's files removed, `SNAPSHOT SAME` against the copy taken before, the unit on the firmware build with no unexpected reset.

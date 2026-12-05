@@ -56,7 +56,7 @@
 param(
     [string]$Flash = "",
     [switch]$Clean,
-    [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed)
+    [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05)
     [switch]$Bench,                                      # a bench build with the MQTT bench surface, into build_bench\
     [switch]$SetupRequired,                              # a build with the first-use rules (the admin password mandatory), into build_setup\
     [switch]$BenchKey                                    # a build that trusts the bench PC's signing key, into build_signed\
@@ -68,16 +68,21 @@ if ($env:MSYSTEM) {
     Write-Error "Run this from native PowerShell, not Git Bash/MSYS (MSYSTEM=$env:MSYSTEM): idf.py builds nothing there while still exiting 0."
 }
 
-# ---- ESP-IDF environment (-Idf 6.0.2 or 6.1) ---------------------------------
-# Both installs share the tool versions below (xtensa esp-15.2.0_20251204,
-# ninja 1.12.1, cmake 4.0.3, ccache 4.12.1, esp-rom-elfs 20241011); what
-# differs is the IDF tree and its Python environment. The v6.1 installer
-# put its venv under tools\python\v6.1 (python 3.11), which v6.1's own
-# export.ps1 does not find (it expects python_env\idf6.1_py3.10_env), so
-# this script sets the paths itself for both, as it always did for 6.0.2.
+# ---- ESP-IDF environment (-Idf 6.0.2, 6.1 or 6.1.1) --------------------------
+# The installs share the tool versions below (xtensa esp-15.2.0_20251204,
+# ninja 1.12.1, cmake 4.0.3, ccache 4.12.1); what differs is the IDF tree,
+# its Python environment and the ROM file set (esp-rom-elfs 20241011 for
+# 6.0.2 and 6.1, 20260528 for 6.1.1, installed 2026-12-05). The v6.1
+# installer put its venv under tools\python\v6.1 (python 3.11), which v6.1's
+# own export.ps1 does not find (it expects python_env\idf6.1_py3.10_env), so
+# this script sets the paths itself for all of them, as it always did for
+# 6.0.2. Ver is what ESP_IDF_VERSION gets: ESP-IDF's own activation sets
+# major.minor ("6.1" for 6.1.1); the two older rows keep the word they
+# always had.
 $idfEnvs = @{
-    '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env' }
-    '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = '' }
+    '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env'; Rom = '20241011'; Ver = '6.0.2' }
+    '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = ''; Rom = '20241011'; Ver = '6.1' }
+    '6.1.1' = @{ Path = 'C:\esp\v6.1.1\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.1.1\venv'; Alt = ''; Rom = '20260528'; Ver = '6.1' }
 }
 $idfEnv = $idfEnvs[$Idf]
 $env:IDF_PATH                     = $idfEnv.Path
@@ -101,8 +106,8 @@ if (-not $venvRuns) {
 }
 $env:IDF_PYTHON_ENV_PATH          = $idfVenv
 $env:IDF_PYTHON_CHECK_CONSTRAINTS = 'no'
-$env:ESP_IDF_VERSION              = $Idf
-$env:ESP_ROM_ELF_DIR              = 'C:\Espressif\tools\esp-rom-elfs\20241011\'
+$env:ESP_IDF_VERSION              = $idfEnv.Ver
+$env:ESP_ROM_ELF_DIR              = "C:\Espressif\tools\esp-rom-elfs\$($idfEnv.Rom)\"
 "build: ESP-IDF $Idf at $env:IDF_PATH (python $idfVenv)"
 $env:PATH = "$idfVenv\Scripts;" +
             'C:\Espressif\tools\ninja\1.12.1;C:\Espressif\tools\cmake\4.0.3\bin;' +
