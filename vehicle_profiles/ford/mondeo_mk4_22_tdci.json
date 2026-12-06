@@ -158,10 +158,109 @@
       }
     },
     {
+      "pid": "22F4711",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "VGT_POS_CMD": "B6*100/255",
+        "VGT_POS": "B7*100/255"
+      }
+    },
+    {
+      "pid": "2203DB1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "DPF_SENSOR_VOLTAGE": "[B4:B5]*5/1023"
+      }
+    },
+    {
+      "pid": "2203C21",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_VCV_DUTY": "B4*100/255"
+      }
+    },
+    {
+      "pid": "2203EA1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_VCV_CURRENT": "[B4:B5]/256"
+      }
+    },
+    {
+      "pid": "2203C31",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "FUEL_PCV_DUTY": "B4*100/255"
+      }
+    },
+    {
+      "pid": "2216E81",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ALT_DUTY": "[B4:B5]*100/32767"
+      }
+    },
+    {
+      "pid": "2203B91",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ENGINE_FAN_D": "[B4:B5]*100/32767"
+      }
+    },
+    {
+      "pid": "2203251",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "AC_PRESSURE": "[B4:B5]"
+      }
+    },
+    {
       "pid": "221E3F1",
       "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
       "parameters": {
         "TRAN_F_TEMP": "[S4:S5]"
+      }
+    },
+    {
+      "pid": "2263101",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "GEAR_SELECTOR": "B4"
+      }
+    },
+    {
+      "pid": "221E191",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TRAN_RATIO_CMD": "[B4:B5]/1000"
+      }
+    },
+    {
+      "pid": "221E141",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TC_SLIP": "[S4:S5]"
+      }
+    },
+    {
+      "pid": "221E2F1",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TRAN_INPUT_RPM": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "221E1B1",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TRAN_OUTPUT_RPM": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "22DD8D1",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "CRANKSHAFT_TORQUE": "[S4:S5]/10"
       }
     },
     {
@@ -183,6 +282,13 @@
       "pid_init": "ATSH726;STCAFCP726,72E;",
       "parameters": {
         "BATT_TEMP": "B4-40"
+      }
+    },
+    {
+      "pid": "2241171",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "FUEL_LEVEL_SENSOR": "[B4:B5]*5000/1023"
       }
     }
   ]

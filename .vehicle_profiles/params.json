@@ -44,6 +44,13 @@
       "max": "1"
     }
   },
+  "AC_PRESSURE": {
+    "description": "Corrected A/C Refrigerant Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
   "AIRBAG": {
     "description": "Airbag H/wire Duty",
     "settings": {
@@ -170,6 +177,13 @@
       "class": "temperature"
     }
   },
+  "CRANKSHAFT_TORQUE": {
+    "description": "Crankshaft Torque",
+    "settings": {
+      "unit": "Nm",
+      "class": "none"
+    }
+  },
   "DIST_MIL": {
     "description": "Distance Traveled with the Malfunction Indicator Lamp On",
     "settings": {
@@ -212,6 +226,13 @@
       "class": "pressure"
     }
   },
+  "DPF_SENSOR_VOLTAGE": {
+    "description": "Diesel Particulate Filter Differential Pressure Sensor Voltage Bank 1",
+    "settings": {
+      "unit": "V",
+      "class": "voltage"
+    }
+  },
   "DPF_SOOT_CLOSED_LOOP": {
     "description": "Diesel Particulate Filter Soot Load (closed loop estimate)",
     "settings": {
@@ -240,6 +261,13 @@
       "class": "none",
       "min": "0",
       "max": "127"
+    }
+  },
+  "ENGINE_FAN_D": {
+    "description": "Engine Cooling Fan Speed Desired",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "ENGINE_LOAD": {
@@ -287,6 +315,20 @@
       "min": "0"
     }
   },
+  "FUEL_LEVEL_SENSOR": {
+    "description": "Fuel Level Sensor A Voltage",
+    "settings": {
+      "unit": "mV",
+      "class": "voltage"
+    }
+  },
+  "FUEL_PCV_DUTY": {
+    "description": "Fuel Pressure Relief Control Valve Duty Cycle",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "FUEL_PRESSURE": {
     "description": "Fuel Pressure",
     "settings": {
@@ -329,10 +371,31 @@
       "class": "temperature"
     }
   },
+  "FUEL_VCV_CURRENT": {
+    "description": "Fuel Volume Control Valve Current Measured",
+    "settings": {
+      "unit": "A",
+      "class": "current"
+    }
+  },
+  "FUEL_VCV_DUTY": {
+    "description": "Fuel Volume Control Valve Duty Cycle",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "GEAR": {
     "description": "Which gear is the car in",
     "settings": {
       "unit": "none",
+      "class": "none"
+    }
+  },
+  "GEAR_SELECTOR": {
+    "description": "Gear Selector Position",
+    "settings": {
+      "unit": "",
       "class": "none"
     }
   },
@@ -2933,6 +2996,13 @@
       "max": "100"
     }
   },
+  "TC_SLIP": {
+    "description": "Measured Torque Converter Slip",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
   "THROTTLE": {
     "description": "throttle position",
     "settings": {
@@ -2961,6 +3031,27 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "TRAN_INPUT_RPM": {
+    "description": "Transmission Input Shaft Speed",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
+  "TRAN_OUTPUT_RPM": {
+    "description": "Actual Transmission Output Shaft Speed",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
+  "TRAN_RATIO_CMD": {
+    "description": "Commanded Transmission Gear Ratio",
+    "settings": {
+      "unit": "",
+      "class": "none"
     }
   },
   "TYRE_P_FL": {
@@ -3028,6 +3119,20 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "VGT_POS": {
+    "description": "Variable Geometry Turbo A Position",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
+  "VGT_POS_CMD": {
+    "description": "Commanded Variable Geometry Turbo A Position",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "WASTEGATE": {
