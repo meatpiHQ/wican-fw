@@ -1,4 +1,11 @@
 {
+  "ACCEL_PEDAL": {
+    "description": "Accelerator Pedal Position D",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "AC_COMP": {
     "description": "AC Compressor (ON/OFF)",
     "settings": {
@@ -37,6 +44,13 @@
       "max": "1"
     }
   },
+  "AC_PRESSURE": {
+    "description": "Corrected A/C Refrigerant Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
   "AIRBAG": {
     "description": "Airbag H/wire Duty",
     "settings": {
@@ -51,6 +65,15 @@
     "settings": {
       "unit": "%",
       "class": "none"
+    }
+  },
+  "BARO_PRESSURE": {
+    "description": "Barometric Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure",
+      "min": "0",
+      "max": "255"
     }
   },
   "BATT_CAPACITY": {
@@ -84,6 +107,20 @@
       "class": "battery",
       "min": "0",
       "max": "840"
+    }
+  },
+  "CAT_TEMP_B1S1": {
+    "description": "Catalyst Temperature Bank 1 Sensor 1",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "CAT_TEMP_B1S2": {
+    "description": "Catalyst Temperature Bank 1 Sensor 2",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
     }
   },
   "CHARGER_CONNECTED": {
@@ -140,6 +177,13 @@
       "class": "temperature"
     }
   },
+  "CRANKSHAFT_TORQUE": {
+    "description": "Crankshaft Torque",
+    "settings": {
+      "unit": "Nm",
+      "class": "none"
+    }
+  },
   "DIST_MIL": {
     "description": "Distance Traveled with the Malfunction Indicator Lamp On",
     "settings": {
@@ -175,6 +219,34 @@
       "max": "10100"
     }
   },
+  "DPF_DIFF_PRESSURE": {
+    "description": "Diesel Particulate Filter Differential Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
+  "DPF_SENSOR_VOLTAGE": {
+    "description": "Diesel Particulate Filter Differential Pressure Sensor Voltage Bank 1",
+    "settings": {
+      "unit": "V",
+      "class": "voltage"
+    }
+  },
+  "DPF_SOOT_CLOSED_LOOP": {
+    "description": "Diesel Particulate Filter Soot Load (closed loop estimate)",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
+  "DPF_SOOT_OPEN_LOOP": {
+    "description": "Diesel Particulate Filter Soot Load (open loop estimate)",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "DRIVE_MODE": {
     "description": "Drive Mode",
     "settings": {
@@ -189,6 +261,13 @@
       "class": "none",
       "min": "0",
       "max": "127"
+    }
+  },
+  "ENGINE_FAN_D": {
+    "description": "Engine Cooling Fan Speed Desired",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "ENGINE_LOAD": {
@@ -236,6 +315,20 @@
       "min": "0"
     }
   },
+  "FUEL_LEVEL_SENSOR": {
+    "description": "Fuel Level Sensor A Voltage",
+    "settings": {
+      "unit": "mV",
+      "class": "voltage"
+    }
+  },
+  "FUEL_PCV_DUTY": {
+    "description": "Fuel Pressure Relief Control Valve Duty Cycle",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "FUEL_PRESSURE": {
     "description": "Fuel Pressure",
     "settings": {
@@ -271,10 +364,38 @@
       "class": "none"
     }
   },
+  "FUEL_TEMP": {
+    "description": "Fuel Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "FUEL_VCV_CURRENT": {
+    "description": "Fuel Volume Control Valve Current Measured",
+    "settings": {
+      "unit": "A",
+      "class": "current"
+    }
+  },
+  "FUEL_VCV_DUTY": {
+    "description": "Fuel Volume Control Valve Duty Cycle",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "GEAR": {
     "description": "Which gear is the car in",
     "settings": {
       "unit": "none",
+      "class": "none"
+    }
+  },
+  "GEAR_SELECTOR": {
+    "description": "Gear Selector Position",
+    "settings": {
+      "unit": "",
       "class": "none"
     }
   },
@@ -2598,6 +2719,13 @@
       "class": "none"
     }
   },
+  "MANIFOLD_PRESSURE": {
+    "description": "Intake Manifold Absolute Pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure"
+    }
+  },
   "MIL_ON": {
     "description": "Malfunction Indicator Lamp (check engine) on",
     "settings": {
@@ -2605,6 +2733,15 @@
       "class": "none",
       "min": "0",
       "max": "1"
+    }
+  },
+  "MODULE_VOLTAGE": {
+    "description": "Control Module Voltage",
+    "settings": {
+      "unit": "V",
+      "class": "voltage",
+      "min": "0",
+      "max": "65"
     }
   },
   "OCTANE_RATIO_L": {
@@ -2859,6 +2996,13 @@
       "max": "100"
     }
   },
+  "TC_SLIP": {
+    "description": "Measured Torque Converter Slip",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
   "THROTTLE": {
     "description": "throttle position",
     "settings": {
@@ -2887,6 +3031,27 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "TRAN_INPUT_RPM": {
+    "description": "Transmission Input Shaft Speed",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
+  "TRAN_OUTPUT_RPM": {
+    "description": "Actual Transmission Output Shaft Speed",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
+  "TRAN_RATIO_CMD": {
+    "description": "Commanded Transmission Gear Ratio",
+    "settings": {
+      "unit": "",
+      "class": "none"
     }
   },
   "TYRE_P_FL": {
@@ -2954,6 +3119,20 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "VGT_POS": {
+    "description": "Variable Geometry Turbo A Position",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
+  "VGT_POS_CMD": {
+    "description": "Commanded Variable Geometry Turbo A Position",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "WASTEGATE": {
