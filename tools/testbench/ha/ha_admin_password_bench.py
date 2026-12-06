@@ -15,9 +15,10 @@ that against a real Home Assistant on rpi001 and the bench WiCAN PRO:
   p0  the rig: the device has the token routes and asks for no password, the
       Home Assistant is up (started here when it is not, with `--integration`
       on a copy of the integration under test), no entry for this device
-  p1  the device: the admin password on (the bench's own), the logger as JSON
-      lines with every sample, one custom AutoPID row (EngineRPM, 010C), the
-      console's WebSocket; one planned restart
+  p1  the device: the admin password set by its route (the bench's own; it
+      is no setting since 6.0.0-beta.18) and "Require a password" on, the
+      logger as JSON lines with every sample, one custom AutoPID row
+      (EngineRPM, 010C), the console's WebSocket; one planned restart
   p2  adding the device with the password on: the config flow asks for the
       password (step `auth`), a wrong one is refused in the form, the right
       one creates the entry; the device lists a token named `Home Assistant
@@ -37,8 +38,10 @@ that against a real Home Assistant on rpi001 and the bench WiCAN PRO:
       hours back, exact in the recorder)
   p5  removing the entry gives the token back and clears the webhook
   p6  restore: the device's table, webhook and settings as found (the
-      password off, one planned restart), no token and no log file of the
-      run left, no unexpected reset, no E line; the run's statistics deleted,
+      password removed and off, one planned restart), no token and no log file of the
+      run left (the clock journal included, when the card had none as found:
+      the logger makes one when this run switches it on), no unexpected
+      reset, no E line; the run's statistics deleted,
       the Home Assistant stopped when this run started it and its installed
       integration back in place
 
@@ -49,8 +52,8 @@ Needs: the DUT on the bench AP through rpi001 (the tunnel), the ECU simulator
 answering 010C, a Home Assistant on rpi001 (`--ha-install fresh`, the 2026.11
 one, or `bench`). Two planned restarts, about 8 minutes. If the run dies with
 the password on: the password is `bench-auth-2026` (any user name) and
-`python tools/testbench/wifi/http_auth_bench.py --restore-only` switches it
-off. Verdict line: HA PASSWORD PASS / FAIL.
+`python tools/testbench/wifi/http_auth_bench.py --restore-only` removes it
+and switches the gate off. Verdict line: HA PASSWORD PASS / FAIL.
 """
 import argparse
 import io
@@ -171,21 +174,10 @@ def wait_for(fn, secs, gap=3):
     return val
 
 
-def past_the_hour_edge(dut):
-    """Not across the top of an hour: the integration's follow-up for the
-    hour in progress is booked 90 s past it, and a pull in the middle of a
-    seeding would import half a series."""
-    into = dut.now_s() % 3600
-    if into >= 3480 or into <= 150:
-        wait = (3600 - into if into >= 3480 else 0) + 160 - (into if into <= 150 else 0)
-        log(f"{into // 60:02d}:{into % 60:02d} into the hour: waiting {wait} s for the top of the hour to pass")
-        time.sleep(wait)
-
-
 def seed_and_catch_up(leg, dut, ha, entry_id, entity, button, hours_back):
     """1200 rows `hours_back` hours ago, the button, and the hour in the
     recorder. Returns the expected buckets."""
-    past_the_hour_edge(dut)
+    hb.past_the_hour_edge(dut)
     now = dut.now_s()
     t0_s = (now // 3600) * 3600 - hours_back * 3600 + 300
     w0 = dut.get("/api/logger").get("written", 0)
@@ -252,6 +244,7 @@ def main():
     dut = Dut(args.dut)
     t_start = time.time()
     found, saved_cfg, reg_before, files_before = {}, None, None, None
+    journal_before = None
     unexpected0, ring0 = None, []
     ha, entry_id, entity = None, None, None
     started_ha = swapped = False
@@ -338,6 +331,7 @@ def main():
         code, reg_before = dut.api("/api/webhook")
         reg_before = reg_before if code == 200 and isinstance(reg_before, dict) else {}
         files_before = dut.log_files()
+        journal_before = dut.has_journal()
         dl = dict(found["data_logger"])
         dl.update({"enabled": True, "format": "jsonl", "autopid_log": "all"})
         dut.put_settings("data_logger", dl)
@@ -354,8 +348,13 @@ def main():
             brm.setdefault("bridges", []).append(
                 {"name": "br_cli_ws", "a": "cli", "b": "ws_cli", "translator": "raw", "enabled": True})
             dut.put_settings("bridge_manager", brm)
+        # the password is no setting (since 6.0.0-beta.18): it is set by its route, on the open device,
+        # and the switch goes on with the restart below
+        code, r = dut.api("/api/auth/password", "POST", {"new": BENCH_PW})
+        check("[p1] the admin password is set by its route", code == 200 and isinstance(r, dict) and r.get("password_set") is True,
+              f"{code} {str(r)[:80]}")
         hsm = dict(found["http_server_manager"])
-        hsm.update({"auth_enabled": True, "auth_password": BENCH_PW})
+        hsm.update({"auth_enabled": True})
         dut.put_settings("http_server_manager", hsm)
         dut.secret = BENCH_PW           # an open device ignores it; after the restart it is asked for
         check("[p1] the settings staged, submit and the planned restart", dut.submit_and_wait())
@@ -443,6 +442,17 @@ def main():
         # ---- p3 the catch-up with the password on ---------------------------------------------
         print("== p3 the history catch-up with the password on")
         uses0 = next((t.get("uses", 0) for t in dut.tokens() or [] if t.get("name") == ha_name), 0)
+        # The recorder makes an hour for this sensor by itself from live states
+        # (an earlier run's, or another stage's on the same Home Assistant), and
+        # the catch-up imports nothing older than the newest hour it finds
+        # there: the seeded hours start from a sensor without any.
+        hb.past_the_hour_edge(dut)
+        stale = sorted(ha.statistics(entity, dut.now_s() - 24 * 3600))
+        ha.ws_call({"type": "recorder/clear_statistics", "statistic_ids": [entity]})
+        if stale:
+            gone = wait_for(lambda: not ha.statistics(entity, dut.now_s() - 24 * 3600), 30)
+            check("[p3] the hours the recorder held for this sensor from before the run are deleted first", bool(gone),
+                  json.dumps([time.strftime("%H:%M", time.gmtime(h)) + "Z" for h in stale]))
         exp3 = seed_and_catch_up("p3", dut, ha, entry_id, entity, button, 3)
         uses1 = next((t.get("uses", 0) for t in dut.tokens() or [] if t.get("name") == ha_name), 0)
         check("[p3] the reads went on the token (its uses on the device grew)", uses1 > uses0, f"{uses0} -> {uses1}")
@@ -542,6 +552,10 @@ def main():
                 elif dut.get("/api/webhook").get("url"):
                     code, _ = dut.api("/api/webhook", "DELETE")
                     log(f"the webhook registration deleted (none was there before): {code}")
+            if dut.secret:
+                # the password leaves the device by its route: the device is open from then on
+                code, r = dut.api("/api/auth/password", "POST", {"current": dut.secret, "new": ""})
+                log(f"the admin password removed: {code} {str(r)[:80]}")
             changed = False
             for name in SETTINGS:
                 if name in found and found[name] != dut.settings(name):
@@ -551,7 +565,10 @@ def main():
                 check("[p6] the settings as found (the password off) and the planned restart", dut.submit_and_wait())
             if found:
                 code_open, _ = hb.http(dut.base + "/api/status")
-                check("[p6] the device asks for no password again", code_open == 200, str(code_open))
+                _, state = hb.http(dut.base + "/api/auth/state")
+                check("[p6] the device asks for no password again and stores none",
+                      code_open == 200 and isinstance(state, dict) and state.get("password_set") is False,
+                      f"{code_open} {str(state)[:80]}")
                 check("[p6] no token is left on the device", dut.tokens() == [], json.dumps(dut.tokens()))
             if files_before is not None:
                 gone = 0
@@ -560,6 +577,11 @@ def main():
                         code, _ = dut.api("/api/fs/file?path=" + urllib.parse.quote("/sd/logs/" + name), "DELETE")
                         gone += code in (200, 204)
                 log(f"{gone} log file(s) of this run deleted from the card")
+                # the logger is off again here (the settings as found, the restart behind them)
+                code = dut.remove_journal_made_here(journal_before)
+                if code is not None:
+                    check("[p6] the clock journal the logger made in this run on a card without one is removed",
+                          code == 200 and dut.has_journal() is False, f"HTTP {code}")
             if unexpected0 is not None:
                 hist1 = dut.get("/api/restart/history")
                 check("[p6] no unexpected reset", hist1.get("unexpected_resets", 0) == unexpected0,

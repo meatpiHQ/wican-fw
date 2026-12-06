@@ -1,0 +1,201 @@
+# What the vulnerability check of a release found, and why it does or does not
+# affect the firmware. Read by tools/sbom.py at every release and by Espressif's
+# esp-idf-sbom, whose file format this is. Three kinds of entry:
+#
+#   CVE-...:                  NOT AFFECTED, for the components named in cpes.
+#     cpes: [...]             The reason is printed in the release's record and
+#     reason: ...             written into its software list.
+#     not_linked: [prefix]    Optional, tools/sbom.py only: the run fails when
+#                             the image links a symbol that starts with this,
+#                             so the reason cannot go stale without a word.
+#
+#   CVE-...:                  OPEN: it affects the firmware, or nobody could
+#     watch: ...              judge it yet. Stays in the record until it is
+#                             fixed or gets a reason.
+#
+#   CVE-...: one line         An entry of ANOTHER PRODUCT that the keyword
+#                             search found by a component's name. It no longer
+#                             shows in the check.
+#
+# A reason states a fact about this firmware. Check it again when the component
+# it names is updated or used in a new way. A component without a name in the
+# database (littlefs) carries its reasons in its own manifest
+# (main/sbom_littlefs.yml, cve-exclude-list).
+
+# ---- cJSON 1.7.19 (managed component espressif/cjson) ---------------------------
+
+CVE-2026-67215:
+  cpes:
+    - cpe: cpe:2.3:a:cjson_project:cjson:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:davegamble:cjson:*:*:*:*:*:*:*:*
+  reason: The JSON Patch code (cJSON_Utils.c) is not in the firmware. Nothing calls cJSONUtils_ApplyPatches.
+  justification: vulnerable_code_not_present
+  not_linked: [cJSONUtils_]
+
+CVE-2026-67217:
+  cpes:
+    - cpe: cpe:2.3:a:cjson_project:cjson:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:davegamble:cjson:*:*:*:*:*:*:*:*
+  reason: The JSON Patch code (cJSON_Utils.c) is not in the firmware. Nothing calls cJSONUtils_ApplyPatches.
+  justification: vulnerable_code_not_present
+  not_linked: [cJSONUtils_]
+
+CVE-2026-29036:
+  cpes:
+    - cpe: cpe:2.3:a:cjson_project:cjson:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:davegamble:cjson:*:*:*:*:*:*:*:*
+  reason: The JSON Patch code (cJSON_Utils.c, decode_pointer_inplace) is not in the firmware.
+  justification: vulnerable_code_not_present
+  not_linked: [cJSONUtils_]
+
+CVE-2026-16554:
+  cpes:
+    - cpe: cpe:2.3:a:cjson_project:cjson:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:davegamble:cjson:*:*:*:*:*:*:*:*
+  reason: Needs one JSON string of about 859 million control characters. The unit has 8 MB of RAM, so a string of that size cannot exist on it.
+  justification: vulnerable_code_cannot_be_controlled_by_adversary
+
+CVE-2026-67216:
+  cpes:
+    - cpe: cpe:2.3:a:cjson_project:cjson:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:davegamble:cjson:*:*:*:*:*:*:*:*
+  reason: cJSON_Compare is not in the firmware since 6.0.0-beta.18. It affected the firmware up to 6.0.0-beta.17 (settings documents, the push to Home Assistant). The firmware compares with a walk of its own (settings_manager_json_equal) and reads at most 24 levels of nesting.
+  justification: vulnerable_code_not_present
+  not_linked: [cJSON_Compare]
+
+# ---- Berry 1.1.0 (vendored, components/berry) -------------------------------------
+
+CVE-2026-3285:
+  cpes:
+    - cpe: cpe:2.3:a:berry-lang:berry:*:*:*:*:*:*:*:*
+  reason: The fix (berry commit 7149c59a) is in the vendored source. scan_string in be_lexer.c stops at the end of the input after a backslash.
+  justification: vulnerable_code_not_present
+
+# ---- SQLite 3.54.1 (vendored, components/sqlite3: the library only) ---------------
+
+CVE-2026-119586:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The command-line shell and its .recover command are not in the firmware. Only the library (sqlite3.c) is built.
+  justification: vulnerable_code_not_present
+
+CVE-2025-71316:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: sqldiff.exe is a Windows command-line tool of the SQLite project. The firmware builds the library only.
+  justification: vulnerable_code_not_present
+
+CVE-2026-50813:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The session extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3changeset, sqlite3session]
+
+CVE-2026-50812:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The session extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3changeset, sqlite3session]
+
+# ---- ESP-IDF 6.1 and the components it ships ----------------------------------------
+
+CVE-2026-113780:
+  cpes:
+    - cpe: cpe:2.3:a:espressif:esp-idf:*:*:*:*:*:*:*:*
+  reason: The trusted execution environment (ESP-TEE) exists on the chips ESP32-C5, C6, C61 and H2. The firmware runs on an ESP32-S3 and builds no TEE.
+  justification: vulnerable_code_not_present
+  not_linked: [esp_tee]
+
+CVE-2026-64860:
+  cpes:
+    - cpe: cpe:2.3:a:espressif:esp-idf:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:o:amazon:freertos:*:*:*:*:*:*:*:*
+  reason: Fixed in the mDNS component 1.11.2. The firmware builds 1.11.3 (dependencies.lock).
+  justification: vulnerable_code_not_present
+
+CVE-2026-109587:
+  cpes:
+    - cpe: cpe:2.3:o:amazon:freertos:*:*:*:*:*:*:*:*
+  reason: The Arm Cortex-R82 port of FreeRTOS-Kernel V11.3. The firmware runs Espressif's Xtensa port of 10.5.1.
+  justification: vulnerable_code_not_present
+
+CVE-2026-109588:
+  cpes:
+    - cpe: cpe:2.3:o:amazon:freertos:*:*:*:*:*:*:*:*
+  reason: The Arm Cortex-R82 port of FreeRTOS-Kernel V11.3. The firmware runs Espressif's Xtensa port of 10.5.1.
+  justification: vulnerable_code_not_present
+
+CVE-2026-119086:
+  cpes:
+    - cpe: cpe:2.3:o:amazon:freertos:*:*:*:*:*:*:*:*
+  reason: Only ports with memory protection (MPU) system calls. The ESP32-S3 port has none, every task runs privileged.
+  justification: vulnerable_code_not_present
+
+CVE-2026-112062:
+  cpes:
+    - cpe: cpe:2.3:a:lwip_project:lwip:*:*:*:*:*:*:*:*
+  reason: lwIP's own mDNS responder (src/apps/mdns) is not built. The firmware uses the separate espressif/mdns component.
+  justification: vulnerable_code_not_present
+  not_linked: [mdns_resp_, mdns_handle_response]
+
+CVE-2026-73064:
+  cpes:
+    - cpe: cpe:2.3:a:arm:mbed_tls:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:trustedfirmware:mbed_tls:*:*:*:*:*:*:*:*
+  reason: Affects TLS 1.3 servers only. The firmware is a TLS client only, nothing in it opens a TLS server session.
+  justification: vulnerable_code_not_in_execute_path
+  not_linked: [esp_tls_server_session, httpd_ssl_]
+
+CVE-2026-25832:
+  watch: Affects the firmware as built, Mbed TLS 4.1.0 with the TLS 1.3 client (fixed in 4.1.2). Low severity (3.7). Goes away with the ESP-IDF update that carries Mbed TLS 4.1.2 or newer.
+
+CVE-2026-137307:
+  cpes:
+    - cpe: cpe:2.3:a:w1.fi:wpa_supplicant:*:*:*:*:*:*:*:*
+  reason: Only with the wolfSSL backend and EAP-FAST. The firmware's supplicant uses Mbed TLS and the image holds no EAP-FAST code.
+  justification: vulnerable_code_not_present
+  not_linked: [tls_sess_sec_cb, eap_fast]
+
+CVE-2026-78807:
+  watch: Not judged yet. The entry names the PMKSA selection in wpa.c and gives no more; the supplicant is Espressif's port. Waits for Espressif's assessment or the database's analysis.
+
+# ---- entries of other products, found by the keyword "esp32" ----------------------
+
+CVE-2026-105416: Zephyr's UART driver for the ESP32 (drivers/serial/uart_esp32.c), not ESP-IDF's.
+
+# ---- entries of other products, found by the keyword "sqlite" ---------------------
+
+CVE-2026-105845: Another product (Payload, a content management system).
+CVE-2025-14815: Another product (Mitsubishi Electric GENESIS64 and ICONICS).
+CVE-2026-77296: Another product (MyMangaDB).
+CVE-2026-77295: Another product (MyMangaDB).
+CVE-2026-53995: Another product (MLflow).
+CVE-2026-91934: Another product (Flowise).
+CVE-2026-134167: Another product (devpi-web).
+CVE-2026-109347: Another product (Adminer).
+CVE-2026-130008: Another product (sqlite-mcp).
+CVE-2026-102650: Another product (Nuxt Content).
+CVE-2026-142190: Another product (Knex).
+CVE-2026-61570: Another product (MPXJ).
+CVE-2026-126321: Another product (Dockhand).
+CVE-2026-129166: Another product (Keep).
+CVE-2026-77875: Another product (a phone app that hides files behind a calculator).
+CVE-2026-115883: Another product (LangGraph checkpoint savers).
+CVE-2026-71433: Another product (LangGraph checkpoint savers).
+CVE-2026-67433: Another product (Linuxfabrik monitoring plugins).
+CVE-2026-73651: Another product (TypeORM).
+CVE-2025-41771: Another product (an industrial controller's web interface).
+CVE-2026-112910: Another product (filelock for Python).
+CVE-2026-112913: Another product (filelock for Python).
+CVE-2026-133116: Another product (Termix).
+CVE-2026-142643: Another product (Laravel).
+CVE-2026-58041: Another product (Node.js, its node:sqlite module).
+CVE-2026-126302: Another product (NLTK).
+CVE-2026-128084: Another product (the sqlite3 bindings for Ruby).
+CVE-2026-54619: Another product (the sqlite3 bindings for Ruby).
+CVE-2026-54620: Another product (the sqlite3 bindings for Ruby).
+CVE-2026-47362: Another product (the Datadog app for Android).
+CVE-2026-126074: Another product (Active Storage of Ruby on Rails).
+CVE-2026-51936: Another product (SQLCipher).

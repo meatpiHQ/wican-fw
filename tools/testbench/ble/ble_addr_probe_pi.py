@@ -36,6 +36,7 @@ and the Pi bonded again (the pair leg re-bonds).
 import argparse
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -45,6 +46,9 @@ import urllib.request
 from bleak import BleakClient, BleakScanner
 
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2, UUID_MANUFACTURER
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 
 
 def sh(cmd):
@@ -256,7 +260,10 @@ async def run(a):
     ble_before = api(ip, "/api/settings/ble_manager")
     for k in ("degraded", "pending_reboot"):
         ble_before.pop(k, None)
-    passkey = int(ble_before.get("passkey", 123456))
+    # the passkey as the unit holds it (the settings answer hides it since 2026-12-03)
+    as_stored(ble_before, "ble_manager", lambda: api(ip, "/api/settings/backup"))
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
+    passkey = bench_passkey(ble_before)
     bridges = api(ip, "/api/settings/bridge_manager").get("bridges", [])
     result("dut_ble_bridges", [b["name"] for b in bridges if "ble" in (b.get("a"), b.get("b"))])
 
@@ -267,9 +274,13 @@ async def run(a):
             sh(f"bluetoothctl remove {mac}")
             print(f"  removed the Pi's bond {mac}", flush=True)
 
-    if not ble_before.get("enabled"):
-        ble = dict(ble_before)
+    # the probe pairs in every cycle: no pairing window for the run (2026-12-05), also on a unit
+    # that has Bluetooth on as found
+    changed = not ble_before.get("enabled") or bool(ble_before.get("pairing_window_min"))
+    if changed:
+        ble = no_pairing_window(dict(ble_before))
         ble["enabled"] = True
+        ble["passkey"] = passkey
         r = api(ip, "/api/settings/ble_manager", "PUT", ble)
         print(f"  Bluetooth on: {r}", flush=True)
         if not submit(ip):
@@ -304,7 +315,7 @@ async def run(a):
 
         await paired_leg(addr, passkey)
     finally:
-        if not ble_before.get("enabled"):
+        if changed:
             # the STA may be suspended for a moment after the BLE session
             wait_dut(ip, 120)
             r = api(ip, "/api/settings/ble_manager", "PUT", ble_before)

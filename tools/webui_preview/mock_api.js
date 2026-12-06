@@ -14,7 +14,9 @@
   if ((window.__mockPreset || {}).wifi) ov("wifi_manager", window.__mockPreset.wifi);
   ov("ble_manager", { enabled: false });
   /* a probe's own Bluetooth values, e.g. { enabled: true, ble_ram_profile: "lean" } (2026-10-31) */
-  if ((window.__mockPreset || {}).ble) ov("ble_manager", window.__mockPreset.ble);
+  /* a preset that switches Bluetooth on stands for a device that runs it, which holds a passkey of its owner's
+     (2026-12-04: the device refuses the factory one); a probe of a device from before that rule names 123456 */
+  if ((window.__mockPreset || {}).ble) ov("ble_manager", { ...(window.__mockPreset.ble.enabled ? { passkey: 421337 } : {}), ...window.__mockPreset.ble });
   ov("mqtt_manager", { enabled: true, broker: "mqtt://10.42.0.1:1883", topic_prefix: "wican" });
   /* a probe's own MQTT values, e.g. { enabled: false } (2026-11-03, the Status row) */
   if ((window.__mockPreset || {}).mqtt) ov("mqtt_manager", window.__mockPreset.mqtt);
@@ -246,6 +248,76 @@
     appTokenLists: 0,
     appTokenDeletes: [],
     appTokenRefuse: null,
+    /* the security log (2026-12-04): securityLog = the records that
+       GET /api/security/log gives, newest first (a probe presets
+       __mockPreset.securityLog; null = a firmware without the route, 404),
+       securityLogReads keeps the query of every read as it was sent */
+    securityLog: (window.__mockPreset || {}).securityLog !== undefined ? window.__mockPreset.securityLog : [
+      { seq: 7, class: "data", event: "data_read", via: "http", who: "192.168.80.2", detail: "dl_1796371200.db", time: 1796375100, iso: "2026-12-04T09:05:00Z", boot: 2, uptime_s: 522, count: 1, span_s: 0 },
+      { seq: 6, class: "data", event: "data_read", via: "http", who: "192.168.80.30", detail: "export", time: 1796375000, iso: "2026-12-04T09:03:20Z", boot: 2, uptime_s: 422, count: 37, span_s: 74 },
+      { seq: 5, class: "access", event: "login", via: "http", who: "192.168.80.2", detail: "", time: 1796374990, iso: "2026-12-04T09:03:10Z", boot: 2, uptime_s: 412, count: 1, span_s: 0 },
+      { seq: 4, class: "access", event: "login_failed", via: "http", who: "192.168.80.2", detail: "", time: 1796374950, iso: "2026-12-04T09:02:30Z", boot: 2, uptime_s: 372, count: 2, span_s: 9 },
+      { seq: 3, class: "change", event: "settings", via: "http", who: "192.168.80.2", detail: "wifi_manager", time: 1796371200, iso: "2026-12-04T08:00:00Z", boot: 1, uptime_s: 95, count: 1, span_s: 0 },
+      { seq: 2, class: "change", event: "password", via: "http", who: "192.168.80.2", detail: "set", time: 0, iso: "", boot: 1, uptime_s: 61, count: 1, span_s: 0 },
+      { seq: 1, class: "change", event: "factory_reset", via: "button", who: "", detail: "", time: 0, iso: "", boot: 1, uptime_s: 3, count: 1, span_s: 0 }],
+    securityLogReads: [],
+    /* the address the mock's own browser has in the log (a probe presets __mockPreset.securityLogYou) */
+    securityLogYou: (window.__mockPreset || {}).securityLogYou !== undefined ? window.__mockPreset.securityLogYou : "192.168.80.2",
+    /* the admin password (2026-12-04): what the device knows. A probe presets
+       __mockPreset.auth = {required, password, session, mandatory}:
+       `required` is the setting "Require a password", `password` the one
+       stored (null = none), `session` whether this browser has logged in,
+       `mandatory` a firmware that makes the password mandatory (a stored one
+       is asked for whatever the switch says and cannot be removed; while
+       none is stored only the first password can be set). The page reloads itself
+       after a login and a logout, so `session` is kept in sessionStorage and
+       outlives the reload as the device's cookie would. null = a firmware
+       without the routes (404). authPosts keeps every POST to /api/auth/*
+       (path and body), authGated counts the requests refused with 401. */
+    auth: (() => {
+      const p = (window.__mockPreset || {}).auth;
+      if (p === null) return null;
+      const a = Object.assign({ required: false, password: null, session: false, fails: 0, mandatory: false }, p || {});
+      try { const kept = sessionStorage.getItem("mockAuth"); if (kept) Object.assign(a, JSON.parse(kept)); } catch { /* no storage */ }
+      return a;
+    })(),
+    authPosts: [],
+    authGated: 0,
+    /* HTTPS (2026-12-05): what GET /api/auth/state says about the second
+       server. A probe presets __mockPreset.https with the members it wants
+       otherwise ({enabled, running, port, secure, plain_http, fingerprint,
+       not_after}); null = a firmware without it (no `https` in the answer).
+       `sent_on: true` is a unit that sends a request in clear on to https
+       (the setting "Plain http from the home network"): a fetch then fails,
+       as it does in a browser (a page in clear may not follow to another
+       scheme), and one that asks not to follow gets the opaque redirect.
+       sentOnAsks counts the requests such a unit was asked, manualAsks the
+       requests that asked not to follow (whatever the unit is). */
+    https: (() => {
+      const p = (window.__mockPreset || {}).https;
+      if (p === null) return null;
+      return Object.assign({ enabled: true, running: true, port: 443, secure: false, plain_http: "serve",
+        fingerprint: "3A:7F:0C:91:E4:5B:D2:68:1F:A0:47:C3:9E:25:B6:0D:F8:72:4A:E1:5C:93:0B:D7:6E:14:A9:CF:38:82:5D:F0",
+        not_after: "2049-12-31", sent_on: false }, p || {});
+    })(),
+    sentOnAsks: 0,
+    manualAsks: 0,
+    /* the factory default mode's setup window (2026-12-04): a probe presets
+       __mockPreset.setup = {phase, left_s, admin_set, error} for a device
+       that is not set up (absent = a device in normal use). While it is
+       there the mock answers as the window does: the state says `setup`,
+       /api/setup/* works, every other route is 403. The probe stands in for
+       the button: it sets setup.phase = "stored" (the press), or
+       __mockState.offline (the restart). setupPosts keeps every body sent to
+       POST /api/setup/passwords, setupGated counts the 403s, setupReads the
+       reads of the state. */
+    setup: (() => {
+      const p = (window.__mockPreset || {}).setup;
+      return p ? Object.assign({ phase: "open", left_s: 180, admin_set: false, error: "" }, p) : null;
+    })(),
+    setupPosts: [],
+    setupGated: 0,
+    setupReads: 0,
     /* the connection test (2026-10-06, POST/GET /api/wifi/try): tryResult =
        connected | password | not_found | refused | no_ip | timeout, the
        answer after tryDelayMs; tryMode "ap" refuses the POST (no station
@@ -420,6 +492,16 @@
         stats: { rx_frames: 0, rx_data: 0, rx_tp_cm: 0, rx_tp_dt: 0, rx_diag: 0, rx_foreign: 0, queue_drops: 0, messages: 0, not_kept: 0, evicted: 0, long_evicted: 0, entries: 0, entries_max: 384, sources: 0, tp_open: 0, tp_max: 8 },
         tp: { started: 0, completed: 0, seq_errors: 0, timeouts: 0, aborted: 0, replaced: 0, open: 0, no_session: 0, orphan_dt: 0, bad_cm: 0 } });
 
+  /* the Bluetooth pairing window (2026-12-05), for /api/ble and /api/ble/pairing: how long an opening lasts,
+     and the state (read once from __mockBle.pairing; a probe empties __mockState.blePairingNow to set another) */
+  const bleWindow = (b, g) => g.window_s !== undefined ? g.window_s
+    : (b.bonding === false ? 0 : (b.pairing_window_min === undefined ? 5 : Number(b.pairing_window_min) || 0) * 60);
+  const blePairing = (b, g) => { if (!state.blePairingNow) { const f = g.pairing || {};
+      state.blePairingNow = { open: !!f.open, until: f.left_s ? Date.now() + f.left_s * 1000 : 0 }; }
+    return state.blePairingNow; };
+  /* the `https` member of the auth state: absent on a firmware without it */
+  const httpsDoc = () => { if (!state.https) return {};
+    const { sent_on, ...doc } = state.https; return { https: doc }; };
   const J = (o, status = 200) => ({
     ok: status < 300, status,
     headers: { get: (k) => (k.toLowerCase() === "content-type" ? "application/json" : null) },
@@ -529,6 +611,12 @@
     else if (sc === "rolled_back") { offer("6.1.0-alfa.2", "none"); if (!state.fwLast) state.fwLast = { id: 6, target: "self", from: FW_INSTALLED, to: "6.1.0-alfa.2", state: "rolled_back", by: "app", error: "", time: 1784400100 }; }
     else if (sc === "yanked") { self.yank_reason = "boot loop on units with a card inserted"; offer("6.1.0-alfa.0", "none"); }
     else if (sc === "no_manifest") { self.reason = "no_manifest"; }
+    /* the stored release list address is plain http (2026-12-04): kept, not
+       used; every check ends not_https and the reason says the same */
+    else if (sc === "not_https") { self.reason = "not_https"; base.last_check = { time: 1784400000, ok: false, error: "not_https", etag_hit: false, age_s: 60, next_in_s: 1740, count: 1 }; }
+    /* a download refused for its signature (2026-12-04): the job ends failed
+       with the code bad_signature and the session's sentence as its detail */
+    else if (sc === "bad_signature") { offer("6.1.0-alfa.2", "none"); if (!state.fwJob) state.fwJob = { id: 9, active: false, target: "self", version: "6.1.0-alfa.2", state: "failed", received: 4440064, total: 4440064, pct: 100, attempt: 1, error: "bad_signature", detail: "this firmware's signature is not valid", elapsed_s: 41 }; }
     base.job = state.fwJob;          /* the scene may have set them above */
     base.last_result = state.fwLast;
     return base;
@@ -586,9 +674,31 @@
       pending: cur.pending_profile === true, cars: state.vehicles.vehicles.length } : undefined;
   };
 
+  /* the image's signature (2026-12-04, item D1): __mockPreset.ota =
+     {signing, developer, file}. `signing`: the firmware names a key and
+     judges every upload. `developer`: the owner's developer mode (the
+     fw_update setting, applied at boot). `file`: what the uploaded file
+     carries, "trusted", "none", "unknown_key" or "damaged" (default none).
+     Without the preset the mock is a firmware that checks nothing. */
+  const otaPreset = () => (window.__mockPreset || {}).ota || {};
+  const otaUnsignedOk = () => !otaPreset().signing || otaPreset().developer === true;
+  state.otaUploads = [];
+  const OTA_WHY = { none: "this firmware is not signed", unknown_key: "this firmware is not signed by MeatPi",
+    damaged: "this firmware's signature is not valid" };
+
   const FIXED = {
     "/api/sdcard": () => J(sdDoc()),
     "/api/fw_update": () => J(fwStatus()),
+    "/api/ota/status": () => J({ state: "idle", received: 0, total: 0, error: "", partition: "ota_1", project_name: "", version: "",
+      source: "upload", signing: otaPreset().signing === true, unsigned_ok: otaUnsignedOk(),
+      signature: otaPreset().signing ? (state.otaUploads.length ? state.otaUploads[state.otaUploads.length - 1] : "unchecked") : "" }),
+    "/api/ota/upload": (full, method) => {
+      if (method !== "POST") return J({ error: "method" }, 405);
+      const file = otaPreset().file || "none";
+      state.otaUploads.push(otaPreset().signing ? file : "");
+      if (otaPreset().signing && file !== "trusted" && !otaUnsignedOk()) return J({ error: OTA_WHY[file], signature: file }, 403);
+      return J({ ok: true, received: 4435968, partition: "ota_1", reboot: true });
+    },
     "/api/status": () => J({
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
@@ -598,7 +708,7 @@
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
       temp_c: 38.4,
-      health: { log_errors: 0, log_warnings: 7,
+      health: { log_errors: 0, log_warnings: 7, log_muted: 0,
         flash: { writes: 0, write_bytes: 0, erases: 0, erase_bytes: 0 },
         caps: { settings: { used: 34, cap: 40 }, cmdline: { used: 34, cap: 48 }, bridge_ep: { used: 14, cap: 24 } },
         faults: (S.__faults || (window.__mockPreset || {}).faults || [0]).length },
@@ -613,6 +723,28 @@
       state.appTokenLists++;
       if (state.appTokens === null) return J({ error: "mock: no such route" }, 404);
       return J({ auth_enabled: !!(S.http_server_manager && S.http_server_manager.values.auth_enabled), cap: 8, tokens: state.appTokens });
+    },
+    /* the security log (2026-12-04): read only, as security_log_http.c
+       answers: the three classes newest first (data since 2026-12-05),
+       ?class= one of them, ?limit= the newest N, the counts always of
+       everything the device holds */
+    "/api/security/log": (full, method) => {
+      if (state.securityLog === null) return J({ error: "mock: no such route" }, 404);
+      if (method !== "GET") return J({ error: "method not allowed" }, 405);
+      const query = (full || "").split("?")[1] || "", q = new URLSearchParams(query);
+      state.securityLogReads.push(query);
+      const cls = q.get("class"), lim = parseInt(q.get("limit") || "0", 10);
+      if (cls !== null && cls !== "access" && cls !== "change" && cls !== "data") return J({ error: "class is access, change or data" }, 400);
+      const all = state.securityLog;
+      let ev = cls ? all.filter((e) => e.class === cls) : all.slice();
+      if (lim > 0) ev = ev.slice(0, lim);
+      return J({ capacity: 128, clock_set: true, now: Math.floor(Date.now() / 1000), uptime_s: 3600,
+        boot: all.reduce((m, e) => Math.max(m, e.boot), 1), next_seq: all.reduce((m, e) => Math.max(m, e.seq), 0) + 1,
+        dropped: 0, write_fails: 0, bad_records: 0, loaded: true,
+        /* who asks, as a record of his would name him (2026-12-05); null = a firmware that does not say it */
+        ...(state.securityLogYou === null ? {} : { you: state.securityLogYou }),
+        counts: { access: all.filter((e) => e.class === "access").length, change: all.filter((e) => e.class === "change").length,
+          data: all.filter((e) => e.class === "data").length }, events: ev });
     },
     "/api/wifi/try": (path, method, body) => {
       if (method === "POST") {
@@ -738,8 +870,35 @@
     "/api/can/selftest": () => J(state.diagSelftest || { running: false, done: false, pass: false, verdict: "", refusal: "", bus: { baud_kbps: 0, live: false }, esp_heard: false, reply: "none", rpm: -1, took_ms: 0, steps: [], lines: [] }),
     "/api/bridges": () => J({ bridges: ((S.bridge_manager && S.bridge_manager.values.bridges) || []).map((b) => ({ ...b, up: b.enabled !== false, stats: { a2b_chunks: 0, b2a_chunks: 0, a2b_bytes: 0, b2a_bytes: 0, send_errors: 0, codec_errors: 0 } })) }),
     /* 2026-10-16: `bridge` = the enabled bridge on the server / channel, null when nothing uses it */
+    /* GET /api/ble (2026-12-04, item A7): whether the stored passkey is the factory one (the settings serve it as
+       null) and the pairing guard. A probe sets window.__mockBle = { pair_failed, pair_wait_s }.
+       The pairing window (2026-12-05): closed until POST /api/ble/pairing {"open":true}, then open for the stored
+       pairing_window_min (0, or bonding off: open with no end). A probe sets __mockBle.pairing = { open, left_s }
+       for the state as found, __mockBle.window_s for another length, __mockBle.no_window for a firmware
+       without the window; __mockState.blePairing lists the POSTs */
+    "/api/ble": () => { const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      const p = blePairing(b, g); const left = p.open && p.until ? Math.max(0, Math.round((p.until - Date.now()) / 1000)) : 0;
+      const open = p.open && (!p.until || left > 0);
+      return J({ enabled: !!b.enabled, connected: false, secured: false, pairing_enabled: g.no_window ? true : open,
+        ...(g.no_window ? {} : { pairing_left_s: left, pairing_window_s: bleWindow(b, g) }), max_payload: 20,
+        passkey_factory: b.passkey === undefined || b.passkey === 123456, pair_failed: g.pair_failed || 0, pair_wait_s: g.pair_wait_s || 0 }); },
+    "/api/ble/pairing": (full, method, body) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const b = (S.ble_manager && S.ble_manager.values) || {}; const g = window.__mockBle || {};
+      let o = {}; try { o = typeof body === "string" ? JSON.parse(body) : (body || {}); } catch (_) { o = {}; }
+      if (typeof o.open !== "boolean") return J({ error: "open: true or false" }, 400);
+      state.blePairing = [...(state.blePairing || []), o.open];
+      if (o.open && !b.enabled) return J({ error: "Bluetooth is off" }, 409);
+      const win = bleWindow(b, g);
+      state.blePairingNow = o.open ? { open: true, until: win ? Date.now() + win * 1000 : 0 } : { open: false, until: 0 };
+      return J({ ok: true, pairing_enabled: o.open, pairing_left_s: o.open ? win : 0 }); },
+    "/api/ble/pairing/reset": (full, method) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      const g = window.__mockBle || {}; const n = g.pair_failed || 0;
+      window.__mockBle = { ...g, pair_failed: 0, pair_wait_s: 0 }; state.blePairResets = (state.blePairResets || 0) + 1; return J({ ok: true, forgotten: n }); },
     "/api/sockets": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
-      return J({ servers: ((S.socket_manager && S.socket_manager.values.servers) || []).map((s) => ({ ...s, up: true, bridge: on(s.name), stats: { clients: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, reconnects: 1, refused: 0 } })) }); },
+      return J({ servers: ((S.socket_manager && S.socket_manager.values.servers) || []).map((s) => ({ ...s, up: true, bridge: on(s.name), stats: { clients: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, reconnects: 1, refused: 0,
+        /* turned away because they were not on the unit's own access point or USB link while the server's
+           allow_lan is off (2026-12-04); a probe sets window.__mockRefusedLan = { <server name>: n } */
+        refused_lan: (window.__mockRefusedLan || {})[s.name] || 0 } })) }); },
     "/api/ws": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
       return J({ channels: ((S.websocket_manager && S.websocket_manager.values.channels) || []).map((c) => ({ ...c, up: c.enabled !== false, bridge: on(c.name), stats: { clients: 0, frames_in: 0, frames_out: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, refused: 0 } })) }); },
     "/api/autopid": () => { state.polls += state.groupOn ? 4 : 0; const nowUs = Date.now() * 1000; return J({
@@ -969,6 +1128,94 @@
   async function handle(path, opts, full) {
     const method = ((opts && opts.method) || "GET").toUpperCase();
     const body = opts && typeof opts.body === "string" ? (() => { try { return JSON.parse(opts.body); } catch { return null; } })() : null;
+
+    /* the factory default mode's setup window (2026-12-04): the page and the
+       two setup routes, nothing else (first_setup_http.c, the web server's
+       serve_only gate) */
+    if (state.setup) {
+      const w = state.setup;
+      const open = w.phase === "open" || w.phase === "pending";
+      const doc = () => ({ phase: w.phase, left_s: open ? w.left_s : 0, admin_set: !!w.admin_set,
+        ap_min: 8, ap_max: 63, admin_min: 8, admin_max: 64, error: w.error || "" });
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: true, password_set: !!w.admin_set, authenticated: false, how: "none", min_length: 8, retry_after: 0,
+          mandatory: true, setup: true, ...httpsDoc() });
+      }
+      if (method === "GET" && path === "/api/setup/state") { state.setupReads++; return J(doc()); }
+      if (method === "POST" && path === "/api/setup/passwords") {
+        state.setupPosts.push(body || {});
+        const apw = body && body.ap_password, adm = body && body.admin_password;
+        if (!open) return J({ error: "the setup window is not open" }, 400);
+        if (typeof apw !== "string" || !apw) return J({ error: "a password for the access point is needed" }, 400);
+        if (apw.length < 8) return J({ error: "the access point's password is too short: 8 characters at least" }, 400);
+        if (apw.length > 63) return J({ error: "the access point's password is too long: 63 characters at most" }, 400);
+        if (apw === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another" }, 400);
+        if (w.admin_set && adm) return J({ error: "an admin password is stored already: only the access point's password is asked for" }, 400);
+        if (!w.admin_set && (typeof adm !== "string" || !adm)) return J({ error: "an admin password is needed" }, 400);
+        if (!w.admin_set && adm.length < 8) return J({ error: "the admin password is too short: 8 characters at least" }, 400);
+        if (!w.admin_set && adm === "@meatpi#") return J({ error: "that is the factory password, which is the same on every WiCAN: choose another admin password" }, 400);
+        w.phase = "pending"; w.error = "";
+        return J({ ...doc(), ok: true });
+      }
+      if (path.startsWith("/api/")) {
+        state.setupGated++;
+        return J({ error: "this WiCAN is being set up: open its page and set its passwords", setup: true }, 403);
+      }
+    }
+
+    /* the admin password (2026-12-04): the login, the logout, what a client
+       may know before it has logged in, and a new password. The answers are
+       the device's (http_server_manager_login.c) */
+    if (path.startsWith("/api/auth/") && !path.startsWith("/api/auth/token")) {
+      const a = state.auth;
+      if (a === null) return J({ error: "mock: no such route" }, 404);
+      const asked = () => (!!a.required || !!a.mandatory) && a.password != null;
+      const first = () => !!a.mandatory && a.password == null;
+      const keep = () => { try { sessionStorage.setItem("mockAuth", JSON.stringify({ password: a.password, session: a.session, fails: a.fails })); } catch { /* no storage */ } };
+      if (method === "GET" && path === "/api/auth/state") {
+        return J({ required: asked() || first(), password_set: a.password != null, authenticated: !first() && (!asked() || !!a.session),
+          how: first() ? "none" : !asked() ? "open" : a.session ? "session" : "none", min_length: 8, retry_after: 0, mandatory: !!a.mandatory, ...httpsDoc() });
+      }
+      if (method === "POST") state.authPosts.push({ path, body: body || {} });
+      if (method === "POST" && path === "/api/auth/login") {
+        if (first()) return J({ error: "no admin password is set yet: there is nothing to log in to" }, 409);
+        if (!asked()) return J({ error: "the admin password is off: there is nothing to log in to" }, 409);
+        if (!body || typeof body.password !== "string" || !body.password) return J({ error: "{\"password\":\"...\"} is needed" }, 400);
+        if (body.password !== a.password) {
+          /* three in a row cost nothing, then 1 s, 2 s, 4 s ... as the device counts */
+          a.fails++; keep();
+          return J({ error: "wrong password", retry_after: a.fails >= 3 ? Math.min(64, 1 << (a.fails - 3)) : 0 }, 401);
+        }
+        a.session = true; a.fails = 0; keep();
+        return J({ ok: true });
+      }
+      if (method === "POST" && path === "/api/auth/logout") { a.session = false; keep(); return J({ ok: true }); }
+      if (method === "POST" && path === "/api/auth/password") {
+        if (asked() && !a.session) { state.authGated++; return J({ error: "password required" }, 401); }
+        if (asked() && (!body || body.current !== a.password)) return J({ error: "the current password is wrong", retry_after: 0 }, 403);
+        if (!body || typeof body.new !== "string") return J({ error: "{\"current\":\"...\",\"new\":\"...\"} is needed" }, 400);
+        /* an empty "new" removes the password: the device is open then (never where it is mandatory) */
+        if (body.new === "" && a.mandatory) return J({ error: "the admin password is mandatory: it can be changed, not removed" }, 400);
+        if (body.new !== "" && body.new.length < 8) return J({ error: "the password is too short: 8 characters at least" }, 400);
+        const revoked = (state.appTokens || []).length;
+        a.password = body.new === "" ? null : body.new;
+        if (a.password === null) a.session = false;
+        keep();
+        if (state.appTokens) state.appTokens = [];
+        return J({ ok: true, required: asked(), password_set: a.password != null, tokens_revoked: revoked, sessions_ended: 0 });
+      }
+      return J({ error: "mock: no such route" }, 404);
+    }
+    /* a mandatory password that nobody has set yet: nothing answers */
+    if (state.auth && state.auth.mandatory && state.auth.password == null && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "this WiCAN has no admin password yet: open its page and set one", password_set: false }, 401);
+    }
+    /* while a password is asked for, a request without a login is refused */
+    if (state.auth && (state.auth.required || state.auth.mandatory) && state.auth.password != null && !state.auth.session && path.startsWith("/api/")) {
+      state.authGated++;
+      return J({ error: "password required" }, 401);
+    }
 
     /* the SD card format (2026-10-25): the phrase, then the slot's state decides */
     if (method === "POST" && path === "/api/sdcard/format") {
@@ -1419,7 +1666,14 @@
       { ssid: "CafeFree", rssi: -70, auth_mode: "OPEN", channel: 6, bssid: "aa:bb:cc:00:00:04" },
     ] });
     if (path === "/api/settings/backup") return T("{\"mock\":true}");
-    if (path === "/api/settings/factory_reset") return J({ ok: true });
+    /* the factory reset (api_http.c): the confirm word, and "full" (2026-12-04)
+       as a boolean or not at all; factoryResets keeps every body sent */
+    if (path === "/api/settings/factory_reset") {
+      (state.factoryResets = state.factoryResets || []).push(body);
+      if (!body || body.confirm !== "factory-reset") return J({ error: "confirmation required: {\"confirm\":\"factory-reset\"}" }, 400);
+      if (body.full !== undefined && typeof body.full !== "boolean") return J({ error: "full is true or false" }, 400);
+      return J({ reboot: true, full: body.full === true });
+    }
 
     /* the configuration backup (issue #979): GETs answer from the preset state,
        the mutations stage, unlock, restore (a restart follows), refresh */
@@ -1461,8 +1715,26 @@
     if (m) {
       const c = m[1];
       if (!S[c]) return J({ error: "unknown component" }, 404);
-      if (method === "PUT") { state.puts = (state.puts || 0) + 1; S[c].values = { ...body }; S[c].pending = true; return J({ changed: true }); }
-      return J({ ...S[c].values, degraded: false, pending_reboot: false });
+      /* what the device hides since 2026-12-03 without a name that says so (api_http_util.c SECRET_KEYS): served as
+         "" (the passkey, a number, as null); the same value sent back keeps the stored one; a key left out of the
+         save takes its default, as every key does on the device (a full replace) */
+      const HIDDEN = { ble_manager: { passkey: 123456 }, espnetlink: { sim_pin: "" }, ha_webhooks: { url: "", url2: "" } }[c] || {};
+      if (method === "PUT") {
+        const next = { ...body };
+        for (const k of Object.keys(HIDDEN)) {
+          if (!(k in next)) next[k] = HIDDEN[k];
+          else if (next[k] === "" || next[k] === null) next[k] = S[c].values[k];
+        }
+        /* the device's own rule (ble_manager on_validate, 2026-12-04): Bluetooth on with the factory passkey */
+        if (c === "ble_manager" && next.enabled && next.passkey === 123456) {
+          state.bleKeyRefused = (state.bleKeyRefused || 0) + 1;
+          return J({ error: "Bluetooth needs a passkey of your own: 123456 is the factory passkey, choose another 6-digit number" }, 400);
+        }
+        state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
+      }
+      const served = { ...S[c].values };
+      for (const k of Object.keys(HIDDEN)) if (k in served) served[k] = typeof served[k] === "number" ? null : "";
+      return J({ ...served, degraded: false, pending_reboot: false });
     }
 
     /* a probe presets window.__mockPreset.profiles = [cars...] to serve its own published list (2026-10-27, the passive-filters probe) */
@@ -1508,7 +1780,15 @@
       return state.linkAnswers ? Promise.resolve({ ok: false, status: 0, type: "opaque", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
         : Promise.reject(new TypeError("mock: " + u + " is out of reach"));
     }
+    /* asked without following a redirect: only the page's look for a unit that sends it on to https does that */
+    if (opts && opts.redirect === "manual") state.manualAsks++;
     if (state.offline) return Promise.reject(new TypeError("mock: the page's origin is out of reach"));
+    if (state.https && state.https.sent_on) {
+      state.sentOnAsks++;
+      return opts && opts.redirect === "manual"
+        ? Promise.resolve({ ok: false, status: 0, type: "opaqueredirect", headers: { get: () => null }, json: async () => { throw new TypeError("opaque"); }, text: async () => "" })
+        : Promise.reject(new TypeError("mock: sent on to https, where a page in clear may not follow"));
+    }
     const path = u.startsWith("http") ? new URL(u).pathname + (new URL(u).search || "") : u;
     const clean = path.split("?")[0];
     return Promise.resolve(handle(clean, opts, path));

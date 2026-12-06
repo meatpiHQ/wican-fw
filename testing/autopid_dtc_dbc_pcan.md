@@ -43,3 +43,13 @@ output off/on works remotely).
   forced-`uds` scan, group clear, `auto`-prefers-OBD leg. The sim's
   19 02 ignores the status mask and its 0x14 ignores groupOfDTC:
   the bench works around both (documented in TESTBENCH.md row).
+
+**2026-12-06, `dbc_bench_test.py localhost:18081 PCAN_USBBUS1`, the bench unit on
+the bench AP through an ssh tunnel (`-L 18081:<the unit>:80 rpi001`; no NCM flip
+needed), the build with ONE scratch table for the Automate tables:** `DBC BENCH
+PASS`, 22 checks. Leg 3's add is the third user of that table (`ap_dbc_add()`
+checks the merged document with `ap_core_config_check()`, the autopid README's
+"The tables in memory"): 5 signals added, the extended-mux one skipped with its
+reason; the live leg decoded both mux pages with ECU sim v2 on the same bus
+(2500, 60, -200, 42, the decoy never through); the unit's own table of 29 rows
+restored verbatim. Run by hand under the bench lock.

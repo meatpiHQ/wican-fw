@@ -1,0 +1,23 @@
+# littlefs as shipped inside the managed component joltwallet/littlefs 1.19.2
+# (its src/littlefs submodule). Change the version together with that
+# component's version in dependencies.lock. No name in the vulnerability
+# database (checked 2026-12-03): the keyword is what the extended scan
+# searches for.
+name: littlefs
+version: 2.10.2
+supplier: 'Organization: littlefs developers'
+description: The littlefs filesystem, commit 8ed63b27be79ab59ee1cd15a950ddd64e7a602f7, inside the managed component joltwallet/littlefs 1.19.2.
+repository: https://github.com/littlefs-project/littlefs
+license: BSD-3-Clause
+cve-keywords:
+  - littlefs
+# Why a finding of the vulnerability check does not affect the firmware. A
+# component with a name in the database keeps these in excluded_cves.yaml (the
+# repo root); this one has no name, so they are here.
+cve-exclude-list:
+  - cve: CVE-2025-71472
+    reason: Needs a crafted filesystem image in the unit's own flash. Only the serial port (physical access) or another firmware can put one there; no route of the firmware writes a raw image, and the SD card is FAT, not littlefs.
+    justification: vulnerable_code_cannot_be_controlled_by_adversary
+  - cve: CVE-2026-129490
+    reason: Only builds with LFS_MIGRATE. The firmware's littlefs is built without it.
+    justification: vulnerable_code_not_present

@@ -10,6 +10,35 @@
 #                                  # 2026-10-27); switching the IDF needs a fresh
 #                                  # build\ (delete it: -Clean runs the OTHER idf's
 #                                  # fullclean on a foreign cache)
+#   .\build.ps1 -Bench             # a BENCH build into build_bench\: the release
+#                                  # configuration plus the MQTT bench surface
+#                                  # (CONFIG_WICAN_MQTT_BENCH_SURFACE). Never a
+#                                  # release image. build\ and the tracked
+#                                  # sdkconfig are not touched.
+#   .\build.ps1 -SetupRequired     # the release configuration plus the first-use
+#                                  # rules (CONFIG_WICAN_SETUP_REQUIRED: the admin
+#                                  # password is mandatory), into build_setup\.
+#                                  # build\ and the tracked sdkconfig are not
+#                                  # touched. Not together with -Bench.
+#   .\build.ps1 -BenchKey          # the release configuration plus the bench PC's
+#                                  # own signing key as a trusted one
+#                                  # (CONFIG_WICAN_FW_BENCH_KEY_DIGEST), into
+#                                  # build_signed\: the image checks firmware
+#                                  # signatures (item D1). Never a release image.
+#                                  # The key is made at the first use, outside
+#                                  # every repository (tools\fw_sign.py bench-key).
+#                                  # Not together with -Bench or -SetupRequired.
+#
+# A release image names no bench signing key: every build ends by reading its
+# own image for one (tools\fw_sign.py marker) and FAILS when a plain build
+# carries it. -BenchKey expects it.
+#
+# The MQTT bench surface (main\main_bench.c) is no part of a released image
+# since 2026-12-03: whoever may publish on the broker could make the unit
+# publish a burst, fetch an address and store the answer as a file. A plain
+# .\build.ps1 therefore ends by reading its own image and FAILS when it finds
+# the surface's topics in it (tools\bench_surface.py): the option was left on
+# in sdkconfig. -Bench expects them.
 #
 # Why this script exists (each of these has burned a session):
 #  - MEATPI_COMPONENTS_PATH must point at the live meatpi-components tree.
@@ -27,7 +56,10 @@
 param(
     [string]$Flash = "",
     [switch]$Clean,
-    [ValidateSet('6.0.2', '6.1')][string]$Idf = '6.1'   # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed)
+    [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05)
+    [switch]$Bench,                                      # a bench build with the MQTT bench surface, into build_bench\
+    [switch]$SetupRequired,                              # a build with the first-use rules (the admin password mandatory), into build_setup\
+    [switch]$BenchKey                                    # a build that trusts the bench PC's signing key, into build_signed\
 )
 
 $ErrorActionPreference = "Stop"
@@ -36,16 +68,21 @@ if ($env:MSYSTEM) {
     Write-Error "Run this from native PowerShell, not Git Bash/MSYS (MSYSTEM=$env:MSYSTEM): idf.py builds nothing there while still exiting 0."
 }
 
-# ---- ESP-IDF environment (-Idf 6.0.2 or 6.1) ---------------------------------
-# Both installs share the tool versions below (xtensa esp-15.2.0_20251204,
-# ninja 1.12.1, cmake 4.0.3, ccache 4.12.1, esp-rom-elfs 20241011); what
-# differs is the IDF tree and its Python environment. The v6.1 installer
-# put its venv under tools\python\v6.1 (python 3.11), which v6.1's own
-# export.ps1 does not find (it expects python_env\idf6.1_py3.10_env), so
-# this script sets the paths itself for both, as it always did for 6.0.2.
+# ---- ESP-IDF environment (-Idf 6.0.2, 6.1 or 6.1.1) --------------------------
+# The installs share the tool versions below (xtensa esp-15.2.0_20251204,
+# ninja 1.12.1, cmake 4.0.3, ccache 4.12.1); what differs is the IDF tree,
+# its Python environment and the ROM file set (esp-rom-elfs 20241011 for
+# 6.0.2 and 6.1, 20260528 for 6.1.1, installed 2026-12-05). The v6.1
+# installer put its venv under tools\python\v6.1 (python 3.11), which v6.1's
+# own export.ps1 does not find (it expects python_env\idf6.1_py3.10_env), so
+# this script sets the paths itself for all of them, as it always did for
+# 6.0.2. Ver is what ESP_IDF_VERSION gets: ESP-IDF's own activation sets
+# major.minor ("6.1" for 6.1.1); the two older rows keep the word they
+# always had.
 $idfEnvs = @{
-    '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env' }
-    '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = '' }
+    '6.0.2' = @{ Path = 'C:\esp\v6.0.2\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.0.2\venv'; Alt = 'C:\Espressif\tools\python_env\idf6.0_py3.10_env'; Rom = '20241011'; Ver = '6.0.2' }
+    '6.1'   = @{ Path = 'C:\esp\v6.1\esp-idf';   Venv = 'C:\Espressif\tools\python\v6.1\venv';   Alt = ''; Rom = '20241011'; Ver = '6.1' }
+    '6.1.1' = @{ Path = 'C:\esp\v6.1.1\esp-idf'; Venv = 'C:\Espressif\tools\python\v6.1.1\venv'; Alt = ''; Rom = '20260528'; Ver = '6.1' }
 }
 $idfEnv = $idfEnvs[$Idf]
 $env:IDF_PATH                     = $idfEnv.Path
@@ -69,8 +106,8 @@ if (-not $venvRuns) {
 }
 $env:IDF_PYTHON_ENV_PATH          = $idfVenv
 $env:IDF_PYTHON_CHECK_CONSTRAINTS = 'no'
-$env:ESP_IDF_VERSION              = $Idf
-$env:ESP_ROM_ELF_DIR              = 'C:\Espressif\tools\esp-rom-elfs\20241011\'
+$env:ESP_IDF_VERSION              = $idfEnv.Ver
+$env:ESP_ROM_ELF_DIR              = "C:\Espressif\tools\esp-rom-elfs\$($idfEnv.Rom)\"
 "build: ESP-IDF $Idf at $env:IDF_PATH (python $idfVenv)"
 $env:PATH = "$idfVenv\Scripts;" +
             'C:\Espressif\tools\ninja\1.12.1;C:\Espressif\tools\cmake\4.0.3\bin;' +
@@ -86,30 +123,101 @@ if (-not (Test-Path (Join-Path $env:MEATPI_COMPONENTS_PATH 'espnetlink_link'))) 
 
 Set-Location $PSScriptRoot
 
+# ---- the build directory: build\ (a release image) or build_bench\ ----------
+# A bench build has its own directory and its own copy of the configuration,
+# written new at every run from the tracked sdkconfig plus the one option, so
+# it follows the release configuration and never changes it. The option is
+# NOT passed as a CMake -D into build\: a cache keeps such a value, and the
+# next plain build would carry the bench surface without a word.
+$buildName = 'build'
+$idfArgs = @()
+if ($Bench) {
+    $buildName = 'build_bench'
+    $benchDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $benchDir)) { $null = New-Item -ItemType Directory $benchDir }
+    $benchCfg = Join-Path $benchDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_MQTT_BENCH_SURFACE' }
+    $cfg += 'CONFIG_WICAN_MQTT_BENCH_SURFACE=y'
+    # no BOM (Kconfig reads the first line as text) and LF, as idf.py writes it
+    [System.IO.File]::WriteAllText($benchCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($benchCfg -replace '\\', '/')")
+    Write-Host "build: BENCH build into $buildName\ (the MQTT bench surface is ON: never publish this image)" -ForegroundColor Yellow
+}
+if ($SetupRequired) {
+    if ($Bench) { Write-Error "-SetupRequired and -Bench are two builds: ask for one" }
+    # the same way as the bench build: its own directory, its configuration
+    # written new at every run from the tracked sdkconfig plus the one option
+    $buildName = 'build_setup'
+    $setupDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $setupDir)) { $null = New-Item -ItemType Directory $setupDir }
+    $setupCfg = Join-Path $setupDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_SETUP_REQUIRED' }
+    $cfg += 'CONFIG_WICAN_SETUP_REQUIRED=y'
+    [System.IO.File]::WriteAllText($setupCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($setupCfg -replace '\\', '/')")
+    Write-Host "build: into $buildName\ with the first-use rules ON (the admin password is mandatory: a bench without a credential gets 401 from this image)" -ForegroundColor Yellow
+}
+if ($BenchKey) {
+    if ($Bench -or $SetupRequired) { Write-Error "-BenchKey, -Bench and -SetupRequired are three builds: ask for one" }
+    # the same way again: its own directory, its configuration written new at
+    # every run from the tracked sdkconfig plus the one option. The digest
+    # names the bench PC's key (public); the key file stays where the tool
+    # keeps it, outside every repository.
+    $benchDigest = (python (Join-Path $PSScriptRoot 'tools\fw_sign.py') bench-key | Select-Object -Last 1)
+    if ($LASTEXITCODE -ne 0 -or $benchDigest -notmatch '^[0-9a-f]{64}$') { Write-Error "no bench signing key (tools\fw_sign.py bench-key said: $benchDigest)" }
+    $buildName = 'build_signed'
+    $signedDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $signedDir)) { $null = New-Item -ItemType Directory $signedDir }
+    $signedCfg = Join-Path $signedDir 'sdkconfig'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_FW_BENCH_KEY_DIGEST' }
+    $cfg += "CONFIG_WICAN_FW_BENCH_KEY_DIGEST=`"$benchDigest`""
+    [System.IO.File]::WriteAllText($signedCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($signedCfg -replace '\\', '/')")
+    Write-Host "build: into $buildName\ with the bench signing key $($benchDigest.Substring(0, 16))... trusted (the image refuses an unsigned upload unless developer mode is on: never publish this image)" -ForegroundColor Yellow
+}
+
 if ($Clean) {
-    python "$env:IDF_PATH\tools\idf.py" fullclean
+    python "$env:IDF_PATH\tools\idf.py" @idfArgs fullclean
     if ($LASTEXITCODE -ne 0) { Write-Error "fullclean failed" }
 }
 
-python "$env:IDF_PATH\tools\idf.py" build
+python "$env:IDF_PATH\tools\idf.py" @idfArgs build
 if ($LASTEXITCODE -ne 0) { Write-Error "build failed (exit $LASTEXITCODE)" }
 
 # sanity: did ninja actually produce a fresh binary? The image name carries
 # the git describe (build\wican-fw_obd_pro_<tag>.bin - root CMakeLists.txt),
 # so resolve it from build\project_description.json; older images from
 # earlier commits stay in build\ and are listed so nobody flashes one by hand.
-$bin = python (Join-Path $PSScriptRoot 'tools\fw_bin.py')
-if ($LASTEXITCODE -ne 0 -or -not $bin) { Write-Error "no current image in build\ (see tools\fw_bin.py output above)" }
-$stale = Get-ChildItem (Join-Path $PSScriptRoot 'build') -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin }
-foreach ($s in $stale) { Write-Warning "older image left in build\: $($s.Name) (flash_args does not use it; delete freely)" }
+$bin = python (Join-Path $PSScriptRoot 'tools\fw_bin.py') $buildName
+if ($LASTEXITCODE -ne 0 -or -not $bin) { Write-Error "no current image in $buildName\ (see tools\fw_bin.py output above)" }
+$stale = Get-ChildItem (Join-Path $PSScriptRoot $buildName) -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin }
+foreach ($s in $stale) { Write-Warning "older image left in $buildName\: $($s.Name) (flash_args does not use it; delete freely)" }
 $age = (Get-Date) - (Get-Item $bin).LastWriteTime
-"OK: build\$(Split-Path $bin -Leaf) ($([math]::Round((Get-Item $bin).Length/1MB,2)) MB, written $([math]::Round($age.TotalMinutes,1)) min ago)"
+"OK: $buildName\$(Split-Path $bin -Leaf) ($([math]::Round((Get-Item $bin).Length/1MB,2)) MB, written $([math]::Round($age.TotalMinutes,1)) min ago)"
 if ($age.TotalMinutes -gt 30) {
-    Write-Warning "the binary is older than this run should allow - the build may not have rebuilt anything it should have (check build\.ninja_log)"
+    Write-Warning "the binary is older than this run should allow - the build may not have rebuilt anything it should have (check $buildName\.ninja_log)"
+}
+
+# the image itself says whether it carries the MQTT bench surface: a release
+# build must not, a bench build must (else the option did not reach the build)
+$want = if ($Bench) { 'present' } else { 'absent' }
+python (Join-Path $PSScriptRoot 'tools\bench_surface.py') $bin --expect $want
+if ($LASTEXITCODE -ne 0) {
+    if ($Bench) { Write-Error "the bench build has no MQTT bench surface: CONFIG_WICAN_MQTT_BENCH_SURFACE did not reach it" }
+    Write-Error "this image carries the MQTT bench surface and is NOT a release image: CONFIG_WICAN_MQTT_BENCH_SURFACE is set in sdkconfig (unset it; a bench image is built with .\build.ps1 -Bench)"
+}
+
+# and whether it names a bench signing key: a release build must not, a
+# -BenchKey build must (else the option did not reach the build)
+$wantKey = if ($BenchKey) { 'present' } else { 'absent' }
+python (Join-Path $PSScriptRoot 'tools\fw_sign.py') marker $bin --expect $wantKey
+if ($LASTEXITCODE -ne 0) {
+    if ($BenchKey) { Write-Error "the build has no bench signing key: CONFIG_WICAN_FW_BENCH_KEY_DIGEST did not reach it" }
+    Write-Error "this image trusts a BENCH signing key and is NOT a release image: CONFIG_WICAN_FW_BENCH_KEY_DIGEST is set in sdkconfig (empty it; such an image is built with .\build.ps1 -BenchKey)"
 }
 
 if ($Flash) {
-    Set-Location (Join-Path $PSScriptRoot 'build')
+    Set-Location (Join-Path $PSScriptRoot $buildName)
     python -m esptool --chip esp32s3 -p $Flash -b 460800 --before default-reset --after hard-reset write-flash "@flash_args"
     if ($LASTEXITCODE -ne 0) { Write-Error "flash failed on $Flash" }
     "OK: flashed on $Flash"

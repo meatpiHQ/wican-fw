@@ -48,6 +48,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from ble_link import (UUID_J2534_IN, UUID_J2534_OUT, Stream, api, bt_identity,  # noqa: E402
                       clean, connect, find_dut, prep_adapter, ring_errors,
                       submit_and_wait)
@@ -186,13 +188,18 @@ def stage_configure(ip, passkey):
         print(f"  baseline kept from {STATE}", flush=True)
     else:
         saved = {"device_id": device_id, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")[1]),
+                 # the passkey as the unit holds it (the answer hides it): the restore puts it back
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")[1]), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")[1]),
                  "j2534": clean(api(ip, "/api/settings/j2534_server")[1]),
                  "ifm": clean(api(ip, "/api/settings/interface_manager")[1]),
-                 "faults": api(ip, "/api/faults")[1].get("faults", [])}
+                 "faults": api(ip, "/api/faults")[1].get("faults", []),
+                 # the unit's count is one over its whole history: what counts is what this run adds
+                 "unexpected_resets": status.get("unexpected_resets", 0)}
         json.dump(saved, open(STATE, "w"))
     check("configure_baseline", "enabled" in saved["j2534"] and device_id != "", f"device {device_id}")
-    ble = dict(saved["ble"]); ble.update({"enabled": True, "passkey": passkey})
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"])); ble.update({"enabled": True, "passkey": passkey})
     check("configure_put_ble", api(ip, "/api/settings/ble_manager", "PUT", ble)[0] == 200)
     j = dict(saved["j2534"]); j.update({"enabled": True, "allow_lan": True, "exclusive": True})
     check("configure_put_j2534", api(ip, "/api/settings/j2534_server", "PUT", j)[0] == 200)
@@ -431,8 +438,9 @@ def stage_restore(hint):
         before = {f["code"] for f in saved["faults"]}
         new = [f for f in api(nip2, "/api/faults")[1].get("faults", []) if f["code"] not in before]
         check("restore_no_new_faults", not new, str(new)[:200])
-        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == 0,
-              f"unexpected_resets={st2.get('unexpected_resets')}")
+        unexp0 = saved.get("unexpected_resets", 0)
+        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == unexp0,
+              f"unexpected_resets {unexp0} at the start, {st2.get('unexpected_resets')} now")
         os.replace(STATE, STATE + ".done")
 
 

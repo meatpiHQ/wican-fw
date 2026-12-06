@@ -43,6 +43,7 @@
 
 #include "main_factory.h"
 #include "main_glue.h"
+#include "main_seclog.h"
 
 /** Composition glue: SD mount events flip filesystem's /sd backend. */
 static void on_sd_event(bool mounted)
@@ -94,6 +95,10 @@ static void on_ota_event(ota_manager_state_t state)
     {
         led_manager_clear(LED_MANAGER_PRIO_CRITICAL);
     }
+
+    /* the session's one listener: an image taken or refused is also an
+       entry of the security log */
+    main_seclog_ota(state);
 }
 
 void main_glue_wire_ota_led(void)
@@ -390,9 +395,81 @@ static void on_button_longpress(void)
         s_cfgmode_stack, &s_cfgmode_tcb);
 }
 
+/* ---- Bluetooth pairing: the button and the LED (2026-12-05, the EU
+ * cybersecurity list) ----------------------------------------------------------
+ * A new phone pairs only while the pairing window is open (ble_manager,
+ * README "The pairing window"). A short press of the button opens it, as
+ * the page's button does: the hand on the device is the owner's. While an
+ * opening with an end is on, however it began, the LED breathes blue in
+ * the status slot (free until now): the sign that the press was taken. */
+
+static void on_pairing_window(bool open)
+{
+    static const led_manager_state_t PAIRING =
+        { .mode = LED_MANAGER_BREATHE, .r = 0, .g = 0, .b = 255 };
+
+    if (open)
+    {
+        led_manager_set(LED_MANAGER_PRIO_STATUS, &PAIRING);
+    }
+    else
+    {
+        led_manager_clear(LED_MANAGER_PRIO_STATUS);
+    }
+}
+
+static void on_button_press(void)
+{
+    static const char *TAG = "main";
+
+    if (ble_manager_pairing_open(BLE_MANAGER_PAIRING_BY_BUTTON, NULL, NULL) != ESP_OK)
+    {
+        ESP_LOGI(TAG, "button press: Bluetooth is off, there is no pairing to "
+                      "open");
+    }
+}
+
+void main_glue_wire_pairing(void)
+{
+    ble_manager_set_pairing_cb(on_pairing_window);
+}
+
+/* ---- HTTPS (2026-12-05): the names in the unit's own certificate -------------
+ * The certificate is made once, at the first start of the HTTPS server, so
+ * these are the names of that moment: the unit's name (it never changes),
+ * the same name as the home network resolves it, and the access point's
+ * address as stored then. A browser warns about a certificate that nobody
+ * vouches for whatever name it holds; the names serve a client that pins
+ * the certificate and checks the name too. */
+void main_glue_wire_https(void)
+{
+    static const char *TAG = "main";
+    char name[40];
+    char local[48];
+    char ap[20] = "";
+    const char *alt[3];
+    size_t count = 0;
+
+    snprintf(name, sizeof(name), "wican_%s", dev_status_manager_device_id());
+    snprintf(local, sizeof(local), "%s.local", name);
+    alt[count++] = local;
+    alt[count++] = name;
+
+    if (wifi_manager_get_ap_ip(ap, sizeof(ap)) == ESP_OK && ap[0] != '\0')
+    {
+        alt[count++] = ap;
+    }
+
+    if (http_server_manager_set_tls_names(name, alt, count) != ESP_OK)
+    {
+        ESP_LOGW(TAG, "https: the certificate's names were not taken");
+    }
+}
+
 void main_glue_wire_button(void)
 {
     button_manager_set_longpress_cb(on_button_longpress);
+    button_manager_set_press_cb(on_button_press);
 }
 
 /* ---- firmware updates (2026-10-18, internal/TASK_fw_update.md) ----------------
@@ -543,9 +620,17 @@ void main_glue_wire_fw_update(void)
     (void)ha_webhooks_set_fw_provider(fwu_ha_provider);
 }
 
+/* the web route's two resets: the plain one, and the full one that also
+   drops the backup key and has the next start remove the SD card's logs
+   and backup copies (main_factory.h) */
+static esp_err_t factory_reset_fn(bool full)
+{
+    return full ? main_factory_reset_full() : main_factory_reset();
+}
+
 void main_glue_wire_factory_reset(void)
 {
-    (void)api_http_set_factory_reset(main_factory_reset);
+    (void)api_http_set_factory_reset(factory_reset_fn);
 }
 
 /* ---- no restart while the OBD chip's firmware or an ECU is written ---------------- */

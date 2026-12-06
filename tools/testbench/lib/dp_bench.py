@@ -17,6 +17,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wsmin import WS, OP_TEXT  # noqa: E402
+import stored_settings  # noqa: E402
 
 # a counter whose name holds one of these words counts something lost
 LOSS_WORDS = ("drop", "lost", "refused", "missed", "overrun", "error", "cut",
@@ -106,10 +107,13 @@ class Dut:
         return up
 
     def settings(self, comp):
+        """As the unit holds them: the keys the answer hides besides the
+        passwords (lib/stored_settings.py, 2026-12-03) come from the export."""
         s = self.api("/api/settings/" + comp)
         for k in ("degraded", "pending_reboot"):
             s.pop(k, None)
-        return s
+        return stored_settings.as_stored(
+            s, comp, lambda: self.api("/api/settings/backup"))
 
     def ring_count(self, needle):
         try:
@@ -204,7 +208,8 @@ class Staged:
         True when the unit restarted for it (a submit that changes nothing
         does not)."""
         for comp, obj in changes.items():
-            self.dut.api("/api/settings/" + comp, "PUT", obj)
+            self.dut.api("/api/settings/" + comp, "PUT",
+                         stored_settings.for_put(obj, comp))
         self.e_new += (self.dut.health()["log_errors"] or 0) - self._e_base
         r = self.dut.api("/api/settings/submit", "POST")
         if isinstance(r, dict) and r.get("reboot"):

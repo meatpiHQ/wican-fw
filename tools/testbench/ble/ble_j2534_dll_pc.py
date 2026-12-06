@@ -45,6 +45,9 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
+
 word = ctypes.c_ulong
 ISO15765, FLOW_CONTROL_FILTER, ISO15765_FRAME_PAD = 6, 3, 0x40
 TX_MSG_TYPE, START_OF_MESSAGE, TX_DONE = 0x01, 0x02, 0x08
@@ -366,14 +369,21 @@ def main():
     print("as found: j2534_server.enabled=%s ble_manager.enabled=%s security_request=%s; this PC's Bluetooth %s"
           % (found["j2534_server"]["enabled"], found["ble_manager"]["enabled"],
              found["ble_manager"].get("security_request"), radio_found), flush=True)
-    passkey = int(found["ble_manager"].get("passkey", 123456))
+    # the passkey as the unit holds it: the settings answer hides it since 2026-12-03 (null), the
+    # settings export carries it. `found` stays the answer as served (it is compared at the end)
+    stored_ble = as_stored(dict(found["ble_manager"]), "ble_manager", lambda: unit.get("/api/settings/backup"))
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then, and the
+    # restore sends the passkey the unit held (the answer as served would keep the bench's)
+    passkey = bench_passkey(stored_ble)
     log = os.path.join(tempfile.mkdtemp(prefix="ble_j2534_dll_"), "wican_j2534.log")
     addr = None
     restarts = 0
     try:
         # ---- the unit and the pairing, the way the configurator leaves them
         unit.put("j2534_server", dict(found["j2534_server"], enabled=True))
-        unit.put("ble_manager", dict(found["ble_manager"], enabled=True, security_request=False))
+        # no pairing window for the run (2026-12-05): Windows pairs anew, later than a window lasts
+        unit.put("ble_manager", no_pairing_window(dict(found["ble_manager"], enabled=True, security_request=False,
+                                                       passkey=passkey)))
         restarts += 1 if unit.submit() else 0
         ble = unit.get("/api/ble")
         addr_text = ble["address"].upper()
@@ -500,7 +510,7 @@ def main():
                 asyncio.run(radio_state(radio_found))
             for name in ("j2534_server", "ble_manager"):
                 unit.get("/api/settings/" + name)
-                unit.put(name, found[name])
+                unit.put(name, stored_ble if name == "ble_manager" else found[name])
             restarts += 1 if unit.submit() else 0
             same = all(unit.settings(n) == found[n] for n in ("j2534_server", "ble_manager"))
             say("restore: the unit's settings as found, this PC unpaired, its Bluetooth %s again" % radio_found,

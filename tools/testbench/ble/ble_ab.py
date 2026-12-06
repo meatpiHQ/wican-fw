@@ -9,7 +9,10 @@ Measures the same contract on either stack:
   - BLE TX throughput: TCP push -> bridge -> FFF1 notifies (delivered rate)
   - BLE RX throughput: FFF2 writes -> bridge -> TCP receive
 
-Usage: sudo python3 ble_ab.py [--passkey 123456] [--dut 10.42.0.62]
+Usage: sudo python3 ble_ab.py [--passkey N] [--dut 10.42.0.62]
+Without --passkey the A/B pairs with the passkey the unit holds (its settings
+export): it does not configure the unit, and a wrong guess would be counted by
+the unit's pairing guard.
 Ends with: BLE AB DONE <json>
 """
 import argparse
@@ -19,6 +22,7 @@ import socket
 import statistics
 import sys
 import time
+import urllib.request
 
 from bleak import BleakClient, BleakScanner
 
@@ -70,12 +74,27 @@ def start_passkey_agent(passkey):
     threading.Thread(target=loop.run, daemon=True).start()
 
 
+def unit_passkey(dut):
+    """The passkey the unit holds, from its settings export (the settings answer hides it since
+    2026-12-03); the benches' own 421337 when the export does not answer."""
+    try:
+        with urllib.request.urlopen(f"http://{dut}/api/settings/backup", timeout=10) as r:
+            doc = json.load(r)
+        held = ((doc.get("components") or {}).get("ble_manager") or {}).get("data") or {}
+        return int(held.get("passkey") or 421337)
+    except Exception as e:
+        print(f"passkey: the unit's export did not answer ({e}); 421337")
+        return 421337
+
+
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=None)
     ap.add_argument("--dut", default="10.42.0.62")
     ap.add_argument("--name", default="WiC_")
     args = ap.parse_args()
+    if args.passkey is None:
+        args.passkey = unit_passkey(args.dut)
 
     start_passkey_agent(args.passkey)
 

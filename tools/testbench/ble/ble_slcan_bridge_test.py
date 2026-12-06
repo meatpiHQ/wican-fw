@@ -65,6 +65,8 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 from bleak import BleakClient, BleakScanner                      # noqa: E402
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2  # noqa: E402
 
@@ -177,9 +179,13 @@ def stage_configure(ip, keep_sta):
         print(f"  (baseline kept from {STATE}: ble/bridges/wifi as first seen)", flush=True)
     else:
         saved = {"device_id": device_id, "ip": ip, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")),
+                 # the passkey as the unit holds it (the answer hides it): the pairing needs it
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")),
                  "bm": clean(api(ip, "/api/settings/bridge_manager")),
-                 "faults": api(ip, "/api/faults").get("faults", [])}
+                 "faults": api(ip, "/api/faults").get("faults", []),
+                 # the unit's count is one over its whole history: what counts is what this run adds
+                 "unexpected_resets": st.get("unexpected_resets", 0)}
     if "wifi" not in saved:
         saved["wifi"] = clean(api(ip, "/api/settings/wifi_manager"))
     with open(STATE, "w") as f:
@@ -188,8 +194,11 @@ def stage_configure(ip, keep_sta):
           f"{st.get('boot_count')} wifi mode {saved['wifi'].get('mode')}; saved {STATE}",
           flush=True)
 
-    ble = dict(saved["ble"])
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(saved["ble"]))
     ble["enabled"] = True
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
+    ble["passkey"] = bench_passkey(saved["ble"])
     check("configure_ble", put_ok(r := api(ip, "/api/settings/ble_manager", "PUT", ble)),
           str(r)[:120])
 
@@ -519,7 +528,7 @@ def le_param(name, value=None):
 
 def stage_ble(nm_profile, flood, trace):
     saved = load_state()
-    passkey = int(saved["ble"].get("passkey", 123456))
+    passkey = bench_passkey(saved["ble"])
     mon = None
     if trace:
         mon = subprocess.Popen(["btmon", "-w", BTMON_LOG], stdout=subprocess.DEVNULL,
@@ -629,8 +638,9 @@ def stage_restore(ip):
         new = [f for f in api(nip2, "/api/faults").get("faults", []) if f["code"] not in before]
         check("no_new_faults", not new, str(new)[:200])
         st3 = api(nip2, "/api/status")
-        check("no_unexpected_resets", st3.get("unexpected_resets", 0) == 0,
-              f"unexpected_resets={st3.get('unexpected_resets')}")
+        unexp0 = saved.get("unexpected_resets", 0)
+        check("no_unexpected_resets", st3.get("unexpected_resets", 0) == unexp0,
+              f"unexpected_resets {unexp0} at the start, {st3.get('unexpected_resets')} now")
         os.replace(STATE, STATE + ".done")   # the baseline is consumed
 
 

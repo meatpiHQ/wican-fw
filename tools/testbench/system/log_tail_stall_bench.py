@@ -396,7 +396,9 @@ def main():
         ck.check("G1 the tail port is closed while the sink is off", shut)
     subprocess.run(["scp", "-q", CLIENT, a.pi + ":/tmp/log_tail_stall_client.py"], check=True, timeout=30)
     ls = st.copy("log_sinks")
-    ls.update({"tcp_enabled": True, "tcp_port": PORT})
+    # tcp_allow_lan: the clients (the Pi, and this PC through it) are on the
+    # unit's home network (2026-12-04)
+    ls.update({"tcp_enabled": True, "tcp_port": PORT, "tcp_allow_lan": True})
     st.submit({"log_sinks": ls}, "the TCP log tail on")
     try:
         legs(a, dut)

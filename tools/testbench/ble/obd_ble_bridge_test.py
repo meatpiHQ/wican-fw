@@ -20,6 +20,7 @@ Expected final line: OBD BLE BRIDGE PASS
 """
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -29,6 +30,9 @@ import urllib.request
 from bleak import BleakClient, BleakScanner
 
 from ble_bench import start_passkey_agent, UUID_FFF1, UUID_FFF2
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, bench_passkey, no_pairing_window  # noqa: E402
 
 fails = []
 
@@ -186,11 +190,16 @@ def main():
         for k in ("degraded", "pending_reboot"):
             c.pop(k, None)
 
-    passkey = int(ble_before.get("passkey", 123456))
+    # the passkey as the unit holds it (the settings answer hides it since 2026-12-03)
+    as_stored(ble_before, "ble_manager", lambda: api(ip, "/api/settings/backup"))
+    # the factory passkey does not switch Bluetooth on (2026-12-04): the bench's own one then
+    passkey = bench_passkey(ble_before)
 
     # ---- 1. configure: BLE on + the production bridge ----
-    ble = dict(ble_before)
+    # no pairing window for the run (2026-12-05): the Pi pairs anew in its stages
+    ble = no_pairing_window(dict(ble_before))
     ble["enabled"] = True
+    ble["passkey"] = passkey
     r = api(ip, "/api/settings/ble_manager", "PUT", ble)
     check("configure_ble", "_status" not in r, r)
 

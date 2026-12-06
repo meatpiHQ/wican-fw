@@ -68,14 +68,25 @@ def enumerate_surface():
     what's registered), and every /ws channel path LIVE from the device
     (the enabled channel set is settings-driven, not a source literal)."""
     api_routes = set()
-    roots = [os.path.join(REPO, "components"), os.path.join(REPO, "main")]
+    # the trees the firmware is built from (tools/stack_audit.py's list): the
+    # components left this repository on 2026-10-29, and until 2026-12-03 this
+    # walk still looked for them under REPO/components, found no route at all
+    # and stopped at "enumeration too small"
+    roots = [
+        os.path.join(REPO, "main"),
+        os.environ.get("MEATPI_COMPONENTS_PATH") or os.path.normpath(os.path.join(
+            REPO, "..", "..", "components", "meatpi-components", "components")),
+        os.path.normpath(os.path.join(
+            REPO, "..", "..", "meatpi-components-internal", "components")),
+    ]
+    skip = {"build", "managed_components", "host_test", "test_apps", "tests"}
     # matches plain "/api/..." and escaped \"/api/...\" (JSON-literal
     # default-config strings)
     rx_api = re.compile(r'\\?"(/api/[A-Za-z0-9_/*-]+)\\?"')
     for root in roots:
-        for dirpath, _, files in os.walk(root):
-            if "build" in dirpath or "managed_components" in dirpath:
-                continue
+        for dirpath, dirs, files in os.walk(root):
+            # a test app's own routes are not the product's
+            dirs[:] = [d for d in dirs if d not in skip]
             for fn in files:
                 if not fn.endswith(".c"):
                     continue

@@ -39,6 +39,13 @@ void main_glue_wire_battery_logger(void);
  *  yellow/blue LED alternation, 10 min timeout-reboot held open while
  *  an AP client is attached). */
 void main_glue_wire_button(void);
+/** The LED breathes blue while the Bluetooth pairing window is open. Call
+ *  before ble_manager_start(). */
+void main_glue_wire_pairing(void);
+/** The names the unit's own certificate for HTTPS holds. Call after
+ *  wifi_manager_start() (the access point's address) and before
+ *  http_server_manager_start(). */
+void main_glue_wire_https(void);
 
 /** Firmware updates (2026-10-18): the product's image names for
  *  ota_manager's refusal, the uplink word (and whether it costs mobile
@@ -46,9 +53,12 @@ void main_glue_wire_button(void);
  *  After ota_manager_init / fw_update_init / ha_webhooks_init. */
 void main_glue_wire_fw_update(void);
 
-/** The factory reset the web route performs is the device's full wipe
- *  (main_factory.c), not the settings partition alone (2026-10-26).
- *  After api_http_init. */
+/** The factory reset the web route performs is the device's own wipe
+ *  (main_factory.c: the settings partition, the data partition and NVS),
+ *  not the settings partition alone (2026-10-26). With the route's
+ *  "full": true it is main_factory_reset_full(): the backup key goes too,
+ *  and the next start removes the SD card's logs and backup copies
+ *  (2026-12-04). After api_http_init. */
 void main_glue_wire_factory_reset(void);
 
 /** No restart while the OBD chip's firmware is being written (Ali,

@@ -1,6 +1,6 @@
 # The ESPNetLink dongle updated through the WiCAN PRO
 
-Command: `.\test.ps1 espnlota` (= `python tools/testbench/wifi/espnetlink_ota_bench.py --dut localhost:18081 --pi rpi001`; by hand add `[--dongle-image PATH] [--unplug] [--plain] [--only o1,o2] [--logdir DIR]`)
+Command: `.\test.ps1 espnlota` (= `python tools/testbench/wifi/espnetlink_ota_bench.py --dut localhost:18081 --pi rpi001`; by hand add `[--dongle-image PATH] [--unplug] [--only o1,o2] [--logdir DIR]`)
 
 Needs: PC + rpi001 (as for `fwupdate`); the DUT on the bench AP running this build; the ESPNetLink on the connector in `usb_rndis` mode with a WiFi uplink for the WiCAN (downloads never go over LTE); a dongle build in `C:\Users\Ali\Desktop\Projects\ESPNetLink_Project\firmware\espnetlink-fw\build` or `--dongle-image`
 

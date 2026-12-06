@@ -35,6 +35,9 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stored_settings  # noqa: E402
+
 STACK_FAIL_B = 512              # the stack audit's floors
 INT_MIN_FREE_B = 20 * 1024
 
@@ -206,9 +209,17 @@ class Dut:
     # ---- settings and restarts --------------------------------------------------
 
     def settings(self, name):
+        """The component's settings as the unit holds them. The answer hides
+        a few keys besides the passwords since 2026-12-03 (the Bluetooth
+        passkey, the SIM PIN, the webhook addresses: lib/stored_settings.py);
+        they are filled in from the settings export, so a document kept as
+        "found" still puts the unit back. For the answer as served, GET the
+        route itself."""
         doc = self.get(f"/api/settings/{name}")
-        return {k: v for k, v in doc.items()
-                if k not in ("degraded", "pending_reboot")}
+        doc = {k: v for k, v in doc.items()
+               if k not in ("degraded", "pending_reboot")}
+        return stored_settings.as_stored(
+            doc, name, lambda: self.get("/api/settings/backup"))
 
     def stage(self, name, vals):
         """GET, modify, PUT. True when something changed."""
@@ -217,7 +228,10 @@ class Dut:
         new.update(vals)
         if new == cur:
             return False
-        code, r = self.api(f"/api/settings/{name}", "PUT", new)
+        # a hidden key that is to be empty goes out by leaving it out (a
+        # blank would keep what the unit holds)
+        code, r = self.api(f"/api/settings/{name}", "PUT",
+                           stored_settings.for_put(new, name))
         if code != 200:
             raise Bench(f"PUT {name}: HTTP {code} {r}")
         return True

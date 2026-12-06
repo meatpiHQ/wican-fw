@@ -43,6 +43,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from stored_settings import as_stored, no_pairing_window  # noqa: E402
 from bleak import BleakScanner  # noqa: E402
 
 from ble_http_pi import Tunnel, rand_blob  # noqa: E402  (rand_blob: transfer_leg, used by ble_phy_pc.py)
@@ -134,10 +136,14 @@ def stage_configure(ip, passkey, handover, nm_profile):
         print(f"  baseline kept from {STATE}", flush=True)
     else:
         saved = {"device_id": device_id, "sta_mac": info.get("mac", ""),
-                 "ble": clean(api(ip, "/api/settings/ble_manager")[1]),
+                 # the passkey as the unit holds it (the answer hides it): the restore puts it back
+                 "ble": as_stored(clean(api(ip, "/api/settings/ble_manager")[1]), "ble_manager",
+                                  lambda: api(ip, "/api/settings/backup")[1]),
                  "ble_http": clean(api(ip, "/api/settings/ble_http")[1]),
                  "ifm": clean(api(ip, "/api/settings/interface_manager")[1]),
                  "faults": api(ip, "/api/faults")[1].get("faults", []),
+                 # the unit's count is one over its whole history: what counts is what this run adds
+                 "unexpected_resets": status.get("unexpected_resets", 0),
                  "legs": {}, "handover": handover}
         save(saved)
     check("configure_baseline", "phy" in saved["ble"] and device_id != "",
@@ -146,7 +152,8 @@ def stage_configure(ip, passkey, handover, nm_profile):
 
 
 def apply_phy(ip, saved, passkey, phy, adv, boot_before, tag, nm_profile=None):
-    ble = dict(saved["ble"])
+    # no pairing window for the run (2026-12-05): each link of the matrix pairs anew
+    ble = no_pairing_window(dict(saved["ble"]))
     # the Full memory profile: the Lean default (ble_manager v5, 2026-10-31)
     # runs legacy advertising on 1M only and refuses the BLE 5 words; the
     # restore puts the found profile back with the rest
@@ -378,8 +385,9 @@ def stage_restore(hint, nm_profile):
         before = {f["code"] for f in saved["faults"]}
         new = [f for f in api(nip2, "/api/faults")[1].get("faults", []) if f["code"] not in before]
         check("restore_no_new_faults", not new, str(new)[:200])
-        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == 0,
-              f"unexpected_resets={st2.get('unexpected_resets')}")
+        unexp0 = saved.get("unexpected_resets", 0)
+        check("restore_no_unexpected_resets", st2.get("unexpected_resets", 0) == unexp0,
+              f"unexpected_resets {unexp0} at the start, {st2.get('unexpected_resets')} now")
         os.replace(STATE, STATE + ".done")
 
 
