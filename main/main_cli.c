@@ -382,6 +382,8 @@ static int cmd_debug(int argc, char **argv)
 #define FACTORY_RESET_TIMEOUT_MS 60000 /* legacy 60 s confirm window */
 
 static bool s_freset_pending;
+/* --full: the backup key and the SD card's logs too */
+static bool s_freset_full EXT_RAM_BSS_ATTR;
 static int64_t s_freset_deadline_ms;
 
 static int64_t uptime_ms_now(void)
@@ -393,6 +395,14 @@ static int cmd_factoryreset(int argc, char **argv)
 {
     bool confirm = (argc >= 2 && (strcmp(argv[1], "-c") == 0 ||
                                   strcmp(argv[1], "--confirm") == 0));
+    bool full = (argc >= 2 && strcmp(argv[1], "--full") == 0);
+
+    if (argc >= 2 && !confirm && !full)
+    {
+        cmdline_printf("Error: unknown option '%s'. Options: --full, "
+                       "-c/--confirm\n", argv[1]);
+        return 1;
+    }
 
     if (confirm)
     {
@@ -415,10 +425,22 @@ static int cmd_factoryreset(int argc, char **argv)
         }
 
         cmdline_printf("Starting factory reset...\n");
-        cmdline_printf("Wiping the settings, the stored data and NVS "
-                       "(the SD card is kept)...\n");
 
-        esp_err_t err = main_factory_reset();
+        if (s_freset_full)
+        {
+            cmdline_printf("Wiping the settings, the stored data and NVS "
+                           "with the backup key;\n");
+            cmdline_printf("the SD card's logs and backup copies are "
+                           "removed at the restart...\n");
+        }
+        else
+        {
+            cmdline_printf("Wiping the settings, the stored data and NVS "
+                           "(the SD card is kept)...\n");
+        }
+
+        esp_err_t err = s_freset_full ? main_factory_reset_full()
+                                      : main_factory_reset();
 
         s_freset_pending = false;
 
@@ -436,7 +458,8 @@ static int cmd_factoryreset(int argc, char **argv)
                                 RESTART_TRACKER_SOURCE_CMDLINE, 0);
     }
 
-    if (s_freset_pending && uptime_ms_now() <= s_freset_deadline_ms)
+    if (s_freset_pending && uptime_ms_now() <= s_freset_deadline_ms &&
+        full == s_freset_full)
     {
         cmdline_printf("Factory reset already pending. You have %ld "
                        "seconds to confirm.\n",
@@ -448,6 +471,7 @@ static int cmd_factoryreset(int argc, char **argv)
     }
 
     s_freset_pending = true;
+    s_freset_full = full; /* the last request before the confirm decides */
     s_freset_deadline_ms = uptime_ms_now() + FACTORY_RESET_TIMEOUT_MS;
 
     cmdline_printf("=== FACTORY RESET WARNING ===\n");
@@ -458,8 +482,23 @@ static int cmd_factoryreset(int argc, char **argv)
     cmdline_printf("the dashboard, certificate sets and the backup copy "
                    "on the flash,\n");
     cmdline_printf("then reboot to factory defaults (AP mode).\n");
-    cmdline_printf("The SD card is NOT touched. The crash report and the "
-                   "backup key are kept.\n");
+    if (full)
+    {
+        cmdline_printf("FULL: the backup key goes too (encrypted backups of "
+                       "this device can no\n");
+        cmdline_printf("longer be opened), and at the restart the SD card's "
+                       "logs, tracks, CAN\n");
+        cmdline_printf("logs, device logs and backup copies are removed. "
+                       "Other files on the\n");
+        cmdline_printf("card and the crash report are kept.\n");
+    }
+    else
+    {
+        cmdline_printf("The SD card is NOT touched. The crash report and "
+                       "the backup key are kept.\n");
+        cmdline_printf("('factoryreset --full' also removes the backup key "
+                       "and the SD card's logs.)\n");
+    }
     cmdline_printf("\n");
     cmdline_printf("This action CANNOT be undone!\n");
     cmdline_printf("\n");
@@ -575,8 +614,10 @@ esp_err_t main_cli_register(void)
           .func = cmd_pending },
         { .command = "factoryreset",
           .help = "Factory reset: wipes the settings, the stored data and "
-                  "NVS (not the SD card), reboots",
-          .hint = "Options: -c/--confirm",
+                  "NVS (not the SD card), reboots; --full also drops the "
+                  "backup key and removes the SD card's logs and backup "
+                  "copies",
+          .hint = "Options: --full, -c/--confirm",
           .func = cmd_factoryreset },
     };
 

@@ -9,7 +9,10 @@ device RUNS on never change):
   s0  the listing: every component has a document and a schema; none is
       degraded (running on defaults after a failed load) and none waits for
       a restart; every stored key is in its schema and fits it (type, enum,
-      minimum, maximum, maxLength); every schema key is in the document
+      minimum, maximum, maxLength); every schema key is in the document; the
+      keys hidden without a password's name (the Bluetooth passkey, the SIM
+      PIN, the webhook addresses, 2026-12-03) are served hidden: "" for a
+      string, null for the passkey
   s1  save without an edit: the document as read is PUT back and answers
       `changed:false` (a page saved untouched must not ask for a restart;
       the redacted passwords must not count as an edit)
@@ -51,6 +54,10 @@ import pcbench  # noqa: E402
 
 SECRET = re.compile(r"password|passkey|psk|_key$|^key$|token|secret|sim_pin|private", re.I)
 INJECTED = ("degraded", "pending_reboot")
+# hidden in a settings answer without a password's name (2026-12-03): the key is
+# served, its value is not ("" for a string, null for the passkey, a number)
+HIDDEN = {("ble_manager", "passkey"), ("espnetlink", "sim_pin"),
+          ("ha_webhooks", "url"), ("ha_webhooks", "url2")}
 
 
 def clean(doc):
@@ -184,6 +191,7 @@ def main():
             names = [n for n in names if n in only]
         run.check("s0_components_listed", len(names) > 0, f"{len(names)} components")
         degraded, pending, no_schema, misfit, missing, extra = [], [], [], [], [], []
+        shown = []
         for n in names:
             raw = read(n)
             if raw.get("degraded"):
@@ -202,6 +210,12 @@ def main():
                 if k not in props:
                     extra.append(f"{n}.{k}")
                     continue
+                if (n, k) in HIDDEN:
+                    # served hidden (2026-12-03): "" for a string, null for the one number
+                    want = None if props[k].get("type") in ("integer", "number") else ""
+                    if v != want or type(v) is not type(want):
+                        shown.append(f"{n}.{k} = {json.dumps(v)[:40]}")
+                    continue
                 why = fits(v, props[k])
                 if why:
                     misfit.append(f"{n}.{k}: {why}")
@@ -214,6 +228,8 @@ def main():
         run.check("s0_none_waiting_for_a_restart", not pending, ", ".join(pending))
         run.check("s0_every_stored_value_fits_its_schema", not misfit, " | ".join(misfit)[:400])
         run.check("s0_every_stored_key_is_in_its_schema", not extra, ", ".join(extra)[:300])
+        if not only or any(n in only for n, _ in HIDDEN):
+            run.check("s0_hidden_keys_are_served_hidden", not shown, ", ".join(shown)[:300])
         run.check("s0_every_schema_key_is_in_its_document", not missing, ", ".join(missing)[:300])
         run.metric("components", len(names))
         run.metric("keys", keys_total)

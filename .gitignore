@@ -5,6 +5,13 @@ esp_idf_components/
 build_clang/
 # public-shape verification builds (idf.py -B build_public, no pack overlay)
 build_public/
+# bench builds with the MQTT bench surface (build.ps1 -Bench): never a release image
+build_bench/
+build_setup/
+# a build that trusts the bench PC's signing key (build.ps1 -BenchKey): never a release image
+build_signed/
+# a signing key never comes near a repository (tools/fw_sign.py keeps the bench key elsewhere)
+*.pem
 # bench-run artifacts (test.ps1 writes dated reports here)
 test-reports/
 # exact DUT settings retained only until the public relay bench restores them

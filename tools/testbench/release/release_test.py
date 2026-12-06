@@ -61,7 +61,9 @@ REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import bench_ports  # noqa: E402
+import bench_surface  # noqa: E402
 import fw_image  # noqa: E402
+import fw_sign  # noqa: E402
 import pcbench  # noqa: E402
 
 PROJECT = "wican-fw_obd_pro"
@@ -332,6 +334,18 @@ class ReleaseTest:
         vtxt = open(os.path.join(REPO, "version.txt"), encoding="utf-8").read().strip()
         run.check("image_version_is_version_txt", info["version"] == vtxt,
                   "%s vs %s" % (info["version"], vtxt))
+        # a release image carries no MQTT bench surface (2026-12-03): the
+        # image itself is read, as tools/bench_surface.py does after a build
+        surface = {m: n for m, n in bench_surface.scan(self.image).items() if n}
+        run.check("image_has_no_mqtt_bench_surface", not surface,
+                  json.dumps(surface) if surface else "none of %s" % ", ".join(
+                      m.decode() for m in bench_surface.MARKERS))
+        # nor does it trust a bench PC's signing key (2026-12-04, signed
+        # firmware): such an image takes whatever that PC signs. Read from
+        # the image, as tools/fw_sign.py marker does after every build
+        bench_keys = sorted({m.group(1).decode().lower() for m in fw_sign.MARK.finditer(self.image)})
+        run.check("image_trusts_no_bench_signing_key", not bench_keys,
+                  ", ".join(bench_keys) if bench_keys else "no WICAN-BENCH-FW-KEY text in the image")
         code, out = ssh(a.pi, "true", 20)
         run.check("pi_answers", code == 0, out.strip()[:120])
         code, inf = self.dut.api("/api/info", timeout=6)

@@ -1,0 +1,10 @@
+# The entry of this project's own code in the software list of a release
+# (Espressif's esp-idf-sbom, run by tools/sbom.py).
+description: WiCAN PRO firmware, the composition root
+supplier: 'Organization: MeatPi Electronics'
+license: GPL-3.0-only
+# Third-party code inside a managed component that carries no entry of its own.
+# A file cannot be added to managed_components and the tool hangs extra
+# packages on a component only, so it is listed here.
+virtpackages:
+  - sbom_littlefs.yml

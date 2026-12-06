@@ -601,7 +601,8 @@ def main():
             if srv is None:
                 srv = {"name": "slcan0", "proto": "tcp", "port": 3333}
                 want["socket_manager"]["servers"].append(srv)
-            srv.update({"enabled": True, "proto": "tcp", "port": 3333})
+            # the bench's client is on the unit's home network (allow_lan, 2026-12-04)
+            srv.update({"enabled": True, "proto": "tcp", "port": 3333, "allow_lan": True})
             rows = [b for b in want["bridge_manager"]["bridges"]
                     if b["name"] != "br_slcan" and "slcan0" not in (b.get("a"), b.get("b"))]
             rows.append({"name": "br_slcan", "a": "can", "b": "slcan0", "translator": "slcan", "enabled": True})

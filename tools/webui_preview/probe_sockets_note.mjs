@@ -38,7 +38,7 @@ const rows = () => $$("#view .brline");
 const rowSelects = (r) => [...r.querySelectorAll("select")];          // [iface, conn]
 const rowDetail = (r) => r.parentElement;                              // the row box (port + protocol live below the line)
 const rowPort = (r) => rowDetail(r).querySelector('input[type="number"]');
-const rowProto = (r) => [...rowDetail(r).querySelectorAll("select")].slice(2)[0];   // the Protocol select (CAN bus rows)
+const rowProto = (r) => rowDetail(r).querySelector('select[data-sel="translator"]');   // the Protocol select (CAN bus rows)
 
 const DEFAULT_BRIDGES = [
   { name: "br_obd", a: "obd", b: "ws_obd", translator: "raw", enabled: true },

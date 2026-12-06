@@ -21,7 +21,14 @@ Legs:
       redacted (every secret blank); encrypted refused until the key file was
       downloaded, the key file (64 hex), then the encrypted download
   b2  the deny list: /api/fs refuses /data/certs, /data/backups, /sd/backups
-      and lists neither under /data
+      and lists neither under /data; since 2026-12-03 also the two routes
+      that WRITE: an upload into a certificate set (the route skipped the
+      check: a certificate part could be planted or replaced through the
+      file browser) and into the backup copies, and a delete there. The
+      upload is judged by the certificate list, not by the status code
+      alone: a set of the bench's own gets its CA through /api/certs, the
+      file route is asked to add a client certificate to it, and the set
+      must not have one afterwards. The set is removed again
   b3  the round trip from a file: auto_copy off (a planned restart), a harmless
       setting changed and submitted (a restart), a script deleted, the plain
       file inspected (no warning) and restored (a restart), then every part
@@ -47,6 +54,16 @@ Legs:
       and the copies keep refreshing around it. Needs a valid clock on the
       DUT (the refresh is judged by its time stamp): without NTP through the
       Pi set it (POST /api/rtc {"epoch"}) before the leg
+  b10 (2026-12-03) the secrets a settings answer and a redacted file never
+      carry, beyond the passwords: the Bluetooth passkey (a number, served
+      as null), the dongle's SIM PIN and the two webhook addresses (served
+      as ""). Each gets a value of the bench's own through the settings
+      route (stored, never submitted: nothing restarts, the unit runs on
+      what it booted with). The plain file is the witness of what is
+      stored: it carries the four values; the settings answers and the
+      redacted file do not; the documents as served, sent back, change
+      nothing; a key left out of a save takes its default (how a stored
+      SIM PIN is removed). The four are put back as found
   b9  (issue #987, 2026-10-16, OPT-IN: --factory --reset-dut host:port) the
       factory reset and its undo. Since 2026-10-26 the reset is the device's
       full wipe (main_factory_reset: the settings partition, /data and NVS
@@ -91,18 +108,30 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 import pcbench  # noqa: E402
 
 OWN_TAGS = ("config_backup", "api_http", "filesystem")
-LEGS = ["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"]
+LEGS = ["b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b10"]
 OPT_IN_LEGS = ["b9"]   # need a rig lever: run with --factory
 FILE_PARTS = ["settings", "vehicles", "databases", "scripts", "dashboard"]
 SECRET_SUFFIXES = ("_password", "private_key", "preshared_key", "auth_key",
                    "_token", "api_key")
 SECRET_EXTRA = {("mqtt_manager", "username"), ("espnetlink", "apn_user"),
+                ("espnetlink", "sim_pin"), ("ble_manager", "passkey"),
                 ("ha_webhooks", "url"), ("ha_webhooks", "url2"),
                 ("data_destinations", "url"),
                 ("data_destinations", "basic_username")}
+# leg b10: the keys the settings answers hide besides the passwords, each with
+# a value of the bench's own that is easy to find in a body
+B10_VALUES = {("ble_manager", "passkey"): 739518,
+              ("espnetlink", "sim_pin"): "73951846",
+              ("ha_webhooks", "url"): "http://bench-b10.invalid/api/webhook/b10secretone",
+              ("ha_webhooks", "url2"): "http://bench-b10.invalid/api/webhook/b10secrettwo"}
+B10_MARKS = ("739518", "73951846", "b10secretone", "b10secrettwo")
 MUTATED = ("rtc_manager", "ntp_server2")   # the harmless setting the legs change
 MUTATED_VALUE = "bench-backup.invalid"
 BENCH_SCRIPT = "/data/scripts/bench_backup_probe.be"
+B2_SET = "bench-b2-probe"           # a certificate set of the bench's own (leg b2)
+# what the certificate store takes for a PEM certificate: the frame and printable text. Never a real one
+B2_PEM = (b"-----BEGIN CERTIFICATE-----\nYmVuY2ggYjIgcHJvYmUsIG5vdCBhIGNlcnRpZmljYXRl\n"
+          b"-----END CERTIFICATE-----\n")
 
 
 def raw(base, path, method="GET", data=None, ctype="application/json",
@@ -128,6 +157,11 @@ def secret_keys(component, obj, path=""):
                 out += secret_keys(component, v, path + "/" + k)
             elif isinstance(v, str) and (k.endswith(SECRET_SUFFIXES)
                                          or (component, k) in SECRET_EXTRA):
+                out.append((path + "/" + k, v))
+            elif (component, k) in SECRET_EXTRA and not isinstance(v, bool) \
+                    and (v is None or isinstance(v, (int, float))):
+                # a secret that is a number (the Bluetooth passkey): a number
+                # in a plain file, null in a redacted one
                 out.append((path + "/" + k, v))
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
@@ -326,16 +360,17 @@ def main():
                 secrets += [(comp + p, v) for p, v in secret_keys(comp, entry.get("data"))]
             run.metric("secret_keys_in_plain", len(secrets))
             run.check("b1_plain_carries_secrets_verbatim",
-                      any(v != "" for _, v in secrets), "no secret has a value on this unit")
+                      any(v not in ("", None) for _, v in secrets), "no secret has a value on this unit")
             code, rtext = raw(base, "/api/backup?redact=1")
             red = json.loads(rtext) if code == 200 else {}
             save("b1_redacted.json", rtext)
             blank = []
             for comp, entry in red.get("parts", {}).get("settings", {}).items():
                 blank += secret_keys(comp, entry.get("data"))
+            # a string reads "", the one secret number (the passkey) reads null
             run.check("b1_redacted_blanks_every_secret", code == 200 and red.get("redacted") is True
-                      and blank and all(v == "" for _, v in blank),
-                      str([p for p, v in blank if v != ""][:5]))
+                      and blank and all(v in ("", None) for _, v in blank),
+                      str([p for p, v in blank if v not in ("", None)][:5]))
             run.check("b1_redacted_keeps_the_rest",
                       red.get("parts", {}).get("vehicles") == ref["parts"]["vehicles"])
             code, etext = raw(base, "/api/backup?encrypt=1")
@@ -373,6 +408,46 @@ def main():
             run.check("b2_data_listing_hides_the_folders", code == 200 and "certs" not in names and "backups" not in names, str(names))
             code, t = raw(base, "/api/fs/mkdir?path=/data/backups/x", "POST", b"")
             run.check("b2_mkdir_under_backups_refused", code == 404, str(code))
+
+            # the routes that write (2026-12-03). A set of the bench's own, made the
+            # proper way; the file route must not be able to add a part to it
+            def cert_sets():
+                code, t = raw(base, "/api/certs")
+                try:
+                    return {x.get("name"): x for x in json.loads(t).get("sets", [])} if code == 200 else None
+                except ValueError:
+                    return None
+
+            sets0 = cert_sets()
+            run.check("b2_cert_list_readable", sets0 is not None and B2_SET not in sets0, str(sets0)[:120])
+            code, t = raw(base, f"/api/certs/upload?set={B2_SET}&type=ca", "POST", B2_PEM, "application/x-pem-file")
+            made = code == 200
+            run.check("b2_bench_cert_set_made", made, f"{code} {t[:80]}")
+            try:
+                code, t = raw(base, f"/api/fs/upload?path=/data/certs/{B2_SET}/client.crt", "POST", B2_PEM,
+                              "application/octet-stream")
+                run.check("b2_upload_into_a_cert_set_refused", code == 404, f"{code} {t[:80]}")
+                # the certificate list is read from the folder again at every store: the CA once more
+                raw(base, f"/api/certs/upload?set={B2_SET}&type=ca", "POST", B2_PEM, "application/x-pem-file")
+                mine = (cert_sets() or {}).get(B2_SET) or {}
+                planted = mine.get("cert") is not False
+                run.check("b2_no_part_planted_through_the_file_route", made and not planted, str(mine))
+                code, t = raw(base, f"/api/fs/file?path=/data/certs/{B2_SET}/ca.pem", "DELETE")
+                run.check("b2_delete_in_a_cert_set_refused", code == 404, f"{code} {t[:80]}")
+                still = (cert_sets() or {}).get(B2_SET) or {}
+                run.check("b2_the_set_keeps_its_ca", still.get("ca") is True, str(still))
+                if planted:
+                    # a firmware that lets the upload through: nothing more is written where
+                    # the API cannot take it away again
+                    run.check("b2_upload_under_backups_refused", False, "not asked: the upload route does not check")
+                else:
+                    code, t = raw(base, "/api/fs/upload?path=/data/backups/b2_probe.txt", "POST", b"bench",
+                                  "application/octet-stream")
+                    run.check("b2_upload_under_backups_refused", code == 404, f"{code} {t[:80]}")
+            finally:
+                code, t = raw(base, f"/api/certs?set={B2_SET}", "DELETE")
+                run.check("b2_bench_cert_set_removed", (not made) or (code == 200 and cert_sets() == sets0),
+                          f"{code} {t[:80]}")
 
         # ---- b3: the round trip from a file ----------------------------------------------
         if "b3" in legs:
@@ -564,6 +639,105 @@ def main():
             raw(base, "/api/fs/file?path=" + q(dot_path), "DELETE")
             raw(base, "/api/fs/file?path=" + q(big_path), "DELETE")
             time.sleep(8)   # the sweep after the deletes
+
+        # ---- b10: what a settings answer and a redacted file never carry (2026-12-03) ---------
+        if "b10" in legs:
+            b10_comps = sorted({c for c, _ in B10_VALUES})
+
+            def b10_stored():
+                """The four values as the device holds them: the plain file is the witness."""
+                sett = plain_doc()[0]["parts"]["settings"]
+                return {(c, k): (sett.get(c) or {}).get("data", {}).get(k, "<absent>")
+                        for c, k in B10_VALUES}
+
+            def b10_put(comp, doc):
+                return dut.api(f"/api/settings/{comp}", "PUT", doc, timeout=15)
+
+            def b10_served(comp):
+                """The settings answer as served (dut.settings() fills the hidden keys in)."""
+                return {k: v for k, v in dut.get(f"/api/settings/{comp}").items()
+                        if k not in ("degraded", "pending_reboot")}
+
+            was = b10_stored()
+            pend0 = {c: dut.get(f"/api/settings/{c}").get("pending_reboot") for c in b10_comps}
+            run.check("b10_the_four_keys_are_stored", "<absent>" not in was.values(),
+                      str([f"{c}.{k}" for (c, k), v in was.items() if v == "<absent>"]))
+            try:
+                bad = []
+                for comp in b10_comps:
+                    doc = b10_served(comp)
+                    doc.update({k: v for (c, k), v in B10_VALUES.items() if c == comp})
+                    code, r = b10_put(comp, doc)
+                    if code != 200:
+                        bad.append(f"{comp}: http {code} {str(r)[:80]}")
+                now = b10_stored()
+                run.check("b10_bench_values_stored", not bad and now == B10_VALUES,
+                          " | ".join(bad) or str({f"{c}.{k}": v for (c, k), v in now.items()
+                                                  if v != B10_VALUES[(c, k)]}))
+                # the settings answers: every key still there, none with its value
+                shown, leaked = [], []
+                for comp in b10_comps:
+                    code, body = raw(base, f"/api/settings/{comp}")
+                    doc = json.loads(body) if code == 200 else {}
+                    for (c, k), v in B10_VALUES.items():
+                        if c != comp:
+                            continue
+                        hidden = None if isinstance(v, int) else ""
+                        if k not in doc or doc[k] != hidden or type(doc[k]) is not type(hidden):
+                            shown.append(f"{c}.{k} = {json.dumps(doc.get(k, '<absent>'))[:40]}")
+                    leaked += [f"{comp}: {m}" for m in B10_MARKS if m in body]
+                run.check("b10_settings_answers_hide_the_four", not shown, ", ".join(shown))
+                run.check("b10_no_bench_value_in_a_settings_answer", not leaked, ", ".join(leaked))
+                # a page that reads and saves without typing them again keeps them
+                moved = []
+                for comp in b10_comps:
+                    code, r = b10_put(comp, b10_served(comp))
+                    if code != 200 or not isinstance(r, dict) or r.get("changed") is not False:
+                        moved.append(f"{comp}: http {code} {str(r)[:60]}")
+                now = b10_stored()
+                run.check("b10_served_document_sent_back_changes_nothing", not moved and now == B10_VALUES,
+                          " | ".join(moved) or str({f"{c}.{k}": v for (c, k), v in now.items()
+                                                    if v != B10_VALUES[(c, k)]}))
+                # the redacted file: the keys are there, the values are not
+                code, rtext = raw(base, "/api/backup?redact=1")
+                red = (json.loads(rtext) if code == 200 else {}).get("parts", {}).get("settings", {})
+                save("b10_redacted.json", rtext)
+                rshown = []
+                for (c, k), v in B10_VALUES.items():
+                    data = (red.get(c) or {}).get("data", {})
+                    hidden = None if isinstance(v, int) else ""
+                    if k not in data or data[k] != hidden or type(data[k]) is not type(hidden):
+                        rshown.append(f"{c}.{k} = {json.dumps(data.get(k, '<absent>'))[:40]}")
+                run.check("b10_redacted_file_hides_the_four", code == 200 and not rshown, f"{code} " + ", ".join(rshown))
+                run.check("b10_no_bench_value_in_the_redacted_file",
+                          not [m for m in B10_MARKS if m in rtext], str([m for m in B10_MARKS if m in rtext]))
+                # a key left out of a save takes its default: how a stored SIM PIN is removed
+                doc = b10_served("espnetlink")
+                doc.pop("sim_pin", None)
+                code, r = b10_put("espnetlink", doc)
+                now = b10_stored()
+                run.check("b10_a_key_left_out_takes_its_default", code == 200
+                          and now[("espnetlink", "sim_pin")] == ""
+                          and now[("ble_manager", "passkey")] == B10_VALUES[("ble_manager", "passkey")],
+                          f"{code} sim_pin={now[('espnetlink', 'sim_pin')]!r}")
+            finally:
+                # as found: a value goes back as itself, an empty one by leaving its key out
+                # (a blank keeps what is stored, which would be the bench's value here)
+                for comp in b10_comps:
+                    doc = b10_served(comp)
+                    for (c, k), v in was.items():
+                        if c != comp:
+                            continue
+                        if v in ("", "<absent>"):
+                            doc.pop(k, None)
+                        else:
+                            doc[k] = v
+                    b10_put(comp, doc)
+                now = b10_stored()
+                run.check("b10_the_four_as_found", now == was,
+                          str([f"{c}.{k}" for (c, k), v in now.items() if v != was[(c, k)]]))
+                pend1 = {c: dut.get(f"/api/settings/{c}").get("pending_reboot") for c in b10_comps}
+                run.check("b10_nothing_left_pending", pend1 == pend0, f"{pend0} -> {pend1}")
 
         # ---- b9: the factory reset (the full wipe since 2026-10-26) and its undo (#987) ------
         if "b9" in legs:

@@ -62,14 +62,29 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072
 CONFIG_FREERTOS_IN_IRAM=y
 CONFIG_LOG_COLORS=y
-CONFIG_LWIP_MAX_SOCKETS=18
+# 24 since 2026-12-05 (was 18): the HTTPS server's listener, its control
+# socket and its four sessions come on top of what every server had
+CONFIG_LWIP_MAX_SOCKETS=24
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=20480
 CONFIG_LWIP_TCP_WND_DEFAULT=20480
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_LWIP_PPP_SUPPORT=y
 CONFIG_LWIP_SNTP_MAX_SERVERS=2
 CONFIG_LWIP_HOOK_IP6_INPUT_NONE=y
-CONFIG_MBEDTLS_THREADING_C=n
+# The crypto library's locks (2026-12-05). Off since this file's first
+# version, when a TLS connection kept everything it used to itself. With
+# ESP-IDF 6 the library keeps ONE table of keys for every task (PSA) and
+# guards it with locks that exist only with this option: without it two TLS
+# handshakes in two tasks at the same moment (the HTTPS server's and an
+# outgoing one of MQTT, a Home Assistant push or the update check) write
+# that table unguarded. The IDF's own default is on.
+CONFIG_MBEDTLS_THREADING_C=y
+CONFIG_MBEDTLS_THREADING_PTHREAD=y
+# The unit makes its own certificate for HTTPS at its first start
+# (http_server_manager_cert.c)
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CRT_WRITE_C=y
+CONFIG_MBEDTLS_X509_CSR_WRITE_C=n
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
 # A server chain that ends in a cross-signed copy of a root the bundle holds
@@ -225,3 +240,21 @@ CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
 # bootloader (esp_ota_get_bootloader_description, GET /api/fw_update).
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_BOOTLOADER_PROJECT_VER=2
+
+# 2026-12-03: how deep a JSON text may nest before the parser refuses it. The
+# library's default is 1000, and the parser calls itself once per level: 64
+# bytes of stack per level, measured on the HTTP server's task (a 12 KB
+# stack). 24 levels cost 1.5 KB. The deepest document the firmware reads is a
+# backup that wraps a settings document, and a settings document may nest 12
+# levels (settings_manager, SM_JSON_MAX_DEPTH); the deepest real one has 4.
+# The stage `.\test.ps1 nesting` reads the limit back from the running unit.
+CONFIG_CJSON_NESTING_LIMIT=24
+
+# 2026-12-04: the stack hands over, with a UDP datagram, the interface it
+# arrived on (IP_PKTINFO). A UDP socket server that answers the unit's own
+# access point and USB link only (socket_manager's allow_lan off) needs it:
+# a datagram's sender address proves nothing, since a datagram needs no
+# answer. Without the option the component net_origin calls every datagram
+# "elsewhere" and such a server takes none. Cost: the address and the port a
+# datagram was sent to, kept with every datagram that waits in a socket.
+CONFIG_LWIP_NETBUF_RECVINFO=y

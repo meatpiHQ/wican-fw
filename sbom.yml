@@ -1,0 +1,10 @@
+# The project's entry in the software list of a release (Espressif's esp-idf-sbom,
+# run by tools/sbom.py). The version comes from the build (version.txt).
+description: WiCAN PRO firmware
+supplier: 'Organization: MeatPi Electronics'
+repository: https://github.com/meatpiHQ/wican-fw
+license: GPL-3.0-only
+document:
+  manufacturer:
+    name: 'Organization: MeatPi Electronics'
+    url: https://www.meatpi.com

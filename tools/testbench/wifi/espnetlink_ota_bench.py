@@ -14,7 +14,7 @@ tunnel (--dut localhost:18081; test.ps1 opens it, /ws/cli rides the same
 port), the dongle on the connector in usb_rndis mode, rpi001 serving the
 release lists and the images over HTTPS with the bench CA (actors/fw_server.py
 as the transient unit fw_bench on --port 8446; the server certificate for
---pi-ip in ~/wican-tls-fwbench, --plain = http). Images: the dongle build
+--pi-ip in ~/wican-tls-fwbench; https only). Images: the dongle build
 named by --dongle-image (default: the newest espnetlink-fw_*.bin in the
 dongle repo's build directory) and copies of it with a patched version
 (lib/fw_image.py): N1 1.22.1-alfa.1, N0 1.22.0-beta.1; the WiCAN's own image
@@ -47,7 +47,7 @@ Legs:
 
   python tools/testbench/wifi/espnetlink_ota_bench.py [--dut localhost:18081]
       [--dut-ip 10.42.1.194] [--pi rpi001] [--pi-ip 10.42.1.1] [--port 8446]
-      [--plain] [--dongle-image PATH] [--unplug] [--only o1,o2] [--logdir DIR]
+      [--dongle-image PATH] [--unplug] [--only o1,o2] [--logdir DIR]
 
 Prints `ESPNL OTA PASS` (or `ESPNL OTA PARTIAL PASS (legs: ...)`).
 """
@@ -107,7 +107,6 @@ def main():
     ap.add_argument("--pi", default="rpi001")
     ap.add_argument("--pi-ip", default="10.42.1.1", help="the Pi as the DUT reaches it")
     ap.add_argument("--port", type=int, default=8446)
-    ap.add_argument("--plain", action="store_true", help="serve over http (no bench CA)")
     ap.add_argument("--tls-dir", default="/home/meatpi/wican-tls-fwbench")
     ap.add_argument("--dongle-image", default="", help="the dongle build (default: the newest in the dongle repo)")
     ap.add_argument("--unplug", action="store_true", help="run o7 (the USB link cut mid-push over the console)")
@@ -131,7 +130,7 @@ def main():
     dut = pcbench.Dut(hostport, own_tags=OWN_TAGS, tasks=("fw_update",))
     base = dut.base
     pi = SshChannel(a.pi)
-    scheme = "http" if a.plain else "https"
+    scheme = "https"   # the firmware asks nothing over plain http (2026-12-04)
     base_url = "%s://%s:%d/" % (scheme, a.pi_ip, a.port)
 
     def save(name, text):
@@ -390,31 +389,29 @@ def main():
         # the server
         pi_run("mkdir -p %s/wican_pro/firmware/notes %s/espnetlink/firmware/notes" % (PI_ROOT, PI_ROOT))
         tls_dir = a.tls_dir
-        if not a.plain:
-            rc, _ = pi_run("test -d %s" % a.tls_dir)
-            if rc != 0:
-                tls_dir = "/home/meatpi/wican-tls"
+        rc, _ = pi_run("test -d %s" % a.tls_dir)
+        if rc != 0:
+            tls_dir = "/home/meatpi/wican-tls"
         scp(os.path.join(HERE, "..", "actors", "fw_server.py"), "/tmp/fw_server.py")
         for name in images:
             scp(images[name]["path"], "%s/%s" % (PI_ROOT, images[name]["file"]))
         pi_run("sudo -n systemctl stop fw_bench 2>/dev/null; sudo -n systemd-run --unit=fw_bench --collect -p User=meatpi "
-               "-p WorkingDirectory=/home/meatpi python3 -u /tmp/fw_server.py --root %s --port %d %s --redirect-images"
-               % (PI_ROOT, a.port, "--plain" if a.plain else "--tls-dir %s" % tls_dir))
+               "-p WorkingDirectory=/home/meatpi python3 -u /tmp/fw_server.py --root %s --port %d --tls-dir %s --redirect-images"
+               % (PI_ROOT, a.port, tls_dir))
         time.sleep(2)
         rc, out = pi_run("curl -sk -m 5 '%s://127.0.0.1:%d/__dump' | head -c 80" % (scheme, a.port))
         server_up = rc == 0 and "requests" in out
         run.check("o0_server_up", server_up, out[:160])
         if not server_up:
             raise pcbench.Bench("the release server did not come up on the Pi (journalctl -u fw_bench)")
-        if not a.plain:
-            rc, ca = pi_run("cat %s/ca.pem" % tls_dir)
-            code, r = raw(base, "/api/certs/upload?set=fwbench&type=ca", "POST", ca.encode(), "application/x-pem-file", 30)
-            cert_uploaded = code == 200
-            run.check("o0_bench_ca_uploaded", cert_uploaded, "%s %s" % (code, r[:120]))
+        rc, ca = pi_run("cat %s/ca.pem" % tls_dir)
+        code, r = raw(base, "/api/certs/upload?set=fwbench&type=ca", "POST", ca.encode(), "application/x-pem-file", 30)
+        cert_uploaded = code == 200
+        run.check("o0_bench_ca_uploaded", cert_uploaded, "%s %s" % (code, r[:120]))
         publish_wican(a_info)
         publish_dongle([dongle_release("N1", VER_N1), dongle_release("N0", VER_N0, "beta")])
         dut.restart({"fw_update": {"enabled": True, "channel": "alfa", "check_interval_h": 24,
-                                   "base_url": base_url, "cert_set": "" if a.plain else "fwbench"}})
+                                   "base_url": base_url, "cert_set": "fwbench"}})
         st = fwu()
         run.check("o0_settings_applied", st.get("channel") == "alfa" and st.get("enabled") is True, json.dumps({k: st.get(k) for k in ("channel", "enabled")}))
         e = wait_link(60)

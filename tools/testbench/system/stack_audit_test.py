@@ -197,7 +197,10 @@ def main():
     # PSRAM static that parks while Bluetooth is off); it exists once
     # Bluetooth has been on since boot, so the check is conditional (the
     # blesec stage asserts it with a bond written through the worker)
-    for name in ("vpn_state", "ml_wg_mgr", "nimble_host"):
+    # 2026-12-05: the HTTPS server's task as well (it exists while the
+    # setting `https` is on, the default; what it uses under load is the
+    # https stage's leg M2)
+    for name in ("vpn_state", "ml_wg_mgr", "nimble_host", "httpd_tls"):
         row = next((x for x in tasks if x.get("name") == name), None)
         if row is not None:
             check(f"{name} stack in PSRAM", row.get("stack_ext") is True,

@@ -36,13 +36,17 @@ case "$MODE" in
         sudo -n nmcli con up "$PROFILE" >/dev/null 2>&1 || { echo "join failed"; exit 4; }
         GW=$(nmcli -g IP4.GATEWAY dev show "$IF" 2>/dev/null | head -1)
         for i in $(seq 1 20); do
-            if curl -s -m 3 "http://$GW/api/info" | grep -q device_id; then
+            # the unit answers: with its id, or with 401 when it asks for a
+            # password (a bench that runs with one set, 2026-12-05)
+            ANSWER=$(curl -s -m 3 -w '\n%{http_code}' "http://$GW/api/info")
+            CODE=$(echo "$ANSWER" | tail -n 1)
+            if echo "$ANSWER" | grep -q device_id || [ "$CODE" = 401 ]; then
                 echo "DUT AP joined on $IF, gateway $GW"
                 exit 0
             fi
             sleep 3
         done
-        echo "joined $SSID on $IF (gateway $GW) but /api/info does not answer"
+        echo "joined $SSID on $IF (gateway $GW) but /api/info does not answer (the last try: http $CODE)"
         exit 5
         ;;
     down)

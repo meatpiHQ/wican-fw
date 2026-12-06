@@ -214,7 +214,8 @@ def servers_with_jack(servers, slot):
     for s in servers:
         s = dict(s)
         if s.get("name") == slot:
-            s.update({"name": JACK, "proto": "tcp", "port": PORT, "enabled": True})
+            # the bench's client is on the unit's home network (allow_lan, 2026-12-04)
+            s.update({"name": JACK, "proto": "tcp", "port": PORT, "enabled": True, "allow_lan": True})
         out.append(s)
     return out
 

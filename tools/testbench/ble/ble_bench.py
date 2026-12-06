@@ -11,13 +11,15 @@ CLI handler):
                  stand-in handler's UPPER-CASED reply
   5. perf:       RTT (p50/p95) and notify throughput through the echo bridge
 
-Pairing note: the device is IO_CAP_OUT with a STATIC passkey (settings,
-default 123456). BlueZ needs a KeyboardOnly-ish agent to enter it; this
+Pairing note: the device is IO_CAP_OUT with a STATIC passkey (settings;
+the factory 123456 no longer switches Bluetooth on, 2026-12-04, so the
+default here is the benches' 421337, which the on-target app
+components/ble_manager/test_apps stores as well). BlueZ needs a KeyboardOnly-ish agent to enter it; this
 script registers a D-Bus agent that answers RequestPasskey automatically.
 Remove a stale bond first: bluetoothctl remove <mac>.
 
 Usage (on rpi001):
-    sudo python3 ble_bench.py --passkey 123456 [--name WiC_] [--scenario all]
+    sudo python3 ble_bench.py --passkey 421337 [--name WiC_] [--scenario all]
 
 Needs: python3-dbus + bleak (pip install bleak dbus-python or apt
 python3-dbus). Expected output ends with: BLE BENCH PASS
@@ -87,7 +89,7 @@ def start_passkey_agent(passkey):
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", default="WiC_")
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=421337)
     ap.add_argument("--secs", type=int, default=10)
     args = ap.parse_args()
 

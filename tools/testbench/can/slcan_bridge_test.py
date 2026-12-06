@@ -810,6 +810,7 @@ def main():
     srv["enabled"] = True
     srv["proto"] = "tcp"
     srv["port"] = 3333
+    srv["allow_lan"] = True     # the bench's client is on the unit's home network (allow_lan, 2026-12-04)
     for b in bridges_on(br["bridges"], "slcan0"):
         b["enabled"] = False
     can["enabled"] = True

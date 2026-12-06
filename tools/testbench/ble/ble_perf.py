@@ -11,7 +11,7 @@ components/ble_manager/BENCHMARKS.md):
      pump twice.
   3. RTT:                      100 write->notify round trips, p50/p95/p99.
 
-Usage: python3 ble_perf.py [--passkey 123456] [--secs 20] [--blast 262144]
+Usage: python3 ble_perf.py [--passkey 421337] [--secs 20] [--blast 262144]
 Prints one RESULT line per scenario. Expected final line: BLE PERF DONE
 """
 import argparse
@@ -63,7 +63,7 @@ def start_passkey_agent(passkey):
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=421337)
     ap.add_argument("--secs", type=int, default=20)
     ap.add_argument("--blast", type=int, default=262144)  # 256 KB
     args = ap.parse_args()

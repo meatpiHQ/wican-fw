@@ -287,7 +287,8 @@ def main():
     sock = st.copy("socket_manager")
     for s in sock["servers"]:
         if s["name"] == "slcan0":
-            s.update({"enabled": True, "proto": "tcp", "port": 3333})
+            # the bench's client is on the unit's home network (allow_lan, 2026-12-04)
+            s.update({"enabled": True, "proto": "tcp", "port": 3333, "allow_lan": True})
     st.submit({"bridge_manager": bm, "socket_manager": sock}, "usb_obd <-raw-> slcan0")
     ser = tcp = None
     try:

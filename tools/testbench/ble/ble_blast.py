@@ -8,7 +8,7 @@ active the BLE connection suspends WiFi, so this measures the
 coex-free ceiling (the esp-idf ble_throughput demo's conditions).
 Run ON rpi001 with sudo.
 
-Usage: sudo python3 ble_blast.py [--bytes 262144] [--passkey 123456]
+Usage: sudo python3 ble_blast.py [--bytes 262144] [--passkey 421337]
 """
 import argparse
 import asyncio
@@ -63,7 +63,7 @@ def start_passkey_agent(passkey):
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bytes", type=int, default=262144)
-    ap.add_argument("--passkey", type=int, default=123456)
+    ap.add_argument("--passkey", type=int, default=421337)
     args = ap.parse_args()
 
     start_passkey_agent(args.passkey)

@@ -117,6 +117,33 @@ def dut_api(dut, path, timeout=5, ap_fallback=True):
 DUT_VIA = "rpi001"
 
 
+def dut_open_pairing(dut):
+    """Ask the DUT to open pairing for one central (POST /api/ble/pairing,
+    2026-12-05), through the bench Pi when the PC has no route. The DUT has
+    Bluetooth on as found here, so its pairing window is as found too: closed
+    unless the unit was started a moment ago. Nothing is stored: the opening
+    ends with the simulator's pairing or with its time. Returns what it did,
+    in words. A unit without a window (or an older firmware) is left alone."""
+    st, ble = dut_api(dut, "/api/ble", ap_fallback=False)
+    if st != 200 or not isinstance(ble, dict) or not ble.get("pairing_window_s"):
+        return "no pairing window on the DUT"
+    if ble.get("pairing_enabled"):
+        return f"pairing is open on the DUT ({ble.get('pairing_left_s')} s left)"
+    st, b = api(dut, "/api/ble/pairing", "POST", {"open": True}, timeout=5)
+    if st == 0:
+        try:
+            out = subprocess.run(["ssh", "-o", "BatchMode=yes", DUT_VIA,
+                                  "curl -s -m 5 -X POST -H 'Content-Type: application/json' "
+                                  f"-d '{{\"open\":true}}' {dut}/api/ble/pairing"],
+                                 capture_output=True, text=True, timeout=20).stdout
+            b = json.loads(out or "{}")
+            st = 200 if b.get("ok") else 0
+        except Exception as e:  # noqa: BLE001
+            return f"pairing not opened on the DUT: {e}"[:90]
+    return (f"pairing opened on the DUT for {b.get('pairing_left_s')} s" if st == 200
+            else f"pairing not opened on the DUT: {st} {str(b)[:60]}")
+
+
 class Sim:
     def __init__(self, base):
         self.base = base
@@ -245,6 +272,8 @@ def leg(sim, base, dut, phy, seconds, passkey):
     if st.get("state") != "idle":
         return {}
 
+    # the simulator pairs with the passkey: the DUT's pairing has to be open for it
+    print(f"  {tag}: {dut_open_pairing(dut)}", flush=True)
     s, b = sim.post({"action": "connect"})
     st = sim.wait_state(("connected", "idle"), 60)
     peer = st.get("peer", {})

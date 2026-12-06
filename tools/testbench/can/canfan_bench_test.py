@@ -136,6 +136,7 @@ def main():
     for s in sock.get("servers", []):
         if s["name"] == "slcan0":
             s["enabled"] = True
+            s["allow_lan"] = True   # the bench's client is on the unit's home network (allow_lan, 2026-12-04)
     api(ip, "/api/settings/socket_manager", "PUT", sock)
 
     # BOTH bridges on the can jack: the fan-out under test. Park ANY

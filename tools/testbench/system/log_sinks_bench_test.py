@@ -179,7 +179,8 @@ def main():
 
     my_ip = ip.rsplit(".", 1)[0] + ".1"  # this Pi = the hotspot gateway
     ls = dict(ls_before)
-    ls.update({"tcp_enabled": True, "tcp_port": TCP_PORT,
+    # tcp_allow_lan: this Pi is on the unit's home network (2026-12-04)
+    ls.update({"tcp_enabled": True, "tcp_port": TCP_PORT, "tcp_allow_lan": True,
                "udp_enabled": True, "udp_host": my_ip,
                "udp_port": UDP_PORT, "ws_enabled": True,
                "file_enabled": True, "file_max_kb": 64, "file_keep": 2,

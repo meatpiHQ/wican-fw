@@ -12,6 +12,11 @@ throughput: count/time messages at the broker between first and last,
 compare with the device's result message (ok vs dropped_full = offered
 vs sustainable). sustained: paced run, expect zero drops. rtt: echo
 round trip percentiles.
+
+The surface is in a bench build only since 2026-12-03 (build.ps1 -Bench,
+CONFIG_WICAN_MQTT_BENCH_SURFACE): against a released image, or a unit that
+is not on this broker, the run ends after three unanswered echoes with one
+line that starts `NO BENCH SURFACE:` (test.ps1 perf turns it into a SKIP).
 """
 import argparse
 import json
@@ -53,6 +58,26 @@ def run(args):
                    (f"{prefix}/bench/echo_re", 0)])
     cli.loop_start()
     time.sleep(0.5)
+
+    # Is the surface there at all? A released image has none since 2026-12-03
+    # (CONFIG_WICAN_MQTT_BENCH_SURFACE, build.ps1 -Bench): three echoes without
+    # an answer end the run with one line that says so, where the scenario
+    # itself would wait two minutes and print numbers of nothing.
+    for _ in range(3):
+        state["pending"] = time.perf_counter()
+        cli.publish(f"{prefix}/bench/echo", b"probe")
+        t0 = time.time()
+        while state["pending"] is not None and time.time() - t0 < 2:
+            time.sleep(0.005)
+        if state["pending"] is None:
+            break
+    if state["pending"] is not None:
+        print(f"NO BENCH SURFACE: {prefix}/bench/echo is not answered. Either this "
+              "firmware has no MQTT bench surface (a release build: load a bench "
+              "build, build.ps1 -Bench), or the unit is not connected to this broker")
+        cli.loop_stop()
+        return 3
+    state["rtts"].clear()
 
     if args.scenario in ("throughput", "sustained"):
         cmd = {"n": args.n, "size": args.size}
@@ -99,6 +124,7 @@ def run(args):
               f"p99={q[98]:.1f}ms")
 
     cli.loop_stop()
+    return 0
 
 
 if __name__ == "__main__":
