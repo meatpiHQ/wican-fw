@@ -65,6 +65,7 @@ import bench_surface  # noqa: E402
 import fw_image  # noqa: E402
 import fw_sign  # noqa: E402
 import pcbench  # noqa: E402
+import release_sign  # noqa: E402
 
 PROJECT = "wican-fw_obd_pro"
 ELF_SHA_OFF = fw_image.DESC_OFF + 144          # the descriptor's elf_sha256
@@ -222,6 +223,8 @@ class ReleaseTest:
         self.st0 = None
         self.image = None
         self.info = {}
+        self.key = ""               # the release key's digest (tools/release.json)
+        self.signed = False         # the image under test carries its signature
         self.device_id = ""
 
     # ---- the frame -------------------------------------------------------------------
@@ -321,8 +324,29 @@ class ReleaseTest:
     def r0_preflight(self):
         a, run = self.a, self.run
         path = a.image or current_image()
+        # the release key (2026-12-08): a release is the SIGNED file that
+        # tools/release_sign.py makes beside the build's image. It is what is
+        # tested when it is there, with developer mode off; a build without
+        # one is tested with developer mode on and its record says so (the
+        # publisher looks for the signed file's record)
+        self.key = release_sign.pinned_digest()
+        if not a.image:
+            signed, state = release_sign.signed_copy(path, self.key)
+            if state == "signed":
+                path = signed
         self.image, self.info = image_facts(path)
         info = self.info
+        self.signed = fw_sign.signed_by(self.image, [self.key]) == self.key
+        run.metric("image_signed_with", self.key if self.signed else "nothing")
+        run.check("image_names_the_release_key", self.key.encode("ascii") in self.image.lower(), self.key)
+        if self.signed:
+            plain = path[:-len(".signed.bin")] + ".bin" if path.endswith(".signed.bin") else ""
+            run.check("signed_file_is_the_build_beside_it",
+                      os.path.isfile(plain) and self.image.startswith(open(plain, "rb").read()),
+                      plain or "the signed file is not named <image>.signed.bin")
+        else:
+            print("NOTE: no file signed with the release key (python tools\\release_sign.py makes it): "
+                  "this build is tested with developer mode on, and the record is not a release's")
         run.metric("image_path", info["path"])
         run.metric("image_sha256", info["sha256"])
         run.metric("image_version", info["version"])
@@ -369,6 +393,7 @@ class ReleaseTest:
         self.found["autopid"] = self.dut.settings("autopid")
         self.found["ha_webhooks"] = self.dut.settings("ha_webhooks")
         self.found["script_engine"] = self.dut.settings("script_engine")
+        self.found["fw_update"] = self.dut.settings("fw_update")
         # the coverage matrix against the audit's task table
         code, out = sh([sys.executable, os.path.join(REPO, "tools", "stack_audit.py"),
                         "--tasks-json"], 120)
@@ -386,6 +411,15 @@ class ReleaseTest:
         run.metric("psram_tasks_unmapped", ",".join(unmapped) or "none")
         if unmapped:
             print("WARN: PSRAM-stack tasks with no release-test step: %s" % ", ".join(unmapped))
+        # the bench unit runs with developer mode on (2026-12-08), and a start
+        # with it on rewrites the security log's file (12 KB, security_log's
+        # README "Flash writes at a start"). The release set boots as a
+        # customer's unit does, so r2's count of the boot's flash writes is
+        # the firmware's own: off before the flash. r4 puts it on for a build
+        # without a signed file, the restore puts it back as found
+        if not a.no_flash and self.found["fw_update"].get("developer_mode") is True:
+            self.dut.restart({"fw_update": {"developer_mode": False}})
+            run.metric("developer_mode_before_the_flash", "found on, switched off")
         self.dut.as_found()
         self.st0 = self.dut.get("/api/status")
 
@@ -420,6 +454,9 @@ class ReleaseTest:
         run.check("fresh_boot_count_1", hist.get("boot_count") == 1, hist.get("boot_count"))
         self.dut.as_found()
         self.st0 = self.dut.get("/api/status")
+        # the restarts are counted from this start: r0 may have made one (developer
+        # mode off before the flash), and the flash started the unit's own count anew
+        self.dut.restarts = 0
 
     def r2_boot_health(self):
         run = self.run
@@ -474,6 +511,10 @@ class ReleaseTest:
         # submit a real one; the restore puts all three back as found
         changes = {"autopid": {"enabled": True}, "ha_webhooks": {"cli": not cli_found},
                    "script_engine": {"enabled": True}}
+        # developer mode off for a signed file (r10 uploads it: the unit must
+        # take it for its signature), on for a build without one
+        if "developer_mode" in self.found["fw_update"]:
+            changes["fw_update"] = {"developer_mode": not self.signed}
         b0 = self.dut.boot_count()
         t0 = time.time()
         self.dut.restart(changes)
@@ -608,6 +649,15 @@ class ReleaseTest:
     def r10_ota_upload(self):
         a, run = self.a, self.run
         inf0 = self.dut.get("/api/info")
+        o = self.dut.get("/api/ota/status")
+        if self.signed:
+            # the unit checks and waives nothing: when it takes the file, it
+            # took it for the release key's signature
+            run.check("unit_takes_signed_firmware_only", o.get("signing") is True and o.get("unsigned_ok") is False,
+                      "signing %s, unsigned_ok %s" % (o.get("signing"), o.get("unsigned_ok")))
+        else:
+            run.check("unit_checks_signatures_developer_mode_on", o.get("signing") is True
+                      and o.get("unsigned_ok") is True, "signing %s, unsigned_ok %s" % (o.get("signing"), o.get("unsigned_ok")))
         b0 = self.dut.boot_count()
         t0 = time.time()
         code, txt = raw_post(self.base, "/api/ota/upload", self.image, "application/octet-stream", 300)
@@ -770,6 +820,9 @@ class ReleaseTest:
         hw = self.found.get("ha_webhooks", {})
         se = self.found.get("script_engine", {})
         sm = self.found.get("sleep_manager", {})
+        fu = self.found.get("fw_update", {})
+        if "developer_mode" in fu:
+            changes["fw_update"] = {"developer_mode": fu["developer_mode"]}
         if "enabled" in ap:
             changes["autopid"] = {"enabled": ap["enabled"]}
         if "cli" in hw:
@@ -783,9 +836,11 @@ class ReleaseTest:
             cur_hw = self.dut.settings("ha_webhooks")
             cur_se = self.dut.settings("script_engine")
             cur_sm = self.dut.settings("sleep_manager")
+            cur_fu = self.dut.settings("fw_update")
         except pcbench.Bench:
             return
         if changes and (cur_ap.get("enabled") != ap.get("enabled") or cur_hw.get("cli") != hw.get("cli")
+                        or cur_fu.get("developer_mode") != fu.get("developer_mode")
                         or cur_se.get("enabled") != se.get("enabled")
                         or ("enabled" in sm and cur_sm.get("enabled") != sm.get("enabled"))):
             t0 = time.time()
@@ -823,6 +878,7 @@ class ReleaseTest:
             "complete": not self.a.only and not self.a.no_flash,
             "flashed": not self.a.no_flash,
             "image_sha256": self.info.get("sha256"),
+            "signed_with": self.key if self.signed else None,
             "elf_id": self.info.get("elf_id"),
             "version": self.info.get("version"),
             "project": self.info.get("project_name"),
