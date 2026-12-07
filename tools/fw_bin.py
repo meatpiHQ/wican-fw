@@ -52,11 +52,14 @@ def resolve(where="build", kind="bin"):
 
 
 def stale_siblings(image):
-    """Other wican-fw_*.<ext> files in the same dir (older builds)."""
+    """Other wican-fw_*.<ext> files in the same dir (older builds). The
+    image's own signed copy (<image>.signed.bin, tools/release_sign.py) is
+    not one."""
     d, cur = os.path.split(image)
-    ext = os.path.splitext(cur)[1]
+    stem, ext = os.path.splitext(cur)
     return sorted(f for f in os.listdir(d)
-                  if f.startswith("wican-fw") and f.endswith(ext) and f != cur)
+                  if f.startswith("wican-fw") and f.endswith(ext)
+                  and f not in (cur, stem + ".signed" + ext))
 
 
 def main():

@@ -190,7 +190,15 @@ if ($LASTEXITCODE -ne 0) { Write-Error "build failed (exit $LASTEXITCODE)" }
 # earlier commits stay in build\ and are listed so nobody flashes one by hand.
 $bin = python (Join-Path $PSScriptRoot 'tools\fw_bin.py') $buildName
 if ($LASTEXITCODE -ne 0 -or -not $bin) { Write-Error "no current image in $buildName\ (see tools\fw_bin.py output above)" }
-$stale = Get-ChildItem (Join-Path $PSScriptRoot $buildName) -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin }
+# The signed copy of a release sits beside the image (<image>.signed.bin,
+# tools\release_sign.py). After a build that changed the image it is another
+# build's: the tool removes it here, so nothing tests or publishes it. One
+# that is still this image stays, and is not an older image.
+$signedBin = Join-Path (Split-Path $bin) ([System.IO.Path]::GetFileNameWithoutExtension($bin) + '.signed.bin')
+if (Test-Path $signedBin) {
+    python (Join-Path $PSScriptRoot 'tools\release_sign.py') --status $bin
+}
+$stale = Get-ChildItem (Join-Path $PSScriptRoot $buildName) -Filter 'wican-fw*.bin' | Where-Object { $_.FullName -ne $bin -and $_.FullName -ne $signedBin }
 foreach ($s in $stale) { Write-Warning "older image left in $buildName\: $($s.Name) (flash_args does not use it; delete freely)" }
 $age = (Get-Date) - (Get-Item $bin).LastWriteTime
 "OK: $buildName\$(Split-Path $bin -Leaf) ($([math]::Round((Get-Item $bin).Length/1MB,2)) MB, written $([math]::Round($age.TotalMinutes,1)) min ago)"

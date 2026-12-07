@@ -23,12 +23,14 @@ static const char *TAG = "main";
 
 #define FW_KEYS_MAX 4
 
-/* THE RELEASE KEYS. None yet: the release key is made by Ali, once, and its
- * digest goes here (one line, 64 hex characters in quotes). With a second
- * line a spare key is trusted too, so a lost or leaked release key can be
- * dropped by the next release. The terminating NULL stays. */
+/* THE RELEASE KEYS: the digest of each (one line, 64 hex characters in
+ * quotes). The first is the release key made on 2026-12-08; it is the one
+ * tools/release.json names. With a second line a spare key is trusted too,
+ * so a lost or leaked release key can be dropped by the next release. The
+ * terminating NULL stays. */
 static const char *const RELEASE_KEY_DIGESTS[] =
 {
+    "51897d23261c8a434cc5d9ef7e9fd048066f26db3ced34eccff49a58da1fc0d6",
     NULL,
 };
 

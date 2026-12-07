@@ -27,6 +27,10 @@
     "coredump": "crash dumps"
   },
   "keep_in_manifest": 24,
+  "signing": {
+    "key_digest": "51897d23261c8a434cc5d9ef7e9fd048066f26db3ced34eccff49a58da1fc0d6",
+    "how": "python tools\\release_sign.py"
+  },
   "release_test": {
     "required": true,
     "max_age_h": 24,
