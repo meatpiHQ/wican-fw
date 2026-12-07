@@ -30,6 +30,7 @@ SEG_HDR_LEN = 8
 DESC_OFF = HEADER_LEN + SEG_HDR_LEN   # 32: the descriptor opens segment 0
 VERSION_OFF = DESC_OFF + 16           # 48
 PROJECT_OFF = DESC_OFF + 48           # 80
+ELF_SHA_OFF = DESC_OFF + 144          # 176: the descriptor's app_elf_sha256
 CHECKSUM_SEED = 0xEF
 
 
@@ -99,6 +100,15 @@ def info(data):
         out["digest_ok"] = None
         out["trailer_ok"] = len(data) == csum_off + 1
     return out
+
+
+def elf_id(data):
+    """Which build an image is: the first 16 hex characters of the ELF's
+    SHA-256 in its descriptor, which the unit says of the image it runs
+    (`elf_sha` of GET /api/restart/history). Two builds of one version
+    differ in it (the plain build and the one that trusts the bench key);
+    a patched copy keeps its build's."""
+    return data[ELF_SHA_OFF:ELF_SHA_OFF + 32].hex()[:16]
 
 
 def verify(data):

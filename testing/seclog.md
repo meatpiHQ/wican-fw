@@ -2,7 +2,7 @@
 
 Command: `.\test.ps1 seclog -Port <COMn>` (= `python tools\testbench\system\security_log_bench.py --dut localhost:18081 --console <COMn> --image <build\...bin> [--no-powercut] [--restore-only]`; the stage opens the tunnel through rpi001 and names the image itself).
 
-Needs: rpi001 (the tunnel: the unit sees the Pi's address as the sender of every request), the unit's serial console (no tail beside it), the bench power supply for one power cut (ECU sim v2's OBD pin 16), the plain build on the PC (`.\build.ps1`), which must be the build that runs on the unit, and an SD card in the unit (leg m; without one the leg is left out and the verdict is `PARTIAL PASS`, which the stage counts as red). Prints `SECURITY LOG PASS`, 48 checks, seven planned restarts and one power cut, about 4 minutes.
+Needs: rpi001 (the tunnel: the unit sees the Pi's address as the sender of every request), the unit's serial console (no tail beside it), the bench power supply for one power cut (ECU sim v2's OBD pin 16), the plain build on the PC (`.\build.ps1`), which must be the build that runs on the unit, and an SD card in the unit (leg m; without one the leg is left out and the verdict is `PARTIAL PASS`, which the stage counts as red). Prints `SECURITY LOG PASS`, 49 checks on a unit that runs with developer mode on (48 with it off), seven planned restarts and one power cut, about 4 minutes. Since 2026-12-08 every build names the release key: the stage's upload leg sends the build as it is, without a signature, so the unit has to run with developer mode on (the bench unit does; the stage stops with a sentence otherwise) and files the upload as `<version> unsigned`. A unit with developer mode on also files one record at every start, and the stage counts it: the records of 2026-12-08 below.
 
 The index row and the other stages: [../TESTING.md](../TESTING.md). The feature: `security_log`'s README in the components repo (the events, the record, the three files, when a file is written); the route: `components/HTTP_API.md` section 1c. The pure half (the record's bytes, the ring, the fold, a file's image, the start's number, the three classes, when a class's file is due, the time a record gets once the clock is known) is tested on the host (`.\test.ps1 host security_log`, 21 tests; which folders hold recorded data: `.\test.ps1 host filesystem`, 21 tests). The page's view is the probe's subject (`node tools\webui_preview\probe_security_log.mjs`, `SECURITY LOG PROBE PASS`, 48 checks over the mock API).
 
@@ -115,3 +115,50 @@ Before the first run, on the first build with the log (2026-12-04, by hand): the
 - **What stays on the bench unit:** the 14 data records of those two runs. Their numbers were given by the first cut, where 65 was a removal: the eight of them that were removals (four a run) read `data_expired` on this firmware. The first cut was never committed and ran on the bench unit alone.
 
 **2026-12-05 18:14 (the plain build `7c6902ca...`, 4,461,680 bytes, with the Bluetooth pairing window of that day): `SECURITY LOG PASS`, 48 checks, 249 s** (`test-reports/2026-12-05_1814_seclog.md`). The component has one event more since that day, `ble_pairing` (47, a change: pairing opened or closed, with who asked or why the unit did it itself), and one detail more for `ble_pair_failed` (`pairing is closed`). This stage runs with Bluetooth off and makes neither, so its counts are the ones of the run before it: the same 48 checks, `b4` (the answer names who asks as his own record names him) among them, the security log task's stack with 4,788 bytes of headroom, the internal heap's floor 46,328 bytes, 8 planned restarts, no E line. The two records are `blesec`'s to prove ([blesec.md](blesec.md)); the host suite has their names and classes (`.\test.ps1 host security_log`, 21 tests).
+
+**2026-12-08 01:41 (the release key in the tree, the bench unit with developer mode on): FAIL, five
+checks, 250 s** (`test-reports/2026-12-08_0141_seclog.md`). Every red check was the same fact, and
+it is the firmware doing what its README says: a start with developer mode on is a record
+(`developer_mode` via `device`, `on at this start`), filed behind the start line. The stage was
+written when a start by itself filed nothing, so the start line counted one number less than the
+route (`b2`, `g3`, `h4`), the planned restart added two numbers where one was expected (`g2`), and
+the close found eight records nobody had asked for, one per start (`z9`). The upload leg was green on
+its first run with the new expectation: the build nobody signed is filed as
+`firmware_installed` with `6.0.0-beta.17 unsigned`.
+
+**2026-12-08 01:49 (the stage knows the start record): `SECURITY LOG PASS`, 49 checks, 0 failed,
+247 s** (`test-reports/2026-12-08_0149_seclog.md`; the plain build `572d249e...`, 4,487,136 bytes,
+ELF `62f471cdc47d7427`). The stage reads developer mode as found and leaves it alone. With it on,
+each start line check wants exactly the one start record more than the line counted
+(`828:developer_mode/device//on at this start/x1` behind the line of start 173, and so on), and a
+new check at the close wants every start of the run in the log once
+(`z10_every_start_with_developer_mode_on_is_in_the_log_once`: 8 restarts, 8 records of count 1).
+With it off a start files nothing, as before, and such a record is one nobody asked for. Seven
+planned restarts and one power cut (3.7 s off; the access record of 300 ms before the cut was not
+kept, which the leg allows); the security log task's stack headroom 3,916 bytes (4,788 on
+2026-12-05: a start record is filed on every start now); the internal heap's floor 44,436 bytes;
+no E line, no crash line.
+
+**2026-12-08 08:20, by hand: what a start writes to flash, with developer mode on and off.** Asked
+by Ali ("Is there a possibility the security logs keeps writing every start that might kill the
+flash ?"). The plain build of that day (ELF `62f471cdc47d7427`), the bench lock held, the counters
+`health.flash` of `GET /api/status` read 45 s after each start:
+
+| Start | Flash writes | Bytes written | Blocks erased (4 KB each) | The newest record after it |
+|---|---|---|---|---|
+| Developer mode on, a plain restart | 29 | 12,928 | 4 | `developer_mode`, `on at this start`, count 2 |
+| Developer mode on, a plain restart | 29 | 13,312 | 7 | the same record, count 3 |
+| The restart that switches it off (a settings change before it) | 29 | 11,264 | 4 | - |
+| Developer mode off, a plain restart | 0 | 0 | 0 | - |
+| Developer mode off, a plain restart | 0 | 0 | 0 | - |
+| The restart that switches it back on | 87 | 37,120 | 12 | a new start record |
+
+With developer mode off (every unit unless its owner switched it on) a start files nothing and
+writes nothing. With it on, each start rewrites the log's 12 KB file once (the record of the start
+before it gets its count raised); the first start after the switch writes it twice and the
+configuration backup once. The data file system is LittleFS on 1,472 blocks of 4 KB with about
+1,430 free (`GET /api/fs/info?path=/data`: 6,029,312 B in all, 172,032 B used), and LittleFS puts
+each rewrite on other free blocks. An estimate, not a measurement: 7 blocks a start over 1,430
+blocks of 100,000 cycles each (the usual figure for this kind of flash, the chip's own not looked
+up) is about 20 million starts. Nothing was changed. The unit was left with developer mode on, as
+found.

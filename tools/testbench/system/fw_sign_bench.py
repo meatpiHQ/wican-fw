@@ -10,13 +10,17 @@ fw_update setting `developer_mode`) lets an UPLOADED file through without
 one; an update from the release list needs the signature whatever that
 switch says. A firmware that names no key checks nothing, as before.
 
-No released key exists on a bench: the unit under test is a build that
-trusts the bench PC's own key (`.\\build.ps1 -BenchKey` into build_signed\\,
-tools/fw_sign.py bench-key). The bench puts that build on the unit as an
-update, runs the legs and puts the plain build back, signed, the same way.
-Every file it sends is made here from the two builds: signed with the bench
-key, signed with a key made for this run and deleted with it, with a byte
-changed, with the sector cut off.
+Since 2026-12-08 every build names the release key (main/main_fw_keys.c),
+so the plain build checks too. The release key signs releases and nothing
+of a bench: the unit under test is a build that trusts the bench PC's own
+key as well (`.\\build.ps1 -BenchKey` into build_signed\\, tools/fw_sign.py
+bench-key). The bench puts that build on the unit as the owner would put a
+build MeatPi did not sign (developer mode on), runs the legs and puts the
+plain build back, signed with the bench key. Every file it sends is made
+here from the two builds: signed with the bench key, signed with a key made
+for this run and deleted with it, with a byte changed, with the sector cut
+off. The one file of the release key is the one tools/release_sign.py made
+beside the plain build (leg r3; without it the leg is not run).
 
 Rig (TESTING.md): the DUT on the bench AP reached over HTTP through an ssh
 tunnel (--dut localhost:18081, test.ps1 opens it), its serial console
@@ -28,11 +32,12 @@ firmware asks nothing over plain http).
 No PSU, no PCAN.
 
 Legs:
-  p   as found: the plain build, which checks nothing (`signing` false in
-      GET /api/ota/status); the files made and read back
-  u   a firmware that checks nothing takes a signed file: the build with
-      the bench key arrives as a signed upload and says `signing` true,
-      `unsigned_ok` false; its console names the key as a bench key (W)
+  p   as found: a plain build, which names the release key (`signing` true
+      in GET /api/ota/status); the files made and read back
+  u   the build with the bench key arrives with developer mode on (switched
+      on when it was off) and its console names the key as a bench key (W);
+      with developer mode off again it says `unsigned_ok` false and the
+      console says the rule
   s   developer mode off, every one of these is 403 with its own sentence
       and `signature` member, the status keeps what the session found, a W
       line says so:
@@ -56,16 +61,21 @@ Legs:
       the signature, not the image. ESP-IDF writes two E lines of its own
       for such an image (esp_image, esp_ota_ops): the leg expects exactly
       those two; d2 a file without a signature is taken and a W line names it
-  close: the settings as found (developer mode off again), the cert set
-      deleted, the server stopped, then the plain build back as a SIGNED
-      upload (the unit checks it); `signing` false again, no reset of its
-      own beyond the planned restarts, no crash line and no E line on the
-      console over the whole run (d3's two aside), the internal heap's floor
+  close: the cert set deleted, the server stopped, the plain build back as
+      a SIGNED upload with developer mode off (the build with the bench key
+      checks it), then:
+  r   the plain build with developer mode off, what a released firmware
+      takes: r1 a file without a signature and r2 the plain build signed
+      with the BENCH key are 403 (`none`, `unknown_key`); r3 the file
+      signed with the release key is taken
+      then the settings as found (developer mode as it was); no reset of
+      its own beyond the planned restarts, no crash line and no E line on
+      the console over the whole run (d3's two aside), the internal heap's
+      floor
 
 If the bench dies with the bench-key build on the unit: `--restore-only`
 with the same --logdir signs the plain build and puts it back, then the
-settings. The unit takes nothing unsigned in that state, and no released
-firmware trusts the bench key.
+settings. No released firmware trusts the bench key.
 
   python tools/testbench/system/fw_sign_bench.py --dut localhost:18081
       --dut-ip 10.42.1.41 --pi rpi001 --console COM7
@@ -97,6 +107,7 @@ sys.path.insert(0, os.path.join(HERE, "..", ".."))
 import fw_image  # noqa: E402
 import fw_sign  # noqa: E402
 import pcbench  # noqa: E402
+import release_sign  # noqa: E402
 from bench_console import CRASH, ELINE, Console  # noqa: E402
 from ssh_channel import SshChannel  # noqa: E402
 
@@ -279,6 +290,7 @@ def main():
         sigbyte[blk + 812 + 100] ^= 0x01
         struct.pack_into("<I", sigbyte, blk + 1196, zlib.crc32(bytes(sigbyte[blk:blk + 1196])) & 0xFFFFFFFF)
         files.update({
+            "p": p_data,
             "k": k_data, "k_signed": ks, "k_other": read(os.path.join(tmp, "k_other.bin")),
             "k_changed": bytes(changed), "k_sigbyte": bytes(sigbyte), "k_cut": ks[:-SECTOR],
             "p_signed": read(os.path.join(tmp, "p_signed.bin")),
@@ -384,24 +396,55 @@ def main():
     # ---- the way back ---------------------------------------------------------------------
     def shipped(found):
         """the settings to put back: as found, or the shipped ones when what was found is a
-        dead run's (the bench's server, developer mode on)"""
+        dead run's (the bench's server). Developer mode goes back as found: a bench unit
+        runs with it on, since every build names the release key (2026-12-08)"""
         if not isinstance(found, dict):
             found = {}
-        if str(found.get("base_url", "")).startswith(base_url) or found.get("cert_set") == "fwsign" \
-                or found.get("developer_mode") is True:
+        if str(found.get("base_url", "")).startswith(base_url) or found.get("cert_set") == "fwsign":
             print("WARN: the unit carries a previous run's settings: the shipped values go back", flush=True)
-            found = dict(found, channel="stable", cert_set="", base_url=SHIPPED_BASE, developer_mode=False)
+            found = dict(found, channel="stable", cert_set="", base_url=SHIPPED_BASE)
         return {k: found[k] for k in SETTINGS_KEYS if k in found}
 
-    def way_back(found):
-        """the settings as found, then the plain build as a signed upload"""
+    def runs(data):
+        """the unit runs this image (the ELF id of its descriptor)"""
+        return dut.get("/api/restart/history").get("elf_sha") == fw_image.elf_id(data)
+
+    rel = []                                 # the release key's own leg ran
+
+    def release_legs():
+        """the plain build with developer mode off: what a released firmware takes"""
+        print("== r the plain build, developer mode off: the release key alone", flush=True)
+        o = ota()
+        run.check("r0_the_plain_build_takes_signed_firmware_only", runs(files["p"]) and o.get("signing") is True
+                  and o.get("unsigned_ok") is False, brief(o))
+        refused("r1", "no_signature", files["p"], "none")
+        refused("r2", "the_bench_keys_signature", files["p_signed"], "unknown_key")
+        path, state = release_sign.signed_copy(a.image_plain, release_sign.pinned_digest())
+        if state != "signed":
+            print("NOTE: no file of this build signed with the release key (python tools\\release_sign.py, "
+                  "the YubiKey plugged in): r3 is not run", flush=True)
+            return
+        m = con.mark()
+        taken(read(path), "the plain build signed with the release key")
+        valid = said(m, "image signature valid")
+        run.check("r3_the_file_signed_with_the_release_key_is_taken", runs(files["p"]) and len(valid) == 1, str(valid[:1]))
+        rel.append(True)
+
+    def way_back(found, legs=None):
+        """the plain build back as a signed upload (developer mode off: the build with the
+        bench key takes it for the bench key's signature), then the settings as found"""
         now = dut.settings("fw_update")
         want = shipped(found)
-        if any(now.get(k) != v for k, v in want.items()):
-            dut.restart({"fw_update": want})
+        first = dict(want, developer_mode=False) if "developer_mode" in want else want
+        if any(now.get(k) != v for k, v in first.items()):
+            dut.restart({"fw_update": first})
         dut.api("/api/certs?set=fwsign", "DELETE")
-        if ota().get("signing"):
+        if not runs(files["p"]):
             taken(files["p_signed"], "the plain build, signed")
+        if legs:
+            legs()
+        if want.get("developer_mode") is True:
+            dut.restart({"fw_update": {"developer_mode": True}})
         return ota()
 
     found = None
@@ -429,18 +472,19 @@ def main():
             if os.path.isfile(found_file):
                 with open(found_file, encoding="utf-8") as f:
                     kept = json.load(f)
-            o = way_back(kept if kept is not None else dut.settings("fw_update"))
+            kept = kept if kept is not None else dut.settings("fw_update")
+            way_back(kept)
             pi_run("sudo -n systemctl stop fw_bench 2>/dev/null; true")
-            ok = o.get("signing") is False and dut.settings("fw_update").get("developer_mode") is False
+            ok = runs(files["p"]) and dut.settings("fw_update").get("developer_mode") == shipped(kept).get("developer_mode")
             print("FW SIGN RESTORE " + ("DONE" if ok else "FAILED"))
             sys.exit(0 if ok else 1)         # through the finally: the server, the folder with the files
 
-        if not run.check("p_as_found_the_plain_build_checks_nothing",
-                         state.get("signing") is False and state.get("unsigned_ok") is True and state.get("signature") == "",
-                         brief(state)):
+        if not run.check("p_as_found_a_plain_build_that_names_the_release_key",
+                         state.get("signing") is True and runs(files["p"]), brief(state)):
             raise pcbench.Bench("the unit is not as this bench needs it: the plain build of this tree "
-                                "(a firmware from before the check has no `signing`; a run that died: --restore-only)")
-        want = {"k": "none", "k_signed": "trusted", "k_other": "unknown_key", "k_changed": "damaged", "k_sigbyte": "damaged",
+                                "(a firmware that names no key says `signing` false; a run that died: --restore-only)")
+        want = {"p": "none",
+                "k": "none", "k_signed": "trusted", "k_other": "unknown_key", "k_changed": "damaged", "k_sigbyte": "damaged",
                 "p_signed": "trusted", "b": "none", "b_signed": "trusted", "b_other": "unknown_key"}
         run.check("p_the_tool_reads_each_file_as_made", all(reads[n] == w for n, w in want.items())
                   and reads["k_cut"] in ("none", "damaged"), json.dumps(reads))
@@ -454,7 +498,7 @@ def main():
         found = dut.settings("fw_update")
         if not os.path.isfile(found_file):
             save("as_found_fw_update.json", json.dumps(found))
-        run.check("p_developer_mode_off_as_found", found.get("developer_mode") is False, json.dumps(found))
+        run.metric("developer_mode_as_found", found.get("developer_mode"))
         k_info = fw_image.info(files["k"])
         run.metric("image_b", len(files["k"]))
         run.metric("image_signed_file_b", len(files["k_signed"]))
@@ -462,20 +506,28 @@ def main():
         code, sl = dut.api("/api/security/log?limit=1", timeout=15)
         sl0 = sl.get("next_seq", 0) if code == 200 and isinstance(sl, dict) else None   # None: no such log
 
-        # ---- u: a firmware that checks nothing takes a signed file ----------------------------
-        print("== u the build with the bench key arrives, signed", flush=True)
+        # ---- u: the build with the bench key arrives -------------------------------------------
+        # the plain build knows the release key alone, so the owner's way in is developer mode
+        print("== u the build with the bench key arrives (developer mode on: MeatPi did not sign it)", flush=True)
         left = True
+        if found.get("developer_mode") is not True:
+            dut.restart({"fw_update": {"developer_mode": True}})
+            time.sleep(4)
         m = con.mark()
-        taken(files["k_signed"], "the signed file of the build with the bench key")
+        taken(files["k"], "the build with the bench key, with developer mode on")
         o = ota()
-        run.check("u_a_firmware_without_the_check_takes_a_signed_file", o.get("signing") is True
-                  and not said(m, "image signature valid"), brief(o))
-        run.check("u_it_needs_a_signature_now", o.get("signing") is True and o.get("unsigned_ok") is False
-                  and o.get("signature") == "unchecked", brief(o))
         named = said(m, "BENCH signing key", "W")
+        run.check("u_the_plain_build_takes_it_with_developer_mode_on", runs(files["k"]) and o.get("signing") is True
+                  and o.get("unsigned_ok") is True, brief(o))
+        run.check("u_the_console_names_the_bench_key", len(named) == 1 and digest[:16] in named[0], " | ".join(named)[:300])
+        m = con.mark()
+        dut.restart({"fw_update": {"developer_mode": False}})
+        time.sleep(6)
+        o = ota()
         req = said(m, "image signature: required")
-        run.check("u_the_console_names_the_bench_key_and_the_rule", len(named) == 1 and len(req) == 1 and digest[:16] in named[0],
-                  " | ".join(named + req)[:300])
+        run.check("u_it_needs_a_signature_now_and_the_console_says_the_rule", o.get("signing") is True
+                  and o.get("unsigned_ok") is False and o.get("signature") == "unchecked" and len(req) == 1,
+                  "%s; %s" % (brief(o), req[:1]))
         run.check("u_same_version_another_slot", info().get("fw_version") == k_info["version"]
                   and info().get("partition") != inf0.get("partition"),
                   "%s on %s" % (info().get("fw_version"), info().get("partition")))
@@ -624,14 +676,15 @@ def main():
         # ---- close -----------------------------------------------------------------------------
         print("== close", flush=True)
         m = con.mark()
-        o = way_back(found)
+        o = way_back(found, release_legs)
         left = False
         now = dut.settings("fw_update")
         run.check("close_settings_as_found", now == found, "" if now == found else json.dumps(now)[:300])
         valid = said(m, "image signature valid")
-        run.check("close_the_plain_build_went_back_as_a_signed_upload", len(valid) == 1 and o.get("signing") is False
-                  and o.get("unsigned_ok") is True and info().get("fw_version") == version0[0],
-                  "%s; %s; %s" % (valid[:1], brief(o), info().get("fw_version")))
+        run.check("close_the_plain_build_went_back_as_a_signed_upload", len(valid) == 1 + len(rel) and runs(files["p"])
+                  and o.get("signing") is True and o.get("unsigned_ok") is (found.get("developer_mode") is True)
+                  and info().get("fw_version") == version0[0],
+                  "%s; %s; %s" % (valid[:2], brief(o), info().get("fw_version")))
         st1 = dut.get("/api/status")
         if st1.get("boot_count", 0) < st0.get("boot_count", 0):
             # an update between two images whose external-RAM data differ in size starts the

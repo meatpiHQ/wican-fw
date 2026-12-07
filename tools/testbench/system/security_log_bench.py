@@ -49,7 +49,8 @@ Legs:
       card file nothing
   g   a planned restart half a second after an access event: the record is
       there (the pre-restart write), the numbers go on, the start's number
-      is one more, the start line counts what the route counts
+      is one more, the start line counts what the route counts (and the
+      route holds the start's own record more, when developer mode is on)
   h   a power cut: an access record older than five seconds and a change
       one second old are there, no record is damaged, and the start's
       number went on although the restart tracker's own count starts over
@@ -64,6 +65,15 @@ Legs:
       that no leg asked for (the first run had a `firmware_rollback` that
       never happened), no crash line and no E line on the console, the
       writer task's stack headroom, the internal heap's floor
+
+Developer mode (2026-12-08). A unit that runs with developer mode on files
+one record at every start, `developer_mode` via `device` with the detail
+`on at this start`, behind its start line (a bench unit runs so since every
+build names the release key). The bench reads the setting as found and
+leaves it alone. With it on, the start line checks (b2, g3, h4) and g2 want
+exactly that one record more than the start line counted, and the close
+wants every start of the run in the log once (z10). With it off a start
+files nothing, as before, and such a record is one nobody asked for (z9).
 
   python tools/testbench/system/security_log_bench.py --dut localhost:18081
       --console COM7 --image build\\wican-fw_obd_pro.bin [--psu auto]
@@ -255,10 +265,57 @@ def main():
         return tuple(int(x) for x in m.groups()) if m else None
 
     def same_list(before, after):
-        """the records of `before` (from this run on) are in `after`, unchanged"""
+        """the records of `before` (from this run on) are in `after`, unchanged but for the
+        count of a start record, which a later start with developer mode on raises in place"""
         b = {e["seq"]: e for e in events(before) if e["seq"] >= seq0}
         aft = {e["seq"]: e for e in events(after)}
-        return [brief(e) for s, e in b.items() if aft.get(s) != e]
+        return [brief(e) for s, e in b.items()
+                if aft.get(s) != e and not (dev_on and is_start(e) and is_start(aft.get(s) or {}))]
+
+    def is_start(e):
+        """the record of a start with developer mode on (main_seclog.c): the only record a
+        start files by itself, behind its start line"""
+        return (e.get("event"), e.get("via"), e.get("who"), e.get("detail")) == START_OWN
+
+    def start_filed(before, doc, more):
+        """the start between `before` and `doc` is in the log as it has to be. `more` are the
+        records filed since `before` beyond the ones the leg asked for: none with developer
+        mode off; with it on the start record, or none when the newest change record was
+        the start record already and its count went up by one"""
+        if not dev_on:
+            return not more
+        if len(more) == 1 and is_start(more[0]):
+            return True
+        b = [e for e in events(before) if e["class"] == "change"]
+        d = [e for e in events(doc) if e["class"] == "change"]
+        return (not more and bool(b) and bool(d) and is_start(b[-1]) and d[-1]["seq"] == b[-1]["seq"]
+                and d[-1]["count"] == b[-1]["count"] + 1)
+
+    def own_of(line, doc):
+        """the records the route holds beyond the start line's next number: the start's own"""
+        return [e for e in events(doc) if e["seq"] >= line[4]]
+
+    def agrees(line, doc):
+        """the start line against the route: the same start, and the route holds the start's
+        own records more. With developer mode off that is none; with it on it is the one
+        start record, or none when that record was the newest change already (its count is
+        raised in place then)"""
+        own = own_of(line, doc)
+        chg = [e for e in events(doc) if e["class"] == "change"]
+        folded = dev_on and not own and bool(chg) and is_start(chg[-1])
+        if not ((dev_on and len(own) == 1 and is_start(own[0])) or folded or (not dev_on and not own)):
+            return False
+        more = {c: sum(1 for e in own if e["class"] == c) for c in ("access", "change", "data")}
+        return told(doc) == (min(doc["capacity"], line[0] + more["access"]),
+                             min(doc["capacity"], line[1] + more["change"]),
+                             min(doc["capacity"], line[2] + more["data"]), line[3], line[4] + len(own))
+
+    # a unit that checks signatures and runs with developer mode on (a bench unit does since
+    # 2026-12-08) files one record at every start; with it off a start files nothing
+    START_OWN = ("developer_mode", "device", "", "on at this start")
+    dev_on = dut.api("/api/settings/fw_update").get("developer_mode") is True
+    print("developer mode as found: %s (%s)" % ("on" if dev_on else "off", "every start is a record of the "
+          "change class" if dev_on else "a start by itself files nothing"), flush=True)
 
     seq0 = 0
     try:
@@ -312,8 +369,8 @@ def main():
                   not missing and ADDR.match(peer[0] or "") is not None and got[0]["boot"] == boot_a
                   and doc.get("boot") == boot_a + 1, (missing, shown(doc, 3), peer[0], boot_a, doc.get("boot")))
         if line is not None:
-            run.check("b2_the_start_line_counts_what_the_route_counts", line == told(doc),
-                      (line, doc["counts"], doc["boot"], doc["next_seq"]))
+            run.check("b2_the_start_line_counts_what_the_route_counts", agrees(line, doc),
+                      (line, doc["counts"], doc["boot"], doc["next_seq"], [brief(e) for e in own_of(line, doc)]))
         # the page tells its own changes from the others' by this (the chip "changes since your last visit")
         run.check("b4_the_answer_names_who_asks_as_his_own_record_names_him",
                   bool(peer[0]) and doc.get("you") == peer[0], (doc.get("you"), peer[0]))
@@ -476,15 +533,19 @@ def main():
         got, missing = expect(doc, [want("cross_site_refused", "http://restart.example")])
         run.check("g1_an_access_record_half_a_second_old_is_written_before_a_planned_restart", not missing,
                   (missing, shown(doc, 3)))
+        # the refusal, and behind it the start's own record when developer mode is on
+        new = [e for e in events(doc) if e["seq"] >= before.get("next_seq")]
         run.check("g2_after_the_restart_every_record_is_there_the_numbers_go_on_the_start_is_one_more",
-                  not same_list(before, doc) and doc.get("next_seq") == before.get("next_seq") + 1
+                  not same_list(before, doc) and [e["event"] for e in new[:1]] == ["cross_site_refused"]
+                  and start_filed(before, doc, new[1:])
+                  and doc.get("next_seq") == before.get("next_seq") + len(new)
                   and doc.get("boot") == before.get("boot") + 1 and doc.get("bad_records") == 0
                   and doc.get("write_fails") == 0 and doc.get("loaded") is True,
                   (same_list(before, doc), before.get("next_seq"), doc.get("next_seq"), before.get("boot"),
-                   doc.get("boot")))
+                   doc.get("boot"), [brief(e) for e in new]))
         if line is not None:
-            run.check("g3_the_start_line_counts_what_the_route_counts", line == told(doc),
-                      (line, doc["counts"], doc["boot"], doc["next_seq"]))
+            run.check("g3_the_start_line_counts_what_the_route_counts", agrees(line, doc),
+                      (line, doc["counts"], doc["boot"], doc["next_seq"], [brief(e) for e in own_of(line, doc)]))
         sample()
 
         # ---- h: a power cut ---------------------------------------------------------------------
@@ -528,8 +589,8 @@ def main():
             if late:
                 expect(doc, [want("cross_site_refused", "http://cut-late.example")])
             if line is not None:
-                run.check("h4_the_start_line_counts_what_the_route_counts", line == told(doc),
-                          (line, doc["counts"], doc["boot"], doc["next_seq"]))
+                run.check("h4_the_start_line_counts_what_the_route_counts", agrees(line, doc),
+                          (line, doc["counts"], doc["boot"], doc["next_seq"], [brief(e) for e in own_of(line, doc)]))
             base = {"boot_count": s.get("boot_count"), "unexpected": s.get("unexpected_resets")}
             planned = 0
             sample()
@@ -537,6 +598,14 @@ def main():
         # ---- u: the running build, uploaded again ------------------------------------------
         if image is not None:
             print("== u: a firmware upload (%d bytes)" % len(image), flush=True)
+            # since 2026-12-08 every build names the release key: the bench's own build
+            # carries no signature, so the unit takes it with developer mode on (a bench
+            # unit runs so) and files it as unsigned
+            ota = dut.api("/api/ota/status", pw=PW)
+            unsigned = bool(ota.get("signing"))
+            if unsigned and not ota.get("unsigned_ok"):
+                raise pcbench.Bench("the unit takes signed firmware only and this build is not signed: "
+                                    "developer mode is off (a bench unit runs with it on)")
             _, before, _ = log()
             mark = con.mark() if con else 0
             st_up, text = raw_post(dut, "/api/ota/upload", image, auth, timeout=300)
@@ -546,7 +615,7 @@ def main():
             restarts += 1
             s = back()
             _, doc, _ = log()
-            version = str(status0.get("version", ""))[:20]
+            version = str(status0.get("version", ""))[:20] + (" unsigned" if unsigned else "")
             got, missing = expect(doc, [want("firmware_installed", version)])
             run.check("u1_an_upload_is_filed_with_the_version_and_the_sender_and_is_there_after_the_restart",
                       not missing and s.get("version") == status0.get("version") and not same_list(before, doc),
@@ -605,6 +674,15 @@ def main():
                 run.check("z3_the_log_is_whole_at_the_end", doc.get("bad_records") == 0
                           and doc.get("write_fails") == 0, (doc.get("bad_records"), doc.get("write_fails")))
                 extras.extend(brief(e) for e in events(doc) if e["seq"] > done[0])
+                if dev_on:
+                    # every start of this run is in the log once: a record of its own, or one
+                    # more in the count of the start record before it
+                    starts = [e for e in events(doc) if e["seq"] >= seq0 and is_start(e)]
+                    mark_s = ":%s/%s/%s/%s/x" % START_OWN
+                    extras[:] = [x for x in extras if mark_s not in x]
+                    run.check("z10_every_start_with_developer_mode_on_is_in_the_log_once",
+                              sum(e["count"] for e in starts) == restarts,
+                              (restarts, [brief(e) for e in starts]))
                 run.check("z9_the_log_has_no_record_that_nobody_here_asked_for", not extras, extras[:8])
             run.check("z4_only_the_planned_restarts",
                       status.get("boot_count") == base["boot_count"] + planned

@@ -1259,7 +1259,7 @@ function Show-Inventory {
     Write-Host '  usbdetach  - a warm restart in the USB device role drops off the bus first (2026-10-17): the DUT cabled to this PC as a USB NCM device (one planned restart when it was host), warm restarts with the link up: gone from the PC within 5 s of each request (2.2 to 2.4 s measured), back, the link answers, software resets only; the internal heap before and after; the DUT stays in the device role (restore: python tools\testbench\usb\usb_detach_bench.py --only d4 --restore-host, a PSU power cycle inside) (~6 min)'
     Write-Host '  abrp       - the ABRP rows against the real Iternio API (2026-10-13): the key checked from the PC, host routes on the Pi for the run, the key as a query parameter / as the Authorization header / a wrong key, the counters over the window, the Test button, get_telemetry as the witness with a user token in internal/abrp_credentials.json (PARTIAL without one: the 401 refusals only), restore (2 planned restarts, ~5 min)'
     Write-Host '  backup     - the configuration backup that carries everything (issue #979): the file plain / redacted / encrypted after the key, the fs deny list, the round trips from a file and from the copy on the flash, the refusals, the sweep (8 planned restarts, ~7 min)'
-    Write-Host '  fwupdate   - firmware updates pulled from a manifest (2026-10-18): rpi001 serves a release list and patched copies of the current build over HTTPS with the bench CA; up to date + the ETag, an update offered and its notes, the install through the pipe and the verify milestone, a wrong sha256, a foreign image (list and upload), the layout verdicts (wipe with the backup step, serial, unknown), channel visibility, stepping and yanked releases, the rollback after three crashes typed over /ws/cli, the legacy push back, mutual exclusion with an upload (6 to 8 planned restarts, 3 crashes on purpose, ~20 min; the DUT must run this build)'
+    Write-Host '  fwupdate   - firmware updates pulled from a manifest (2026-10-18): rpi001 serves a release list and patched copies of the current build over HTTPS with the bench CA; up to date + the ETag, an update offered and its notes, the install through the pipe and the verify milestone, a wrong sha256, a foreign image (list and upload), the layout verdicts (wipe with the backup step, serial, unknown), channel visibility, stepping and yanked releases, the rollback after three crashes typed over /ws/cli, the legacy push back, mutual exclusion with an upload, https only (13 planned restarts, 3 crashes on purpose, about 10.5 min; needs the plain build and the build that trusts the bench key (.\build.ps1 -BenchKey), the DUT runs the plain one)'
     Write-Host '  release    - THE RELEASE TEST (2026-10-21, internal/TASK_release_test.md): the fast pre-release gate on the exact release image. Flashes the build''s flash set over the console port, then 14 budgeted steps: boot health, UI and API, a settings round trip, OBD (autopid values, ELM over ws_obd), CAN frames, MQTT, the HA webhook sta_ip bench (the PSRAM-stack canary), the updater''s check, an OTA upload of the same image, the writers, BLE, the OBD chip''s wake (issue 1023: a real sleep and wake, no reset pulse inside the chip''s own boot), the closing stack/heap/faults/E-line audit with the chip''s store and the restore; writes test-reports\release\<image sha256>.json, which release.py reads before it publishes (3 planned restarts, cap 15 min, ~9 min; the simulator on the bus)'
     Write-Host '  espnlota   - the ESPNetLink dongle updated through the WiCAN PRO (2026-10-19): rpi001 serves the dongle release list and patched copies of the dongle build; the row and its notes, the install over USB (download to PSRAM, the checks, the push, the dongle restart, the new version read back), the explicit downgrade, a wrong sha256 and the WiCAN image listed for the dongle (nothing pushed), no_memory, the restore; --unplug cuts the USB link mid-push over /ws/cli (1 planned WiCAN restart for the settings, the dongle restarts 3 to 5 times, ~12 min; the dongle on the connector in usb_rndis mode, the DUT on this build)'
     Write-Host '  wwh        - OBD over UDS (ISO 27145 / SAE J1979-2): a PCAN vehicle is detected, polled, its codes read and cleared; the car switch both ways (~10 min)'
@@ -2744,15 +2744,25 @@ try {
             # and patched copies of the current build (fw_server.py), the
             # bench walks the legs over HTTP through the tunnel and types the
             # three crashes of the rollback leg over /ws/cli on the same port.
-            # No console, no PCAN; the DUT must run THIS build (the bench
-            # refuses otherwise: flash it first).
+            # No console, no PCAN. Since 2026-12-08 every build names the
+            # release key and takes a release from the list only when it is
+            # signed, so the bench runs its legs on the build that trusts
+            # this PC's bench key (.\build.ps1 -BenchKey, build_signed\) and
+            # signs its files with that key. Needs BOTH builds: the unit
+            # runs the plain one as found (the bench refuses otherwise:
+            # flash it first), gets the other as an upload, and gets the
+            # plain one back at the close.
             Invoke-Stage 'Firmware update from a manifest' {
                 $py = $script:BenchPy
+                $plain = & $py (Join-Path $repo 'tools\fw_bin.py') 'build'
+                if ($LASTEXITCODE -ne 0 -or -not $plain) { throw 'no plain image in build\ (.\build.ps1)' }
+                $signed = & $py (Join-Path $repo 'tools\fw_bin.py') 'build_signed'
+                if ($LASTEXITCODE -ne 0 -or -not $signed) { throw 'no image that trusts the bench key in build_signed\ (.\build.ps1 -BenchKey)' }
                 $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
                 try {
                     Start-Sleep -Seconds 3
                     if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
-                    $out = & $py -u "$repo\tools\testbench\system\fw_update_bench.py" --dut 'localhost:18081' --pi $BenchHost 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    $out = & $py -u "$repo\tools\testbench\system\fw_update_bench.py" --dut 'localhost:18081' --pi $BenchHost --image $signed --image-plain $plain 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'fw_update' $out
                     foreach ($m in ($out | Select-String -Pattern '^METRIC ' )) { Add-Metric 'fw_update' $m.Line }
                     if (-not ($out | Select-String -Quiet '^FW UPDATE( PARTIAL)? PASS')) { throw 'no FW UPDATE PASS (the DUT on this build and on the bench AP? the Pi serving 8446 with the bench CA? the cli <-> ws_cli bridge for the rollback leg?)' }
