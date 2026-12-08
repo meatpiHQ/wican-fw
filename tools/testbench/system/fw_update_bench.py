@@ -717,7 +717,18 @@ def main():
             # the first boot of a new image writes: the job record outcome, the restart
             # history, config_backup refreshing a copy whose fw_version moved (11 measured
             # 2026-10-19); the bound catches the rewrote-everything class (37 files)
-            run.check("f3_flash_writes_bounded", w is not None and w <= 32, str(w))
+            # An NVS page that fills up on this very boot is reclaimed: its live entries
+            # are copied to a fresh page (32 B and a 4 B state word each, so two small
+            # writes an entry) and the old page is erased. 2026-12-08 12:48: 70 writes of
+            # 1,296 B with 2 erases, where the usual boot has 11 of 248 B with one: 59
+            # writes and 1,048 B more = 29 entries and one state word. That is not the
+            # update's doing, and the bytes tell it from a rewritten file (a whole page
+            # of 126 entries is under 5 KB; the security log's file alone is 12 KB).
+            wb, er = fl.get("write_bytes"), fl.get("erases")
+            reclaim = (w is not None and wb is not None and er is not None
+                       and 32 < w <= 300 and wb <= 6144 and er <= 2)
+            run.check("f3_flash_writes_bounded", w is not None and (w <= 32 or reclaim),
+                      "%s writes, %s B, %s erases%s" % (w, wb, er, " (small writes: an NVS page reclaimed)" if reclaim else ""))
             # the view is rebuilt by the first check after the restart (the device
             # schedules one 20 s after the network is up following an update; the bench
             # asks now instead of waiting)

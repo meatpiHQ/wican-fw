@@ -109,3 +109,26 @@ plain build `62f471cdc47d7427` is back, developer mode on as found, `unsigned_ok
 `fw_update` task's stack headroom 7280 B; the internal heap's floor 39,968 B (43,292 B in
 the run before); the settings registry 45 of 64, the console commands 44 of 48, the routes
 160 of 176; no fault left.
+
+**2026-12-08 12:48 (the build with the certificate check for outgoing TLS, `93918392...1579`): FW UPDATE
+FAIL on one check, 91 of 92, 628 s** (`test-reports/2026-12-08_1248_fwupdate.md`).
+`f3_flash_writes_bounded`: 70 writes after the first boot of the new image, 1,296 bytes, 2 erases
+(8,192 bytes), where the bound was 32 writes and the run of 01:31 had 11 writes, 248 bytes and
+one erase. The surplus is 59 writes, 1,048 bytes and one erase of 4,096 bytes: 29 times a
+32-byte write with a 4-byte one (an NVS entry and its state word), one more 4-byte write, and
+one page erased. That is what NVS does when the page it writes to fills up: the live entries
+of the oldest page are copied to a fresh one and the old page is erased. The cause is read
+from these numbers; no second instrument looked at the NVS partition. It is not the update's
+doing and no file rewritten (the security log's file alone is 12 KB). The check now takes
+such a boot: more than 32 writes pass when they are small (up to 300 writes, 6,144 bytes and
+2 erases; a whole page of 126 entries is under 5 KB), and it prints the three numbers. The
+other 91 checks green, the plain build back at the close, developer mode on as found.
+
+**2026-12-08 13:34 (the final build of that day, `1b5bdc74...aae5`; image A 4,491,232 B): FW
+UPDATE PASS, 92 checks, 627 s** (`test-reports/2026-12-08_1334_fwupdate.md`). f3: 11 writes,
+248 bytes, one erase of 4,096 bytes, as at 01:31, so the 70 of 12:48 did not come back. The
+download of f3 50.9 s; three crashes until the rollback, by the app; at the close the plain
+build is back, developer mode on as found. The `fw_update` task's stack headroom 7,248 B; the
+internal heap's floor 40,100 B; the settings registry 45 of 64, the console commands 44 of
+48, the routes 160 of 176; no fault left. The stage's update checks and downloads go through
+the firmware's own certificate check (a certificate set with the bench CA).
