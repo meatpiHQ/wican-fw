@@ -94,6 +94,17 @@ CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
 # per TLS session)
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
 CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
+# Outgoing TLS (the EU cybersecurity list's C6, 2026-12-08). A server
+# certificate's dates are checked against the clock; the rule for a unit
+# whose clock is not set is cert_manager's (cert_manager_verify.c). TLS 1.2
+# renegotiation is compiled out: no server this firmware talks to needs it,
+# TLS 1.3 has none, and esp-tls switches it ON for every client while the
+# library carries it. The RSA key exchange (TLS-RSA-WITH-*) is gone from
+# Mbed TLS 4 whatever this says (IDF 6.1 reads the option nowhere); the
+# line records the intent for a library that would bring it back.
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_RSA=n
 CONFIG_MBEDTLS_LARGE_KEY_SOFTWARE_MPI=n
 CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
 CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_0=y

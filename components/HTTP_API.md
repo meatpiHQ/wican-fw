@@ -894,7 +894,7 @@ scripting).
 
 | Route | Method | Behavior |
 |---|---|---|
-| `/api/certs` | GET | `{"sets":[{"name":"bench","ca":true,"cert":false,"key":false},…]}` |
+| `/api/certs` | GET | `{"sets":[{"name":"bench","ca":true,"cert":false,"key":false},…],"dates":{"judged":true,"floor":"2026-12-07"}}`. `dates` (2026-12-08): how the device treats the dates of a server's certificate right now. `judged` true = its clock is set and an expired or not yet valid certificate is refused; false = the clock is not set and dates are not judged, except that a certificate that ran out before `floor` (the day before this firmware was built) is refused. The rule and its limits: the components repo's `cert_manager/README.md` |
 | `/api/certs/upload?set=<a-z0-9_->` | POST multipart | fields `ca`/`client_cert`/`client_key` (the legacy form names), any subset in one request; each part PEM-validated ≤8 KB |
 | `/api/certs/upload?set=<name>&type=ca\|cert\|key` | POST raw | one PEM body ≤8 KB (wrong PEM kind → 400) |
 | `/api/certs?set=<name>` | DELETE | delete the whole set |

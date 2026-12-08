@@ -14,8 +14,10 @@
      - one address, the reported case: the line, the bubble, the code in it
      - two addresses: a line each, named in the words of the card's fields
      - every reason word the firmware sends has its own line and bubble
-     - a certificate the check refused: one line for the two cases the unit
-       cannot tell apart (another name, another authority)
+     - a certificate the check refused (2026-12-08: the unit says which "no"
+       it was): another name, another authority, expired, not valid yet,
+       each its own line and bubble with the check's flags in the code; the
+       two about dates point at the unit's clock; `cert` is what is left
      - an answer that was not a 2xx: 400 (the trusted_proxies advice), 502,
        any other status
      - a reason word this page does not know: a line all the same
@@ -40,7 +42,7 @@ const T = "2026-11-22T12:04:10Z";
 const FAILED = { status: "failed", success_count: 0, fail_count: 132, retries: 3, last_error: "esp_err=ESP_ERR_HTTP_CONNECT", last_error_time: T };
 const CLOSED = { slot: 1, reason: "tls_closed", code: "tls -0x7280", time: T };
 /* every word http_client_manager_fail_reason_str() and ha_webhooks send (but "http") */
-const WORDS = ["dns", "no_answer", "tls_closed", "tls_refused", "not_https", "cert_untrusted", "cert", "tls", "no_reply", "other"];
+const WORDS = ["dns", "no_answer", "tls_closed", "tls_refused", "not_https", "cert_untrusted", "cert_name", "cert_expired", "cert_future", "cert", "tls", "no_reply", "other"];
 
 async function scene(webhook) {
   const errs = [];
@@ -115,12 +117,19 @@ async function scene(webhook) {
   check("no long dash in any of the words", P && Object.values(P).every((v) => v.every((x) => ![...x].some((c) => c.charCodeAt(0) >= 0x2012 && c.charCodeAt(0) <= 0x2015))));
   s.close();
 
-  /* ---- a certificate the check refused: one line for the two cases the unit cannot tell apart ---- */
-  s = await scene({ ...FAILED, url: URL2, failures: [{ slot: 1, reason: "cert", code: "tls -0x2700", time: T }] });
-  b = s.lines[0] && s.bubble(s.lines[0]);
-  check("a refused certificate: one line, and the bubble names both things to check", s.lines.length === 1 && s.lines[0].textContent.trim() === "Last failure: the server's certificate was not accepted"
-    && !!b && /for another name than the one in the address/.test(b.text) && /not signed by the authority selected for this webhook/.test(b.text) && /For support: tls -0x2700,/.test(b.text), b && b.text);
-  s.close();
+  /* ---- a certificate the check refused: the unit says which "no" it was (2026-12-08) ---- */
+  for (const [reason, code, line, title, inBubble] of [
+    ["cert_name", "tls -0x2700 flags 0x4", "the server's certificate is for another name", "The certificate is for another name", /issued for another name than the one in the address/],
+    ["cert_untrusted", "tls -0x2700 flags 0x8", "the server's certificate is not trusted", "The certificate is not trusted", /add its CA under Certificates and select it on this card/],
+    ["cert_expired", "tls -0x2700 flags 0x1", "the server's certificate has expired", "The certificate has expired", /Renew the certificate on the server.*a clock that runs ahead/],
+    ["cert_future", "tls -0x2700 flags 0x200", "the server's certificate is not valid yet", "The certificate is not valid yet", /By WiCAN's clock the certificate only starts later.*a clock that runs behind/],
+    ["cert", "tls -0x2700", "the server's certificate was not accepted", "The certificate was not accepted", /The code names it/]]) {
+    s = await scene({ ...FAILED, url: URL2, failures: [{ slot: 1, reason, code, time: T }] });
+    b = s.lines[0] && s.bubble(s.lines[0]);
+    check(reason + ": `Last failure: " + line + "`, the bubble says what to do and carries the code", s.lines.length === 1 && s.lines[0].textContent.trim() === "Last failure: " + line
+      && !!b && b.title === title && inBubble.test(b.text) && b.text.includes("For support: " + code + ","), b ? b.title + " | " + b.text : s.lines.length);
+    s.close();
+  }
 
   /* ---- an answer that was not a 2xx ---- */
   for (const [http, line, inBubble] of [

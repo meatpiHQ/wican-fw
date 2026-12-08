@@ -31,17 +31,17 @@ Legs:
          no_reply       a server that takes the request and never answers
          http 400 / 404 / 502   an answer that is not a 2xx
   b..  with the run's root as the certificate set (restart 1):
-         cert           a certificate for another name, and one under another
-                        root: the certificate check says no to both and the
-                        unit cannot tell them apart (esp-tls of IDF 6.1 does
-                        not hand over the check's flags after a failed
-                        handshake), so they are one reason
-         dates          a certificate that ran out yesterday and one that
-                        starts tomorrow: recorded, not judged. The firmware
-                        does not check a certificate's dates
-                        (CONFIG_MBEDTLS_HAVE_TIME_DATE is off, IDF's
-                        default), so both are taken today; with the check
-                        on both must fail with the reason `cert`
+         cert_name      a certificate for another name
+         cert_untrusted a certificate under another root
+         cert_expired   a certificate that ran out yesterday
+         cert_future    a certificate that starts tomorrow
+                        Since 2026-12-08 the firmware's own certificate check
+                        keeps what it found (esp-tls of IDF 6.1 does not hand
+                        the check's flags over after a failed handshake) and
+                        a certificate's dates are checked. Until then the
+                        first two were one reason, `cert`, and the last two
+                        were taken. The unit's clock is set in this bench; a
+                        unit without a clock is the stage `tlsout`.
          delivered      the good far end: `failures` empty, status ok
   c..  two addresses:
          the failover delivers: status ok, the first address's reason kept
@@ -75,7 +75,10 @@ WORK = "/tmp/wican_pushfail"
 HOOK = "/api/webhook/wican-pushfail"
 
 # The far ends: stock python3 with its `cryptography` (the Pi's own, 38.x).
-SERVER_SRC = r'''
+# SERVER_LIB is what a far end of this kind needs (certificates under a root
+# made for the run, a webhook's answer, a raw listener); the stage `tlsout`
+# (tls_outgoing_bench.py) builds its own far ends on it.
+SERVER_LIB = r'''
 import datetime
 import http.server
 import os
@@ -133,18 +136,12 @@ root = cert(cn("wican pushfail bench root"), root_key.public_key(), cn("wican pu
 write("ca.pem", root.public_bytes(serialization.Encoding.PEM))
 other_key = key()
 other = cert(cn("another root"), other_key.public_key(), cn("another root"), other_key, True)
-CERTS = {
-    "good": leaf("good", root, root_key, name),
-    "cert_name": leaf("cert_name", root, root_key, "another-host.bench.example"),
-    "cert_expired": leaf("cert_expired", root, root_key, name, start=NOW - 30 * DAY, end=NOW - DAY),
-    "cert_future": leaf("cert_future", root, root_key, name, start=NOW + DAY, end=NOW + 30 * DAY),
-    "cert_stranger": leaf("cert_stranger", other, other_key, name),
-}
 
 
 class Hook(http.server.BaseHTTPRequestHandler):
     """A webhook's far end: 204, or the status its path asks for (/s502)."""
     count_file = None
+    timeout = 20        # a client that went away in the middle does not keep its thread
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -164,10 +161,14 @@ class Hook(http.server.BaseHTTPRequestHandler):
 def http_server(port, pair=None, count=None):
     handler = type("H", (Hook,), {"count_file": count})
     srv = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
+    srv.handle_error = lambda *a: None      # a handshake the unit refused is the test, not a fault to print
     if pair:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(*pair)
-        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        # the handshake runs on the connection's own thread, at its first
+        # read, not in accept(): a unit that restarts in the middle of one
+        # stalled the listener for every later connection (seen 2026-12-08)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
@@ -182,6 +183,17 @@ def raw_server(port, serve):
             conn, _ = s.accept()
             threading.Thread(target=serve, args=(conn,), daemon=True).start()
     threading.Thread(target=loop, daemon=True).start()
+'''
+
+SERVER_SRC = SERVER_LIB + r'''
+
+CERTS = {
+    "good": leaf("good", root, root_key, name),
+    "cert_name": leaf("cert_name", root, root_key, "another-host.bench.example"),
+    "cert_expired": leaf("cert_expired", root, root_key, name, start=NOW - 30 * DAY, end=NOW - DAY),
+    "cert_future": leaf("cert_future", root, root_key, name, start=NOW + DAY, end=NOW + 30 * DAY),
+    "cert_stranger": leaf("cert_stranger", other, other_key, name),
+}
 
 
 def closes_after_hello(conn):
@@ -234,22 +246,32 @@ while True:
 
 
 class Pi:
-    """The bench Pi over ssh: the far ends."""
+    """The bench Pi over ssh: the far ends (`src`, run from the folder `work`,
+    on `ports` ports above the one given to start())."""
 
-    def __init__(self, host):
+    def __init__(self, host, work=WORK, src=SERVER_SRC, ports=9):
         self.ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
         self.proc = None
+        self.work = work
+        self.src = src
+        self.ports = ports
+        # the process as pkill finds it, without finding itself
+        tail = work.rsplit("/", 1)[-1] + "/server.py"
+        self.kill = f"pkill -f '[{tail[0]}]{tail[1:]}'"
 
     def run(self, cmd, text_in=None, timeout=90):
         r = subprocess.run(self.ssh + [cmd], input=text_in, capture_output=True, text=True, timeout=timeout)
         return r.returncode, r.stdout
 
-    def start(self, name, port):
-        self.run(f"pkill -f '[w]ican_pushfail/server.py' ; rm -rf {WORK} ; mkdir -p {WORK}")
-        code, _ = self.run(f"cat > {WORK}/server.py", text_in=SERVER_SRC)
+    def start(self, name, port, *more):
+        """Start the far ends; `more` are further arguments of the source."""
+        work = self.work
+        self.run(f"{self.kill} ; rm -rf {work} ; mkdir -p {work}")
+        code, _ = self.run(f"cat > {work}/server.py", text_in=self.src)
         if code != 0:
             raise pcbench.Bench("the far ends' source did not reach the Pi")
-        self.proc = subprocess.Popen(self.ssh + [f"python3 -u {WORK}/server.py {WORK} {name} {port}"],
+        args = " ".join([work, name, str(port)] + [str(m) for m in more])
+        self.proc = subprocess.Popen(self.ssh + [f"python3 -u {work}/server.py {args}"],
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         lines = []
         for _ in range(40):
@@ -259,22 +281,22 @@ class Pi:
             lines.append(line.strip())
         if "READY" not in line:
             raise pcbench.Bench("the far ends did not start on the Pi (python3 with cryptography? the ports "
-                                f"{port + 1} to {port + 9} free?): " + " | ".join(lines[-3:])[:300])
+                                f"{port + 1} to {port + self.ports} free?): " + " | ".join(lines[-3:])[:300])
         return line.strip()
 
     def delivered(self):
-        code, out = self.run(f"wc -c < {WORK}/count 2>/dev/null || echo 0")
+        code, out = self.run(f"wc -c < {self.work}/count 2>/dev/null || echo 0")
         return int(out.strip() or 0) if out.strip().isdigit() else 0
 
     def stop(self):
         if self.proc is not None:
             self.proc.terminate()
             self.proc = None
-        self.run(f"pkill -f '[w]ican_pushfail/server.py' ; rm -rf {WORK} ; true")
+        self.run(f"{self.kill} ; rm -rf {self.work} ; true")
 
 
-def upload_ca(dut, pem):
-    req = urllib.request.Request(f"{dut.base}/api/certs/upload?set={SET}&type=ca", data=pem.encode(),
+def upload_ca(dut, pem, name=SET):
+    req = urllib.request.Request(f"{dut.base}/api/certs/upload?set={name}&type=ca", data=pem.encode(),
                                  method="POST", headers={"Content-Type": "application/x-pem-file"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -409,25 +431,16 @@ def main():
         run.check("b0 the run's root uploaded and selected for the webhook (restart 1)",
                   up == 200 and dut.settings("ha_webhooks").get("cert_set") == SET, f"http {up}")
         seen.update(dut.ring_lines())
-        cert_code = r"tls -0x2700( flags 0x[0-9A-F]+)?"
-        leg("b1 a certificate for another name", [at(5)], ["cert"], [cert_code], conn)
-        leg("b2 a certificate under another root", [at(9)], ["cert"], [cert_code], conn)
-        # the dates: what the unit does is recorded; the two must agree, and
-        # a refusal has to carry the reason
-        seen_dates = []
-        for tag, off in (("expired", 6), ("not valid yet", 7)):
-            st = cycle(dut, [at(off)])
-            f = st.get("failures") or []
-            seen_dates.append((tag, st.get("status"), [(e.get("reason"), e.get("code")) for e in f]))
-        checked = [s == "failed" for _, s, _ in seen_dates]
-        run.check("b3 a certificate past its dates and one before them: the unit treats both alike, "
-                  "and a refusal says `cert`",
-                  checked[0] == checked[1]
-                  and all((s == "ok" and not f) or (s == "failed" and [r for r, _ in f] == ["cert"])
-                          for _, s, f in seen_dates),
-                  ("the dates are CHECKED: both refused" if all(checked) else
-                   "the dates are NOT checked in this build: both certificates are taken") + f" {seen_dates}")
-        run.metric("cert_dates_checked", int(all(checked)))
+        # the code carries the certificate check's flags (the TLS library's
+        # numbers: 0x1 expired, 0x4 another name, 0x8 not trusted, 0x200 not
+        # valid yet), one flag per far end here
+        leg("b1 a certificate for another name", [at(5)], ["cert_name"], [r"tls -0x2700 flags 0x4"], conn)
+        leg("b2 a certificate under another root", [at(9)], ["cert_untrusted"], [r"tls -0x2700 flags 0x8"], conn)
+        w = new_w_lines(dut, seen)
+        run.check("b2 the cycle's W line carries the reason and the flags",
+                  any("(1 cert_untrusted [tls -0x2700 flags 0x8])" in ln for ln in w), (w[-1:] or [""])[0][:170])
+        leg("b3 a certificate that ran out yesterday", [at(6)], ["cert_expired"], [r"tls -0x2700 flags 0x1"], conn)
+        leg("b3 a certificate that starts tomorrow", [at(7)], ["cert_future"], [r"tls -0x2700 flags 0x200"], conn)
         n0 = pi.delivered()
         st, f = leg("b4 the good far end", [at(1)], [], [], r"", status="ok")
         run.check("b4 the pushes arrived there", pi.delivered() - n0 >= 2, f"+{pi.delivered() - n0}")

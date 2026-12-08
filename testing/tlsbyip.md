@@ -109,6 +109,17 @@ The legs:
   (`rpi001:~/issue110/logs/soak.csv`, `wildcard_repro_old_fw.txt`).
 - 2026-11-14 19:35, `.\test.ps1 tlschain` on the changed image: `TLS CHAIN
   PASS` (https by name through the built-in bundle, unchanged).
+- 2026-12-08 13:21, the final build of that day (4,490,992 bytes, SHA-256 `1b5bdc74...aae5`):
+  **`TLS BY IP PASS`**, 91.1 s, report `2026-12-08_1321_tlsbyip.md`, 13 pushes
+  at the receiver, the internal heap's floor 42,316 B.
+- 2026-12-08 12:25 to 12:27, the build in which a certificate set's CA goes
+  through the firmware's own certificate check (the EU cybersecurity list's
+  C6; 4,490,224 bytes, SHA-256 `16b6a9b1...06d5`): **`TLS BY IP PASS`**,
+  91.8 s, report `2026-12-08_1225_tlsbyip.md`. By IP the chain is still
+  verified through the set and the name not compared: +4 delivered, +0
+  failed, 13 pushes at the receiver in the run, `http_client_manager` says
+  it once, no `esp-tls-mbedtls` W line with the pushes; the internal heap's
+  floor 43,844 B. The stage itself is unchanged.
 
 ## Traps
 
@@ -117,9 +128,11 @@ The legs:
   first pushes go out against the built-in bundle and fail
   (`esp_err=ESP_ERR_HTTP_CONNECT`, `mbedtls_ssl_handshake returned -0x2700`).
   A registration push keeps the stored `cert_set`.
-- The firmware does not check a certificate's dates
-  (`CONFIG_MBEDTLS_HAVE_TIME_DATE` is off), so the bench's 30 day certificate
-  needs no care about the Pi's clock.
+- The firmware checks a certificate's dates since 2026-12-08
+  (`CONFIG_MBEDTLS_HAVE_TIME_DATE`, [tlsout.md](tlsout.md)): the bench's
+  certificate runs from the Pi's "now" for 30 days, so a Pi whose clock is
+  ahead of the unit's makes it "not valid yet" (`cert_future`). Both follow
+  the same time source on the bench.
 - The W count (`health.log_warnings`) is not asserted: other components may
   warn in the same minute. The bench reads the ring and counts the lines of
   the one tag.

@@ -2798,6 +2798,12 @@
     /* the stored release list address is plain http (2026-12-04): kept, not
        used; every check ends not_https and the reason says the same */
     else if (sc === "not_https") { self.reason = "not_https"; base.last_check = { time: 1784400000, ok: false, error: "not_https", etag_hit: false, age_s: 60, next_in_s: 1740, count: 1 }; }
+    /* the update server's certificate was refused (2026-12-08: the dates
+       are checked and the check says which "no" it was): the scene's name
+       is the word, `cert_expired`, `cert_future`, `cert_name`,
+       `cert_untrusted` or `cert` */
+    else if (/^cert(_|$)/.test(sc)) { self.latest = fwRelease(FW_INSTALLED, "2026-10-20", "Sixth alfa of the v6 firmware.");
+      base.last_check = { time: 1784400000, ok: false, error: sc, etag_hit: false, age_s: 60, next_in_s: 1740, count: 4 }; }
     /* a download refused for its signature (2026-12-04): the job ends failed
        with the code bad_signature and the session's sentence as its detail */
     else if (sc === "bad_signature") { offer("6.1.0-alfa.2", "none"); if (!state.fwJob) state.fwJob = { id: 9, active: false, target: "self", version: "6.1.0-alfa.2", state: "failed", received: 4440064, total: 4440064, pct: 100, attempt: 1, error: "bad_signature", detail: "this firmware's signature is not valid", elapsed_s: 41 }; }
@@ -3176,7 +3182,13 @@
       { name: "ha_webhook", state: "B", core: -1, prio: 4, stack_hw: 21012, runtime_us: 88012 },
       { name: "wifi", state: "B", core: 0, prio: 23, stack_hw: 1210, runtime_us: 1893201 },
     ] }),
-    "/api/certs": () => J({ sets: [{ name: "homeca", ca: true, cert: false, key: false }] }),
+    /* `dates` (2026-12-08): whether the unit judges a server certificate's
+       dates right now (its clock is set) and the day this firmware's floor
+       is; it follows the clock preset. __mockPreset.certDates replaces it
+       (null = a firmware that does not send it) */
+    "/api/certs": () => { const cd = (window.__mockPreset || {}).certDates;
+      return J({ sets: [{ name: "homeca", ca: true, cert: false, key: false }],
+        ...(cd === null ? {} : { dates: cd || { judged: !state.clockUnset, floor: "2026-12-07" } }) }); },
     /* a probe puts a crash note on this boot's record through
        __mockState.lastRestart.crash, and a crash report into flash through
        __mockState.crashReport = {stored_time, time_valid, firmware, streak,
@@ -7803,9 +7815,13 @@ const PUSH_FAIL={
   no_answer:["nothing answers at this address","Nothing answers","The connection was refused or timed out. Check that Home Assistant is running, that the port is right, and that it is open to the network WiCAN is on."],
   tls_closed:["the server closed the connection during the secure handshake","The server closed the connection","WiCAN reached this address, and the other side hung up before the secure connection was set up. Often: an https address with a bare IP where a reverse proxy or Nabu Casa needs the name, or a proxy that does not let this device in."],
   tls_refused:["the server refused the secure connection","The server refused the secure connection","The server answered the hello with an error. Often: the proxy does not know the name in the address."],
-  cert_untrusted:["the server's certificate is not trusted","The certificate is not trusted","The certificate is not signed by an authority WiCAN knows. For a private or self-signed certificate, add its CA under Certificates and select it on this card."],
-  /* one line for two cases the unit cannot tell apart (its TLS library does not hand over what the check found) */
-  cert:["the server's certificate was not accepted","The certificate was not accepted","Either the certificate is for another name than the one in the address, or it is not signed by the authority selected for this webhook under Certificates. Use the name the certificate was issued for, and check which certificate set is selected on this card."],
+  cert_untrusted:["the server's certificate is not trusted","The certificate is not trusted","The certificate is not signed by an authority WiCAN knows, or not by the one selected for this webhook under Certificates. For a private or self-signed certificate, add its CA under Certificates and select it on this card."],
+  /* 2026-12-08: the unit checks a certificate's dates, and its check now says what it found, so the name and the dates
+     have lines of their own. `cert` is left for a finding without plain words. */
+  cert_name:["the server's certificate is for another name","The certificate is for another name","The certificate was issued for another name than the one in the address. Use the name the certificate was issued for."],
+  cert_expired:["the server's certificate has expired","The certificate has expired","Renew the certificate on the server. If the certificate is good there, look at the clock on the Status page: a clock that runs ahead makes every certificate read as expired."],
+  cert_future:["the server's certificate is not valid yet","The certificate is not valid yet","By WiCAN's clock the certificate only starts later. Look at the clock on the Status page: it is set from the internet when WiCAN is online, and a clock that runs behind makes a new certificate read as not valid yet."],
+  cert:["the server's certificate was not accepted","The certificate was not accepted","The certificate did not pass WiCAN's check, for a reason it has no plain words for (a key or a signature it does not take, for example). The code names it."],
   not_https:["this port does not speak https","The port does not speak https","The address starts with https, and the server on that port answers in plain http. Home Assistant's own port 8123 is plain http unless SSL is switched on there."],
   tls:["the secure connection could not be set up","The secure connection failed","The handshake with the server ended in a way WiCAN has no plain words for."],
   no_reply:["the server did not answer in time","The server did not answer","The connection opened and then nothing came back."],
@@ -10294,10 +10310,20 @@ PAGES.usb=async(view,sub)=>{
 
 /* ---- System ---- */
 /* ---- Certificates (cert_manager sets; key material is write-only) ---- */
+/* 2026-12-08: the unit checks a server certificate's dates once its clock is set. `dates` of GET /api/certs says
+   whether it does right now; without a clock only a certificate that ran out before the firmware was built is
+   refused, and the card says so. */
+function certDatesNote(d){
+  if(!d||d.judged)return null;
+  return note("warn","WiCAN's clock is not set, so it does not check the dates of a server's certificate yet. Connections still work."
+    +(d.floor?" A certificate that ran out before "+d.floor+" is refused all the same.":"")
+    +" The dates are checked as soon as the time is known (it is set from the internet when WiCAN is online).");
+}
 async function certsCard(){
-  const listEl=h("div",{});
+  const listEl=h("div",{}),datesEl=h("div",{class:"cert-dates"});
   const refresh=async()=>{
     try{const r=await api("/api/certs");
+      const dn=certDatesNote(r.dates);datesEl.replaceChildren(...(dn?[dn]:[]));
       listEl.replaceChildren(dataTable([
         {label:"Name",get:s=>h("b",{class:"mono",style:"font-weight:600"},s.name)},
         {label:"CA",get:s=>s.ca?chip("yes","ok"):h("span",{class:"help"},"-")},
@@ -10337,7 +10363,7 @@ async function certsCard(){
       name.value="";resets.forEach(f=>f());refresh();
     }catch(e){toast("Upload failed: "+e.message,"err");}
     upBtn.disabled=false;}},ic("upload"),"Upload");
-  return card("Certificates","shield",listEl,
+  return card("Certificates","shield",listEl,datesEl,
     h("div",{style:"border-top:1px solid var(--border);margin:14px 0 12px"}),
     h("div",{class:"frow"},h("label",{},"Set name"),h("div",{class:"ctl"},name),
       h("div",{class:"help"},"A new name creates a set; an existing name replaces the uploaded parts.")),
@@ -15285,6 +15311,14 @@ const NOTES_REPO="https://github.com/meatpiHQ/meatpi-devices";
 const ago=s=>s==null?"":s<90?s+" s ago":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" d ago";
 const mb=b=>(b/1048576).toFixed(1)+" MB";
 const codeText=c=>CODE_TEXT[c]||c||"unknown error";
+/* 2026-12-08: why the release list could not be fetched, where the unit names a certificate (it checks the dates
+   now). The check line and a failed job's detail carry the code. */
+const FETCH_TEXT={cert_expired:"the update server's certificate has expired, or WiCAN's clock runs ahead",
+  cert_future:"the update server's certificate is not valid yet by WiCAN's clock",
+  cert_name:"the update server's certificate is for another name",
+  cert_untrusted:"the update server's certificate is not signed by an authority WiCAN trusts",
+  cert:"the update server's certificate was not accepted"};
+const fetchText=c=>FETCH_TEXT[c]||c||"";
 
 /* a small Markdown subset, every byte escaped: headings, lists, bold,
    inline code, https links in a new tab, paragraphs */
@@ -15437,7 +15471,7 @@ async function card(){
 
   function render(){
     const self=st.targets.self,tg=self.target,job=st.job,last=st.last_result,d=st.targets.dongle||{};
-    checked.textContent=st.last_check?(st.last_check.ok?"checked "+ago(st.last_check.age_s):"check failed "+ago(st.last_check.age_s)+" ("+(st.last_check.error||"")+")"):"not checked yet";
+    checked.textContent=st.last_check?(st.last_check.ok?"checked "+ago(st.last_check.age_s):"check failed "+ago(st.last_check.age_s)+" ("+fetchText(st.last_check.error)+")"):"not checked yet";
     checkBtn.disabled=!!(job&&job.active);
     rows.replaceChildren(wicanRow(),dongleRow());
     /* the job */
@@ -15448,7 +15482,7 @@ async function card(){
           +(job.state==="downloading"&&job.total?" "+mb(job.received)+" of "+mb(job.total):"")
           +(job.state==="pushing"?" over "+(job.transport==="usb"?"USB":"its WiFi")+", "+pct+" %":"")
           +(job.attempt>1?" (attempt "+job.attempt+")":"")
-        :(texts[job.state]||job.state)+": "+codeText(job.error)+(job.detail?" ("+job.detail+")":"");
+        :(texts[job.state]||job.state)+": "+codeText(job.error)+(job.detail?" ("+fetchText(job.detail)+")":"");
       const tooLate=["pushing","rebooting","pending_verify"].includes(job.state);
       prog.style.display="block";
       prog.replaceChildren(

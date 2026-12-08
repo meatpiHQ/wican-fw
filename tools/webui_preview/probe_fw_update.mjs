@@ -212,6 +212,21 @@ async function openCard(preset) {
     p.close();
   }
 
+  /* ---- the update server's certificate was refused (2026-12-08): the check
+     line says which "no" it was, in words, not the device's code ---- */
+  for (const [word, says] of [
+    ["cert_expired", "the update server's certificate has expired, or WiCAN's clock runs ahead"],
+    ["cert_future", "the update server's certificate is not valid yet by WiCAN's clock"],
+    ["cert_name", "the update server's certificate is for another name"],
+    ["cert_untrusted", "the update server's certificate is not signed by an authority WiCAN trusts"],
+    ["cert", "the update server's certificate was not accepted"]]) {
+    const { p, card } = await openCard({ fw: word });
+    const line = [...card.querySelectorAll("*")].map((e) => e.children.length ? "" : e.textContent).find((t) => /check failed/.test(t)) || "";
+    check(word + ": the check line reads `check failed ... (" + says + ")`", line.includes("(" + says + ")") && !line.includes("(" + word + ")"), line);
+    check(word + ": nothing is offered to install", !card.querySelector(".fwu-update") && !card.querySelector(".fwu-retry"));
+    p.close();
+  }
+
   /* ---- a withdrawn installed release ---- */
   {
     const { p, card } = await openCard({ fw: "yanked" });

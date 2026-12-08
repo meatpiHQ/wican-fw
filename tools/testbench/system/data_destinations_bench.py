@@ -408,8 +408,11 @@ def leg_d(device_id, observe):
               hs[0]["headers"].get("authorization", ""))
     # hsx: the built-in bundle must refuse the bench CA
     check("D: hsx (https, NO cert set) never delivered", len(by_path(recs, "/hsx")) == 0, str(len(by_path(recs, "/hsx"))))
-    check("D: hsx counters: fail > 0, success == 0, TLS error recorded",
-          st.get("hsx", {}).get("fail", 0) > 0 and st.get("hsx", {}).get("success", 1) == 0 and st["hsx"].get("last_error", "") != "",
+    # since 2026-12-08 the error carries the client's reason word behind the
+    # esp_err name: here the certificate under a root the bundle does not hold
+    check("D: hsx counters: fail > 0, success == 0, the error says the certificate is not trusted",
+          st.get("hsx", {}).get("fail", 0) > 0 and st.get("hsx", {}).get("success", 1) == 0
+          and st["hsx"].get("last_error", "") == "esp_err=ESP_ERR_HTTP_CONNECT (cert_untrusted)",
           json.dumps({k: st.get("hsx", {}).get(k) for k in ("success", "fail", "last_error")}))
     # mt: mutual TLS
     mt = by_path(recs, "/mt")

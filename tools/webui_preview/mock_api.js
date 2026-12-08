@@ -611,6 +611,12 @@
     /* the stored release list address is plain http (2026-12-04): kept, not
        used; every check ends not_https and the reason says the same */
     else if (sc === "not_https") { self.reason = "not_https"; base.last_check = { time: 1784400000, ok: false, error: "not_https", etag_hit: false, age_s: 60, next_in_s: 1740, count: 1 }; }
+    /* the update server's certificate was refused (2026-12-08: the dates
+       are checked and the check says which "no" it was): the scene's name
+       is the word, `cert_expired`, `cert_future`, `cert_name`,
+       `cert_untrusted` or `cert` */
+    else if (/^cert(_|$)/.test(sc)) { self.latest = fwRelease(FW_INSTALLED, "2026-10-20", "Sixth alfa of the v6 firmware.");
+      base.last_check = { time: 1784400000, ok: false, error: sc, etag_hit: false, age_s: 60, next_in_s: 1740, count: 4 }; }
     /* a download refused for its signature (2026-12-04): the job ends failed
        with the code bad_signature and the session's sentence as its detail */
     else if (sc === "bad_signature") { offer("6.1.0-alfa.2", "none"); if (!state.fwJob) state.fwJob = { id: 9, active: false, target: "self", version: "6.1.0-alfa.2", state: "failed", received: 4440064, total: 4440064, pct: 100, attempt: 1, error: "bad_signature", detail: "this firmware's signature is not valid", elapsed_s: 41 }; }
@@ -989,7 +995,13 @@
       { name: "ha_webhook", state: "B", core: -1, prio: 4, stack_hw: 21012, runtime_us: 88012 },
       { name: "wifi", state: "B", core: 0, prio: 23, stack_hw: 1210, runtime_us: 1893201 },
     ] }),
-    "/api/certs": () => J({ sets: [{ name: "homeca", ca: true, cert: false, key: false }] }),
+    /* `dates` (2026-12-08): whether the unit judges a server certificate's
+       dates right now (its clock is set) and the day this firmware's floor
+       is; it follows the clock preset. __mockPreset.certDates replaces it
+       (null = a firmware that does not send it) */
+    "/api/certs": () => { const cd = (window.__mockPreset || {}).certDates;
+      return J({ sets: [{ name: "homeca", ca: true, cert: false, key: false }],
+        ...(cd === null ? {} : { dates: cd || { judged: !state.clockUnset, floor: "2026-12-07" } }) }); },
     /* a probe puts a crash note on this boot's record through
        __mockState.lastRestart.crash, and a crash report into flash through
        __mockState.crashReport = {stored_time, time_valid, firmware, streak,

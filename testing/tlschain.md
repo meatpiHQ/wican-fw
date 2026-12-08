@@ -30,6 +30,17 @@ the firmware update check, the ABRP push) shares the bundle and the
 
 **Records.**
 
+- 2026-12-08 13:21, the final build of that day (4,490,992 bytes, SHA-256 `1b5bdc74...aae5`: the
+  check judges a certificate's dates itself, from one reading of the clock):
+  **TLS CHAIN PASS**, 13.1 s, `last_error` `http=405`, the webhook restored.
+  Report: `test-reports/2026-12-08_1321_tlschain.md`.
+- 2026-12-08 12:25, the build with the firmware's own certificate check and
+  the dates checked (the EU cybersecurity list's C6; 4,490,224 bytes,
+  SHA-256 `16b6a9b1...06d5`), the unit's clock set: **TLS CHAIN PASS**,
+  13.4 s, `last_error` `http=405` (the handshake went through: the built-in
+  bundle still finds the cross-signed root behind the check, and a public
+  chain passes with its dates judged), the webhook restored. Report:
+  `test-reports/2026-12-08_1225_tlschain.md`. The stage itself is unchanged.
 - 2026-11-03 16:07, final relay-fix image `8b3f8068ef52c85b`:
   **TLS CHAIN PASS**, 13.4 s, two HTTP 405 responses (TLS succeeded),
   webhook restored to unregistered. Report:
