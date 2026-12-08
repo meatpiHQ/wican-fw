@@ -2146,7 +2146,7 @@
       "unit": "Wh",
       "class": "energy",
       "min": "0",
-      "max": "77000"
+      "max": "150000"
     }
   },
   "HV_RELAY": {
@@ -2498,7 +2498,7 @@
       "unit": "V",
       "class": "voltage",
       "min": "200",
-      "max": "480"
+      "max": "1000"
     }
   },
   "HV_W": {
@@ -2960,6 +2960,343 @@
     "description": "Wastegate Control Solenoid Valve",
     "settings": {
       "unit": "%",
+      "class": "none"
+    }
+  },
+  "WHEEL_FR": {
+    "description": "Wheel Speed Front Right",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "300"
+    }
+  },
+  "WHEEL_FL": {
+    "description": "Wheel Speed Front Left",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "300"
+    }
+  },
+  "WHEEL_RR": {
+    "description": "Wheel Speed Rear Right",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "300"
+    }
+  },
+  "WHEEL_RL": {
+    "description": "Wheel Speed Rear Left",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "300"
+    }
+  },
+  "HVAC_EVAP_T": {
+    "description": "HVAC Evaporator Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_VENT_DRV": {
+    "description": "HVAC Driver Face Vent Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_VENT_DRV_LEGS": {
+    "description": "HVAC Driver Footwell Vent Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_PASS_VENT": {
+    "description": "HVAC Passenger Face Vent Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_PASS_LEGS": {
+    "description": "HVAC Passenger Footwell Vent Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_COOLANT_T": {
+    "description": "HVAC Coolant Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HVAC_HUMIDITY": {
+    "description": "Cabin Humidity",
+    "settings": {
+      "unit": "%",
+      "class": "humidity",
+      "min": "1",
+      "max": "100"
+    }
+  },
+  "MOTOR_RPM": {
+    "description": "Front/Primary Drive Motor Speed",
+    "settings": {
+      "unit": "rpm",
+      "class": "none"
+    }
+  },
+  "MOTOR_TORQUE": {
+    "description": "Drive Motor Torque",
+    "settings": {
+      "unit": "Nm",
+      "class": "none"
+    }
+  },
+  "MOTOR_PHASE_I": {
+    "description": "Drive Motor Phase Current",
+    "settings": {
+      "unit": "A",
+      "class": "current"
+    }
+  },
+  "MOTOR_T": {
+    "description": "Drive Motor Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "INVERTER_T": {
+    "description": "Inverter Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "HEATSINK_T": {
+    "description": "Inverter Heatsink Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "ACCEL_PEDAL": {
+    "description": "Accelerator Pedal Position",
+    "settings": {
+      "unit": "%",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "VSS_HD": {
+    "description": "Vehicle Speed (high resolution, motor controller)",
+    "settings": {
+      "unit": "km/h",
+      "class": "speed",
+      "min": "0",
+      "max": "250"
+    }
+  },
+  "AUX_SOC": {
+    "description": "12V Auxiliary Battery State of Charge",
+    "settings": {
+      "unit": "%",
+      "class": "battery",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "AUX_V": {
+    "description": "12V Auxiliary Battery Voltage",
+    "settings": {
+      "unit": "V",
+      "class": "battery",
+      "min": "6",
+      "max": "20"
+    }
+  },
+  "AUX_I": {
+    "description": "12V Auxiliary Battery Current",
+    "settings": {
+      "unit": "A",
+      "class": "current",
+      "min": "-100",
+      "max": "100"
+    }
+  },
+  "LDC_V": {
+    "description": "Low Voltage DC Converter Output Voltage",
+    "settings": {
+      "unit": "V",
+      "class": "battery",
+      "min": "0",
+      "max": "20"
+    }
+  },
+  "LDC_I": {
+    "description": "Low Voltage DC Converter Output Current",
+    "settings": {
+      "unit": "A",
+      "class": "current",
+      "min": "0",
+      "max": "300"
+    }
+  },
+  "BAT_PRA_T": {
+    "description": "HV Battery Pre-heat/Cooling Plate Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "BAT_WCS_INLET_T": {
+    "description": "HV Battery Water Cooling System Inlet Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature"
+    }
+  },
+  "AC_CHARGE_COUNT": {
+    "description": "Number of AC Charging Sessions",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "100000"
+    }
+  },
+  "DC_CHARGE_COUNT": {
+    "description": "Number of DC Fast Charging Sessions",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "100000"
+    }
+  },
+  "AC_ENERGY_TOTAL": {
+    "description": "Total AC Energy Charged",
+    "settings": {
+      "unit": "kWh",
+      "class": "energy",
+      "min": "0",
+      "max": "10000000"
+    }
+  },
+  "DC_ENERGY_TOTAL": {
+    "description": "Total DC Energy Charged",
+    "settings": {
+      "unit": "kWh",
+      "class": "energy",
+      "min": "0",
+      "max": "10000000"
+    }
+  },
+  "CHARGER_AC_I": {
+    "description": "On-Board Charger AC Input Current",
+    "settings": {
+      "unit": "A",
+      "class": "current",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "CHARGE_POWER_EST": {
+    "description": "Charging Power Estimate",
+    "settings": {
+      "unit": "kW",
+      "class": "power",
+      "min": "-1",
+      "max": "400"
+    }
+  },
+  "CHARGE_STATE": {
+    "description": "Charging State (raw value)",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "15"
+    }
+  },
+  "CHARGE_PILOT_V": {
+    "description": "Charge Pilot (Control Pilot) Voltage",
+    "settings": {
+      "unit": "V",
+      "class": "battery",
+      "min": "0",
+      "max": "15"
+    }
+  },
+  "CHARGE_PILOT_DUTY": {
+    "description": "Charge Pilot (Control Pilot) Duty Cycle",
+    "settings": {
+      "unit": "%",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "CHARGE_I_LIMIT": {
+    "description": "Charging Current Limit",
+    "settings": {
+      "unit": "A",
+      "class": "current",
+      "min": "0",
+      "max": "500"
+    }
+  },
+  "AC_CHARGE_HOURS": {
+    "description": "Total AC Charging Time",
+    "settings": {
+      "unit": "h",
+      "class": "none"
+    }
+  },
+  "DC_INLET_T1": {
+    "description": "DC Charge Inlet Temperature 1",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "150"
+    }
+  },
+  "DC_INLET_T2": {
+    "description": "DC Charge Inlet Temperature 2",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "150"
+    }
+  },
+  "AC_INLET_T": {
+    "description": "AC Charge Inlet Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "150"
+    }
+  },
+  "RELAY_STATE": {
+    "description": "HV Relay State (raw value)",
+    "settings": {
+      "unit": "",
       "class": "none"
     }
   }
