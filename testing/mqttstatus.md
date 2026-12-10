@@ -79,6 +79,8 @@ The bench also prints the broker's own last four log lines about the unit's clie
 
 **2026-11-30 about 10:10, the 10:11 build, `restart_mqtt_quiet_bench.py --restarts 2`: `RESTART MQTT QUIET PASS`.** The lines before each restart marker now read `status offline (acknowledged by the broker in 6 ms)` (5 ms at the second), `stopped before the restart`, `restarting:`; no E line, both records planned.
 
+**2026-12-10 19:12, the regression run on the build with the battery alerts and the rules while asleep (elf `a0809c2be73b307d`, uncommitted): `MQTT STATUS PASS`, 30 checks, 152 s** (`test-reports/2026-12-10_1912_mqttstatus.md`). That day's change publishes in new moments (the alerts' own message on `<prefix>/events`, a rule's kept message sent in a short wake) and touched the MQTT manager little (`mqtt_manager_enabled()`, and what its rule action says about the broker link); the status topic behaves as before, `offline` 1.5 s and `online` 8.7 s after the request of the last restart. A short wake's own `online` and `offline` are checked by [sleepalert](sleepalert.md) (B4).
+
 ## Traps
 
 - A sleep is asked of the unit by its supply voltage only. The bench stages `sleep_delay_min` 1 (the floor) and waits about 65 s; the entry is read from the supply current, never from the web API, which dies with the unit's WiFi.

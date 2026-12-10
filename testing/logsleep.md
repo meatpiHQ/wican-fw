@@ -20,7 +20,7 @@ Since the change (Ali, 2026-12-10: the unit does not log while it sleeps): the s
 
 The rows come from rules: a 1 s timer and 14 rules that each write one row per tick (`gap.r00` to `gap.r13`, the value is the tick's second), and one rule that writes `sleep.<state>` at every `sleep.state` event, the reporter's own. The logger is staged with a flush every 60 s and batches of 1024 rows, so that a row waits in the queue long enough to tell whether the stop wrote it. Each sleep leg begins right behind one of those writes (the bench waits for `queued` to fall): what the stop then has to write is the rows of the sleep entry, a few hundred, whatever the boot or an earlier run left in the queue.
 
-Awake that is 14 rows a second. Asleep the rules get a few milliseconds between two naps of 2 s: before the change that was about 1.6 rows a second into the queue (measured 2026-12-10), which is what the check "no row stamped inside the sleep" turns red on.
+Awake that is 14 rows a second. Asleep the rules got a few milliseconds between two naps of 2 s: before the change that was about 1.6 rows a second into the queue (measured 2026-12-10), which is what the check "no row stamped inside the sleep" turns red on. Since the rules-asleep change of the same day (the stage [sleeprules](sleeprules.md)) a rule runs asleep only with its own switch, `asleep`, which none of this stage's rules has: the rule engine does not fire them while the unit sleeps, and the logger's closed intake is the second lock behind that. The check stays as it is: it holds whichever of the two keeps the rows out, and a rule that logs asleep on purpose is the other stage's.
 
 How a file is read: its rows in the order they were written (`rowid`). The rows a wake carried over in the queue (`salvaged` on `/api/logger`) are written in one block, in front of the first row of the new boot. A row in front of that block was on the card before the unit went down. Where a sleep begins is read at the supply (the current falls under 15 mA) and put on the unit's clock with the offset between the two clocks read before the sleep; where it ends is the wake's restart record (`request_time`). Both are good to a second, so the stretch that must be empty starts 2 s after the one and ends 1 s before the other.
 
@@ -52,6 +52,12 @@ How a file is read: its rows in the order they were written (`rowid`). The rows 
   - L3: 318 rows dropped behind the closed gate after 157 s; after the restart `dropped_last_boot` 346, `salvaged` 2048, the `W` line, one marker row of 346 in a hole of 25.0 s (about 350 rows).
   - L4: back as `power_wake`, nothing carried over the wake, 0 rows stamped inside 42 s of sleep, no row of `wake_pending`, 854 rows after the wake.
   - Five planned restarts, `unexpected_resets` 0, no E line, `dl_writer` stack headroom 5760 bytes, heap floor 43.9 KB, settings as found. The supply stood at 13.80 V at that hour and the stage left it there: the `j1939` stage of 09:55 had restarted the simulator, which comes back with its own default. It was set back to the bench's 13.50 V at the end of the day's work.
+- **Green on the build with the rules while asleep** (elf `a0809c2be73b307d`, uncommitted: a rule runs asleep only with its own switch, and none of this stage's rules has it; the stage [sleeprules](sleeprules.md) has the rule that does), 19:34: `LOG SLEEP GAP PASS`, 711 s (`test-reports/2026-12-10_1934_logsleep.md`).
+  - L1: 140 rows in 10 s, `dropped` 0.
+  - L2: back as `timer_wake`, nothing dropped, no marker row. The `sleeping` row is row 896 of the file; the block the wake carried over starts at row 1110 and has 81 rows, none stamped before `sleeping`. 0 rows stamped inside 36 s of sleep, 882 rows of the rules after the wake.
+  - L3: 318 rows dropped behind the closed gate after 158 s; after the restart `dropped_last_boot` 346, `salvaged` 2048, the `W` line, one marker row of 346 in a hole of 25.0 s (about 350 rows).
+  - L4: back as `power_wake`, nothing carried over the wake, 0 rows stamped inside 43 s of sleep, no row of `wake_pending`, 854 rows after the wake.
+  - Five planned restarts, no reset of its own, no E line, `dl_writer` stack headroom 5744 bytes, heap floor 43.8 KB, the settings and the supply (13.50 V) as found.
 
 ## Traps
 

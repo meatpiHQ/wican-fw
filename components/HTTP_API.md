@@ -620,13 +620,15 @@ The rule editor's vocabulary comes entirely from discovery (API-first
 | Route | Method | Behavior |
 |---|---|---|
 | `/api/events/sources` | GET | declared events: `[{"event":"autopid.param","description",…,"keys":[{"key","type"}]}]` |
-| `/api/events/actions` | GET | registered actions: `[{"name":"mqtt.publish","params_schema":{…}}]`, the schema drives the `with` form |
+| `/api/events/actions` | GET | registered actions: `[{"name":"mqtt.publish","params_schema":{…}}]`, the schema drives the `with` form. Since 2026-12-10 every action carries `"asleep"`: what it needs while the device sleeps, `no` (it cannot run then: a rule with `asleep` on it is refused), `local` (it runs between two naps, nothing is woken: `log.note`, `logger.write`), `net` (it is kept and the device wakes for a moment to send: `mqtt.publish`, `http.post`) or `car` (as `net`, and the rule needs `wake_car` too: `obd.request`, `uds.request`, `can.send`, `script.run`). The rule editor offers its two switches from this |
 | `/api/events/values` | GET | pull-value names (`"autopid."` trailing dot = prefix family) |
 | `/api/events/log` | GET | `{"stats":{running,published,dropped,fired,action_errors,suppressed,blocking_dropped},"events":[{source,name,ts_us,data{},fired:[rule names]}]}`: last 32 events, oldest first; THE rule-debugging view. `blocking_dropped` = slow (network/bus) action jobs dropped-oldest when the worker-pool queue was full |
+| `/api/events/log` | GET (note, 2026-12-10) | `stats` gained six keys for rules that run while the device sleeps: `"mode"` (`awake`, `asleep`, or `short_wake`: up only to send), `"asleep_rules"` (enabled rules with `asleep`), `"kept_now"` (actions that wait for a wake, of 8), and since the start `"kept"` (actions kept for a wake), `"kept_sent"` (kept actions that ran after a wake) and `"kept_dropped"` (given up: the wake was refused by the battery guard, the store was full, the output is switched off) |
 | `/api/status` (`health.caps`, 2026-09-17) | GET | `events_src` and `events_act` joined `settings` / `cmdline` / `bridge_ep`: the rules engine's source and action registries (`{used, cap}`), also on the `WICAN CAPS` boot line, headroom < 2 latches `registry_headroom` (standard §12) |
 | `/api/status` (`memory`, 2026-10-03) | GET | poll-friendly: `memory.psram.largest_block` is NOT in the routine answer (measuring it walks the 6000-block PSRAM heap with interrupts off for 3 to 4 ms, and a busy CAN bus paid for every poll in frames); `memory.internal.largest_block` stays (0.14 ms). `?deep=1` asks for the PSRAM figure: something a person wants once, never a poll. Likewise `/api/status/tasks` no longer counts stack bytes inside the kernel's critical section (6 ms with interrupts off before) |
 | `/api/status` (`health.caps`, 2026-10-03) | GET | `http_routes` joined: the HTTP route table itself (`{used, cap}`, 113 of 144 with every route and WebSocket channel of the stock build), also `WICAN CAPS http_routes` on the boot line. It was found at 112 of 112 the day it became visible: one more route and the last WebSocket channel was refused |
 | `/api/events/rules` | GET | per-rule runtime for the Rules page's badges (2026-09-17): `[{name, enabled, undo, active, fired, last_fired_age_s}]`, `active` = a while-rule (`undo:true`) whose action is in effect, `last_fired_age_s` -1 = never. Rules themselves live in the `event_manager` settings (`when[].value` = a live-value condition, `undo` = reverse when the conditions stop holding; `GET /api/events/actions` carries `undoable` per action) |
+| `/api/events/rules` | GET (note, 2026-12-10) | each entry also carries `"asleep"` and `"wake_car"`, the rule's two keys in the `event_manager` settings (both optional, false when left out): `asleep` = the rule also runs while the device sleeps, `wake_car` = its action may wake the car. `PUT /api/settings/event_manager` answers 400 with the rule's name for `asleep` on an action of the class `no`, for a `car` action with `asleep` and without `wake_car`, and for `wake_car` without `asleep` or on an action that does not reach the car. Two new sources for rules: `battery.low {volts, level}` and `battery.protect {volts}` (`GET /api/events/sources`) |
 
 ## 6e6. Data logger: `data_logger` registers its own route (2026-07-07)
 
@@ -708,6 +710,41 @@ GETs; sending `""` on PUT keeps the stored value.
 | `/api/sleep/keep_awake` | POST | `{"seconds":1..86400,"by"?:"Home Assistant","poll"?:true}` -> the status. **Keep the device awake** (2026-12-01, Ali: Home Assistant and apps). A lease over the sleep delay: while it runs the device is not put to sleep for a battery under the sleep voltage; it may be asked for at any time (also on a healthy battery, ahead of the engine going off), it ends by itself, and a new call replaces it, so the caller renews it. **The critical floor is not held:** under 11.90 V for 300 s the device sleeps all the same. **The car stays polled** while the lease runs (`poll`, true when left out; Ali: optional, on by default): AutoPID's pause under the sleep voltage waits for the lease's end, so a device kept awake for its values brings them. `"poll":false` keeps the device awake and leaves that pause as the settings have it. A fixed `pause_below_mv` is not lifted. Runtime only: never saved, a restart drops it. `400 {"error":"seconds must be 1..86400"}`, `400 {"error":"poll must be true or false"}`, `409 {"error":"going to sleep"}` in the seconds before a sleep that was asked for, `409 {"error":"asleep or not started"}` |
 | `/api/sleep/keep_awake` | DELETE | -> the status; the lease ends now (200 with none running too). The sleep delay is the rule again: a device whose delay ran out under the lease goes to sleep within a second or two |
 | `/api/sleep/now` | POST | `{"wake_after_s"?:10..604800,"by"?:"Home Assistant"}` (no body = no wake time) -> the status, with `"pending":"request"` and `sleep_in_s` 3 or less. **Put the device to sleep** (2026-12-01), whatever the `enabled` setting says; the entry begins 3 s after the answer, a keep-awake lease ends with it. With `wake_after_s` (10 s to 7 days, counted from the entry) it wakes at that time (restart reason `timer_wake`; not while the battery reads under the critical floor) or earlier by the voltage rule. That rule needs the battery to have read at least 0.1 V under the wake voltage first, so a request made with the engine running or on a charger does not wake at once. `400 {"error":"wake_after_s must be 0 or 10..604800"}`; `409 {"error":"the battery is not under the wake voltage: give wake_after_s"}` for a request without a wake time while that voltage wake is not armed (nothing would wake the device on a steady supply); `409 {"error":"firmware is being written"}` (the OBD chip's, the device's own image, an ECU); `409 {"error":"asleep or not started"}` |
+
+The battery alerts and the short wake (2026-12-10). `GET /api/sleep` gained
+`"short_wake"` (true while the device is up only to send something: a
+battery alert, or what a rule that runs while it sleeps had to send; no
+countdown runs, it sleeps again once that is out), `"short_wake_s"` (the
+seconds that wake has left at the most, 45 at its start), `"alert_wakes"`
+(short wakes since the device last fell asleep in the ordinary way),
+`"battery_low"` (the low-battery warning was given and the battery has not
+recovered), `"battery_low_v"` (the warning's level in volts, 0 with the
+warning switched off), `"battery_low_last":{"volts","time"}` (the reading
+and the epoch time of the last warning, kept after the battery is back; 0 =
+never, the time alone 0 = the clock was not set yet) and
+`"protect":{"active","volts","time","count"}`
+(the battery protection, 11.90 V for 5 minutes: `active` until the battery
+has been back at the wake voltage, the reading and the epoch time of the
+last time it acted, how often since the first start; `time` 0 = never, or
+the clock was not set). No route was added: `POST /api/sleep/hold` and
+`POST /api/sleep/keep_awake` in a short wake make it a normal wake (the
+hold answers 200 there without counting against the three per start). The
+settings are `batt_alert`, `batt_alert_mv`, `wake_gap_min` and `car_wake_mv`
+of `sleep_manager` (v5). What a client gets without asking: the MQTT message
+`{"event":"battery_low"|"battery_protect","voltage":12.05,"level":12.1,
+"ts":"2026-12-10T04:25:11Z"}` on `<prefix>/events` (QoS 1, not retained;
+`"recovered":true` when it is delivered after the battery has recovered,
+`ts` "" when the clock was not set), and the push to Home Assistant with
+`short_wake`, `battery_low`, `battery_protect`, `battery_protect_v`,
+`battery_protect_time`, `battery_low_last_v` and `battery_low_last_time` in
+its status (`ha_webhooks/HTTP_API.md`; a warning that arrives after the
+battery is back shows in the last two, with `battery_low` false). An alert
+counts as delivered to the broker once the MQTT manager took the message
+(QoS 1, it is sent again by the manager's own queue), and to Home Assistant
+once a push built after the alert was answered with a 2xx; what is still
+owed asks for a later wake, three at the most, and is sent at the next
+normal wake otherwise. After the battery protection has acted nothing
+wakes the device until the battery has been back at the wake voltage.
 
 A client's requests (2026-12-01). `by` says who asks, for the log, the status
 and the page's bar: 23 characters at most, letters, digits, space and `_ . -`

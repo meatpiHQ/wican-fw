@@ -85,7 +85,15 @@
       pending: sp ? sp.cause : "none", sleep_in_s: left, critical_v: 11.9, critical_s: 300,
       hold_s: hold, holds_left: 3 - state.holds, holds_max: 3,
       activity_s: sp && state.logReadUntil > Date.now() ? Math.ceil((state.logReadUntil - Date.now()) / 1000) : 0,
-      activity_why: sp && state.logReadUntil > Date.now() ? "log" : "" };
+      activity_why: sp && state.logReadUntil > Date.now() ? "log" : "",
+      /* the short wake and the battery alerts (2026-12-10): state.shortWake = true is a boot that is up only
+         to send (a hold makes it a normal wake), state.batteryLow the warning given, state.protect the
+         protection's note { active, volts, time, count }, state.batteryLowLast the record of the last
+         warning { volts, time } */
+      short_wake: !!state.shortWake, short_wake_s: state.shortWake ? 30 : 0, alert_wakes: state.shortWake ? 1 : 0,
+      battery_low: !!state.batteryLow, battery_low_v: sm.batt_alert ? (sm.batt_alert_mv || 12100) / 1000 : 0,
+      battery_low_last: state.batteryLowLast || { volts: 0, time: 0 },
+      protect: state.protect || { active: false, volts: 0, time: 0, count: 0 } };
   };
   /* what /api/usb, /api/espnetlink, /api/usb/acm and /api/gps answer for the USB
      scene state.usb names (Quick Setup's USB step, 2026-10-07): "none",
@@ -706,7 +714,7 @@
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
       vehicle: vehicleSummary(),
-      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
+      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !state.shortWake && !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
       network_connected: true, uptime: "02:14:09", version: "v6.0.0-preview", partition: "ota_0",
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
@@ -938,19 +946,21 @@
       { event: "imu.bump", description: "Bump/impact detected", keys: [{ key: "axes", type: "string" }] },
       { event: "imu.motion", description: "Motion state changed", keys: [{ key: "state", type: "string" }] },
       { event: "battery.threshold", description: "Voltage crossed a watch threshold", keys: [{ key: "edge", type: "string" }, { key: "volts", type: "number" }] },
+      { event: "battery.low", description: "the battery stayed under the warning level of Power Saving", keys: [{ key: "volts", type: "number" }, { key: "level", type: "number" }] },
+      { event: "battery.protect", description: "the battery protection acted", keys: [{ key: "volts", type: "number" }] },
       { event: "status.bit", description: "A device status bit changed", keys: [{ key: "bit", type: "string" }, { key: "set", type: "boolean" }] },
       { event: "mqtt.rx", description: "an MQTT message arrived", keys: [{ key: "topic", type: "string" }, { key: "payload", type: "string" }] },
       { event: "vpn.state", description: "VPN tunnel state changed; paused while the station is on a network marked Pause VPN", keys: [{ key: "connected", type: "string" }, { key: "paused", type: "string" }, { key: "network", type: "string" }] },
     ]),
     "/api/events/actions": () => J([
-      { name: "log.note", params_schema: { type: "object", properties: { message: { type: "string" } } }, undoable: false },
-      { name: "mqtt.publish", params_schema: { type: "object", properties: { topic: { type: "string" }, payload: { type: "string" }, qos: { type: "integer" }, retain: { type: "boolean" } } }, undoable: false },
-      { name: "http.post", params_schema: { type: "object", properties: { url: { type: "string" }, body: { type: "string" } } }, undoable: false },
-      { name: "autopid.group", params_schema: { type: "object", properties: { group: { type: "string" }, enabled: { type: "boolean" }, period_ms: { type: "integer", minimum: 0 } }, required: ["group", "enabled"] }, undoable: true },
+      { name: "log.note", params_schema: { type: "object", properties: { message: { type: "string" } } }, undoable: false, asleep: "local" },
+      { name: "mqtt.publish", params_schema: { type: "object", properties: { topic: { type: "string" }, payload: { type: "string" }, qos: { type: "integer" }, retain: { type: "boolean" } } }, undoable: false, asleep: "net" },
+      { name: "http.post", params_schema: { type: "object", properties: { url: { type: "string" }, body: { type: "string" } } }, undoable: false, asleep: "net" },
+      { name: "autopid.group", params_schema: { type: "object", properties: { group: { type: "string" }, enabled: { type: "boolean" }, period_ms: { type: "integer", minimum: 0 } }, required: ["group", "enabled"] }, undoable: true, asleep: "no" },
       { name: "led.indicate", params_schema: { type: "object", properties: { r: { type: "integer" }, g: { type: "integer" }, b: { type: "integer" }, mode: { type: "string", enum: ["solid", "off", "blink_slow", "blink_fast"] } } }, undoable: true },
       { name: "led.clear", params_schema: { type: "object", properties: {} }, undoable: false },
-      { name: "script.run", params_schema: { type: "object", properties: { name: { type: "string" } } }, undoable: false },
-      { name: "obd.request", params_schema: { type: "object", properties: { cmd: { type: "string" } } }, undoable: false },
+      { name: "script.run", params_schema: { type: "object", properties: { name: { type: "string" } } }, undoable: false, asleep: "car" },
+      { name: "obd.request", params_schema: { type: "object", properties: { cmd: { type: "string" } } }, undoable: false, asleep: "car" },
       { name: "can.send", params_schema: { type: "object", properties: { bus: { type: "string", enum: ["obd", "can", "ms", "sw", "ch"] }, id: { type: "string" }, data: { type: "string" }, ext: { type: "boolean" }, wake: { type: "boolean" }, bus_kbps: { type: "number" } }, required: ["bus"] }, undoable: false },
       { name: "autopid.dtc_scan", params_schema: { type: "object", properties: {} }, undoable: false },
       { name: "logger.gate", params_schema: { type: "object", properties: { enabled: { type: "boolean" }, reason: { type: "string" } } }, undoable: false },
@@ -1077,6 +1087,7 @@
       const minutes = body && typeof body.minutes === "number" ? body.minutes : 10;
       if (minutes < 1 || minutes > 30) return J({ error: "minutes must be 1..30" }, 400);
       const sp = state.sleepPending;
+      if (state.shortWake) { state.shortWake = false; return J(sleepStatus()); }
       if (!sp) return J({ error: "nothing is counting" }, 409);
       if (state.holds >= 3) return J({ error: "hold limit reached" }, 409);
       if (!sp.t0) sp.t0 = Date.now();

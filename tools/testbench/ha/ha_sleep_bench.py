@@ -47,6 +47,7 @@ integration it has installed: red until that release has the sleep requests.
 Verdict line: HA SLEEP PASS / FAIL.
 """
 import argparse
+import datetime
 import json
 import os
 import re
@@ -69,6 +70,9 @@ ASLEEP_A = 0.015    # awake about 46 mA, asleep about 4.5 mA at the pin
 SETTINGS = ("sleep_manager", "ha_webhooks")
 SUFFIXES = {"switch": "_keep_awake", "button": "_sleep_now", "sensor": "_sleep_state",
             "connected": "_connected"}
+# the battery alerts (firmware 6.0.0-beta.18 and an integration that reads them)
+ALERT_SUFFIXES = {"low": "_battery_low", "protect": "_battery_protect",
+                  "protect_time": "_battery_protect_time", "low_time": "_battery_low_time"}
 
 
 class Rig:
@@ -150,13 +154,21 @@ def e_lines(dut):
     return out
 
 
-def entities_of(ha, entry_id):
+def stamp(state):
+    """A timestamp sensor's state as epoch seconds; 0 for `unknown`."""
+    try:
+        return int(datetime.datetime.fromisoformat(str(state)).timestamp())
+    except ValueError:
+        return 0
+
+
+def entities_of(ha, entry_id, suffixes=None):
     """The entry's entities by what they are (the registry's unique ids)."""
     found = {}
     for ent in ha.ws_call({"type": "config/entity_registry/list"}):
         if ent.get("config_entry_id") != entry_id:
             continue
-        for what, suffix in SUFFIXES.items():
+        for what, suffix in (suffixes or SUFFIXES).items():
             if str(ent.get("unique_id", "")).endswith(suffix):
                 found[what] = ent.get("entity_id")
     return found
@@ -323,6 +335,31 @@ def main():
         check("[p1] Sleep state `awake`, the switch off, Connected on",
               took is not None and rig.state("switch")[0] == "off" and rig.state("connected")[0] == "on",
               f"sensor {rig.state('sensor')[0]}, switch {rig.state('switch')[0]}, connected {rig.state('connected')[0]}")
+
+        # the battery alerts: their entities come with the device's first push that carries the
+        # keys. An integration without them (an older one installed on the Pi) is not asked.
+        rc, has = hb.pi(args.pi, f"grep -c BATTERY_LOW_KEY {cc}/wican/const.py")
+        if "battery_low_last" in s0 and has.strip().isdigit() and int(has.strip()) > 0:
+            alerts = {}
+
+            def alerts_there():
+                alerts.update(entities_of(ha, entry_id, ALERT_SUFFIXES))
+                return len(alerts) == len(ALERT_SUFFIXES)
+
+            wait_for(alerts_there, 90, 3)
+            sl = rig.sleep_status()
+            pr, last = sl.get("protect") or {}, sl.get("battery_low_last") or {}
+            said = {k: (ha.state(e) or {}).get("state") for k, e in alerts.items()}
+            want = {"low": "on" if sl.get("battery_low") else "off", "protect": "on" if pr.get("active") else "off"}
+            check("[p1] the battery alerts: Battery low and Battery protection are there and say what the device says",
+                  all(said.get(k) == v for k, v in want.items()), f"{json.dumps(said)}, the device: {json.dumps(want)}")
+            check("[p1] and the two records carry the device's times (`unknown` for a time of 0)",
+                  len(alerts) == len(ALERT_SUFFIXES) and stamp(said.get("protect_time")) == (pr.get("time") or 0)
+                  and stamp(said.get("low_time")) == (last.get("time") or 0),
+                  f"protection {said.get('protect_time')} (the device {pr.get('time')}), "
+                  f"low {said.get('low_time')} (the device {last.get('time')})")
+        else:
+            log("the battery alerts are not checked: the device or the integration under test has none")
 
         # ---- p2 keep awake ---------------------------------------------------------------
         print("== p2 keep awake")

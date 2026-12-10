@@ -5,8 +5,15 @@
  *        prepare-callback pattern, sleep_manager itself depends on
  *        none of these components). Order mirrors legacy
  *        sleep_mode.c: data producers first, tunnels/advertisements,
- *        then the radios, storage last.
+ *        then the radios, storage last. And the battery alerts' way
+ *        out (2026-12-10): what is set up that takes one, and the
+ *        hand-over to the broker and to Home Assistant.
  */
+#include <stdio.h>
+#include <time.h>
+
+#include "esp_attr.h"
+
 #include "autopid.h"
 #include "ble_http.h"
 #include "ble_j2534.h"
@@ -88,8 +95,142 @@ static void on_log_read(uint32_t rows)
     (void)sleep_manager_activity(60); /* INVALID_STATE = nothing counts */
 }
 
+/* ---- the battery alerts' way out (2026-12-10) ------------------------------
+   sleep_manager finds a low battery or its own protection acting and knows
+   nothing of brokers or Home Assistant: these two hooks do. Both run in the
+   sleep task and return at once.
+
+   The broker gets one message per alert on `<prefix>/events`. Home
+   Assistant reads the alert from the status of its push (`battery_low`,
+   `battery_protect`), so one push is asked for now (the interval, 60 s by
+   default, would outlast a wake that is there only to send) and the alert
+   counts as handed over once Home Assistant took a push that was built
+   after that (a late warning, with the battery back, reads there as a new
+   `battery_low_last_time`).
+
+   "Handed over" to the broker means: given to the MQTT manager while the
+   broker was connected (QoS 1); a connection that drops in that moment is
+   not seen here. */
+
+#define ALERT_CLOCK_SET_S 1700000000 /* a clock that was set reads past it */
+
+/* which destination has an alert already: sleep_manager keeps this byte
+   with the alert across the restarts of its wakes, so a try that reached
+   one of the two does not hand the alert to that one again */
+#define ALERT_DONE_MQTT 0x01u
+#define ALERT_DONE_HA   0x02u
+
+typedef struct
+{
+    uint32_t seq;        /* the alert these belong to (sleep_manager's)  */
+    bool     ha_asked;   /* a push was asked for                         */
+    uint32_t ha_ticket;  /* ... and this tells when it was taken         */
+} alert_out_t;
+
+static alert_out_t s_alert_out[2];              /* by kind; the sleep task */
+static char s_alert_topic[96] EXT_RAM_BSS_ATTR;
+static char s_alert_body[160] EXT_RAM_BSS_ATTR;
+
+static bool alert_has_destination(void)
+{
+    return mqtt_manager_enabled() || ha_webhooks_active();
+}
+
+static bool alert_to_mqtt(const sleep_manager_alert_t *alert)
+{
+    if (!mqtt_manager_connected())
+    {
+        return false; /* the broker is not there yet: asked again in 1 s */
+    }
+
+    bool protect = (alert->kind == SLEEP_MANAGER_ALERT_PROTECT);
+    /* the shape of the default rules' messages on this topic: `event`,
+       `voltage`, `ts` (when it happened; of a moment without a clock, the
+       first time the unit had one; "" while it has none), and `recovered`
+       when the message comes late and the battery is back */
+    time_t when = (time_t)alert->time;
+    char ts[24] = "";
+
+    if (when > ALERT_CLOCK_SET_S)
+    {
+        struct tm tm;
+
+        gmtime_r(&when, &tm);
+        strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &tm);
+    }
+
+    snprintf(s_alert_topic, sizeof(s_alert_topic), "%s/events",
+             mqtt_manager_topic_prefix());
+
+    int n = snprintf(s_alert_body, sizeof(s_alert_body),
+                     "{\"event\":\"%s\",\"voltage\":%.2f,\"level\":%.2f,"
+                     "\"ts\":\"%s\"%s}",
+                     protect ? "battery_protect" : "battery_low",
+                     (double)alert->volts, (double)alert->level, ts,
+                     alert->recovered ? ",\"recovered\":true" : "");
+
+    if (n <= 0 || n >= (int)sizeof(s_alert_body))
+    {
+        return true; /* cannot happen with these sizes; never asked again */
+    }
+
+    return mqtt_manager_publish_async(s_alert_topic, s_alert_body, (size_t)n,
+                                      1, false) == ESP_OK;
+}
+
+static bool alert_send(const sleep_manager_alert_t *alert, uint8_t *progress)
+{
+    alert_out_t *o = &s_alert_out[
+        (alert->kind == SLEEP_MANAGER_ALERT_PROTECT) ? 1 : 0];
+    bool done = true;
+
+    if (o->seq != alert->seq)
+    {
+        *o = (alert_out_t){ .seq = alert->seq }; /* another alert */
+    }
+
+    if (mqtt_manager_enabled() && (*progress & ALERT_DONE_MQTT) == 0)
+    {
+        if (alert_to_mqtt(alert))
+        {
+            *progress |= ALERT_DONE_MQTT;
+        }
+        else
+        {
+            done = false;
+        }
+    }
+
+    if (ha_webhooks_active() && (*progress & ALERT_DONE_HA) == 0)
+    {
+        if (!o->ha_asked)
+        {
+            o->ha_asked = true;
+            o->ha_ticket = ha_webhooks_push_soon();
+        }
+
+        if (ha_webhooks_pushed(o->ha_ticket))
+        {
+            *progress |= ALERT_DONE_HA;
+        }
+        else
+        {
+            done = false;
+        }
+    }
+
+    return done;
+}
+
 void main_sleep_wire(void)
 {
+    static const sleep_manager_wake_hooks_t ALERT_HOOKS =
+    {
+        .has_destination = alert_has_destination,
+        .send = alert_send,
+    };
+
+    (void)sleep_manager_set_wake_hooks(&ALERT_HOOKS);
     (void)sleep_manager_set_prepare_cb(on_prepare_sleep);
     (void)data_logger_set_reader_cb(on_log_read);
 }

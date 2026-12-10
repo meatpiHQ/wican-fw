@@ -32,8 +32,12 @@ slot, the unit on the simulator's supply (lib/bench_psu.py). No car, no PCAN.
 The rows come from rules: a 1 s timer and RULES rules that each write one row
 per tick, and one rule that writes `sleep.<state>` at every `sleep.state`
 event, the reporter's own. Awake that is RULES rows a second. Asleep the
-rules get a few milliseconds between two naps: before the change that was
-about 1.6 rows a second into the queue (measured 2026-12-10).
+rules got a few milliseconds between two naps: before the change that was
+about 1.6 rows a second into the queue (measured 2026-12-10). Since the
+rules-asleep change of the same day a rule runs asleep only with its own
+switch (`asleep`), which none of this bench's rules has: the rule engine no
+longer fires them there, and the logger's closed intake is the second lock
+behind it. The stage `sleeprules` has the rule that logs asleep on purpose.
 
 A file is read in the order its rows were written (rowid). The rows a wake
 carried over (`salvaged` on `/api/logger`) are written in one block before the
@@ -323,7 +327,7 @@ def judge_sleep(run, leg, rows, lg, rec, t_from, t_asleep, had):
     asleep_s = t_wake - t_asleep
     inside = [r for r in rows if (t_asleep + 2) * 1000 <= r[0] <= (t_wake - 1) * 1000]
     run.metric(f"{leg}_rows_stamped_asleep", len(inside))
-    run.check(f"{leg} NO row is stamped inside the sleep ({asleep_s:.0f} s asleep, the rules fire in it)",
+    run.check(f"{leg} NO row is stamped inside the sleep ({asleep_s:.0f} s asleep, the rules have no `asleep`)",
               asleep_s >= 15 and not inside,
               f"{len(inside)} row(s)" + (f", the first {inside[0]}, the last {inside[-1]}" if inside else ""))
     after = [r for r in rows if r[1] == SRC and r[0] > (t_wake + 2) * 1000]

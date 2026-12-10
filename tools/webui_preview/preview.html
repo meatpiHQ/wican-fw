@@ -1480,6 +1480,10 @@
    "sleep_delay_min": 5,
    "periodic_wakeup": false,
    "wakeup_interval_min": 30,
+   "batt_alert": false,
+   "batt_alert_mv": 12100,
+   "wake_gap_min": 30,
+   "car_wake_mv": 12200,
    "cli": true
   },
   "schema": {
@@ -1514,6 +1518,24 @@
      "type": "integer",
      "minimum": 5,
      "maximum": 1440
+    },
+    "batt_alert": {
+     "type": "boolean"
+    },
+    "batt_alert_mv": {
+     "type": "integer",
+     "minimum": 12000,
+     "maximum": 13000
+    },
+    "wake_gap_min": {
+     "type": "integer",
+     "minimum": 5,
+     "maximum": 1440
+    },
+    "car_wake_mv": {
+     "type": "integer",
+     "minimum": 12000,
+     "maximum": 14000
     },
     "cli": {
      "type": "boolean"
@@ -2272,7 +2294,15 @@
       pending: sp ? sp.cause : "none", sleep_in_s: left, critical_v: 11.9, critical_s: 300,
       hold_s: hold, holds_left: 3 - state.holds, holds_max: 3,
       activity_s: sp && state.logReadUntil > Date.now() ? Math.ceil((state.logReadUntil - Date.now()) / 1000) : 0,
-      activity_why: sp && state.logReadUntil > Date.now() ? "log" : "" };
+      activity_why: sp && state.logReadUntil > Date.now() ? "log" : "",
+      /* the short wake and the battery alerts (2026-12-10): state.shortWake = true is a boot that is up only
+         to send (a hold makes it a normal wake), state.batteryLow the warning given, state.protect the
+         protection's note { active, volts, time, count }, state.batteryLowLast the record of the last
+         warning { volts, time } */
+      short_wake: !!state.shortWake, short_wake_s: state.shortWake ? 30 : 0, alert_wakes: state.shortWake ? 1 : 0,
+      battery_low: !!state.batteryLow, battery_low_v: sm.batt_alert ? (sm.batt_alert_mv || 12100) / 1000 : 0,
+      battery_low_last: state.batteryLowLast || { volts: 0, time: 0 },
+      protect: state.protect || { active: false, volts: 0, time: 0, count: 0 } };
   };
   /* what /api/usb, /api/espnetlink, /api/usb/acm and /api/gps answer for the USB
      scene state.usb names (Quick Setup's USB step, 2026-10-07): "none",
@@ -2893,7 +2923,7 @@
       usb: (window.__mockPreset || {}).usbStatus || undefined,
       sd: sdSummary(),
       vehicle: vehicleSummary(),
-      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
+      bits: { awake: true, sleep: !!(state.sleepPending && state.sleepPending.cause === "request"), sta_connected: state.staConnected !== false, mqtt_connected: state.mqttConnected !== false, ble_connected: false, sdcard_mounted: state.sdMounted !== false, ble_enabled: false, sta_enabled: true, ap_enabled: true, autopid_enabled: true, home_mode: false, drive_mode: false, smartconnect: false, sta_ap_overlap: false, time_synced: true, vpn_enabled: true, wake_voltage_ok: !state.shortWake && !(state.sleepPending && state.sleepPending.cause !== "request"), eth_connected: false, autopid_idle: false, motion: false, sta_suspended: false, ap_suspended: false, ble_suspended: false },
       network_connected: true, uptime: "02:14:09", version: "v6.0.0-preview", partition: "ota_0",
       boot_count: 42, unexpected_resets: 1, device_id: "14c19f44e349",
       memory: { internal: { total: 274580, free: 71103, min_free: 63587, largest_block: 45056 }, psram: { total: 8272000, free: 7734508, min_free: 7524288 } }, /* no largest_block for PSRAM in the polled status (2026-10-03) */
@@ -3125,19 +3155,21 @@
       { event: "imu.bump", description: "Bump/impact detected", keys: [{ key: "axes", type: "string" }] },
       { event: "imu.motion", description: "Motion state changed", keys: [{ key: "state", type: "string" }] },
       { event: "battery.threshold", description: "Voltage crossed a watch threshold", keys: [{ key: "edge", type: "string" }, { key: "volts", type: "number" }] },
+      { event: "battery.low", description: "the battery stayed under the warning level of Power Saving", keys: [{ key: "volts", type: "number" }, { key: "level", type: "number" }] },
+      { event: "battery.protect", description: "the battery protection acted", keys: [{ key: "volts", type: "number" }] },
       { event: "status.bit", description: "A device status bit changed", keys: [{ key: "bit", type: "string" }, { key: "set", type: "boolean" }] },
       { event: "mqtt.rx", description: "an MQTT message arrived", keys: [{ key: "topic", type: "string" }, { key: "payload", type: "string" }] },
       { event: "vpn.state", description: "VPN tunnel state changed; paused while the station is on a network marked Pause VPN", keys: [{ key: "connected", type: "string" }, { key: "paused", type: "string" }, { key: "network", type: "string" }] },
     ]),
     "/api/events/actions": () => J([
-      { name: "log.note", params_schema: { type: "object", properties: { message: { type: "string" } } }, undoable: false },
-      { name: "mqtt.publish", params_schema: { type: "object", properties: { topic: { type: "string" }, payload: { type: "string" }, qos: { type: "integer" }, retain: { type: "boolean" } } }, undoable: false },
-      { name: "http.post", params_schema: { type: "object", properties: { url: { type: "string" }, body: { type: "string" } } }, undoable: false },
-      { name: "autopid.group", params_schema: { type: "object", properties: { group: { type: "string" }, enabled: { type: "boolean" }, period_ms: { type: "integer", minimum: 0 } }, required: ["group", "enabled"] }, undoable: true },
+      { name: "log.note", params_schema: { type: "object", properties: { message: { type: "string" } } }, undoable: false, asleep: "local" },
+      { name: "mqtt.publish", params_schema: { type: "object", properties: { topic: { type: "string" }, payload: { type: "string" }, qos: { type: "integer" }, retain: { type: "boolean" } } }, undoable: false, asleep: "net" },
+      { name: "http.post", params_schema: { type: "object", properties: { url: { type: "string" }, body: { type: "string" } } }, undoable: false, asleep: "net" },
+      { name: "autopid.group", params_schema: { type: "object", properties: { group: { type: "string" }, enabled: { type: "boolean" }, period_ms: { type: "integer", minimum: 0 } }, required: ["group", "enabled"] }, undoable: true, asleep: "no" },
       { name: "led.indicate", params_schema: { type: "object", properties: { r: { type: "integer" }, g: { type: "integer" }, b: { type: "integer" }, mode: { type: "string", enum: ["solid", "off", "blink_slow", "blink_fast"] } } }, undoable: true },
       { name: "led.clear", params_schema: { type: "object", properties: {} }, undoable: false },
-      { name: "script.run", params_schema: { type: "object", properties: { name: { type: "string" } } }, undoable: false },
-      { name: "obd.request", params_schema: { type: "object", properties: { cmd: { type: "string" } } }, undoable: false },
+      { name: "script.run", params_schema: { type: "object", properties: { name: { type: "string" } } }, undoable: false, asleep: "car" },
+      { name: "obd.request", params_schema: { type: "object", properties: { cmd: { type: "string" } } }, undoable: false, asleep: "car" },
       { name: "can.send", params_schema: { type: "object", properties: { bus: { type: "string", enum: ["obd", "can", "ms", "sw", "ch"] }, id: { type: "string" }, data: { type: "string" }, ext: { type: "boolean" }, wake: { type: "boolean" }, bus_kbps: { type: "number" } }, required: ["bus"] }, undoable: false },
       { name: "autopid.dtc_scan", params_schema: { type: "object", properties: {} }, undoable: false },
       { name: "logger.gate", params_schema: { type: "object", properties: { enabled: { type: "boolean" }, reason: { type: "string" } } }, undoable: false },
@@ -3264,6 +3296,7 @@
       const minutes = body && typeof body.minutes === "number" ? body.minutes : 10;
       if (minutes < 1 || minutes > 30) return J({ error: "minutes must be 1..30" }, 400);
       const sp = state.sleepPending;
+      if (state.shortWake) { state.shortWake = false; return J(sleepStatus()); }
       if (!sp) return J({ error: "nothing is counting" }, 409);
       if (state.holds >= 3) return J({ error: "hold limit reached" }, 409);
       if (!sp.t0) sp.t0 = Date.now();
@@ -5251,6 +5284,7 @@ function voltVs(v,ref){const a=v.toFixed(1);return a===ref.toFixed(1)?v.toFixed(
 function sleepSoonLeft(){return Math.max(0,Math.ceil((sleepSoon.until-Date.now())/1000));}
 function sleepSoonWhy(){
   const st=sleepSoon.st;
+  if(sleepSoon.cause==="short")return"WiCAN woke only to send a message and sleeps again once it is sent.";
   if(sleepSoon.cause==="request")return"Asked for by "+sleepBy(st.request_by)+".";
   return sleepSoon.cause==="critical"
     ?"The battery reads "+voltVs(st.voltage,st.critical_v)+" V, under the "+st.critical_v.toFixed(1)+" V critical floor: WiCAN sleeps after "+fmtSpan(st.critical_s)+" there, whatever the sleep delay and the sleep switch say."
@@ -5269,7 +5303,9 @@ function sleepHoldText(){
 }
 function applySleepStatus(st){
   if(st&&typeof st.enabled==="boolean")conn.sleepEnabled=st.enabled;
-  if(st&&(st.pending==="delay"||st.pending==="critical"||st.pending==="request")){
+  /* a short wake (2026-12-10): awake only to send, asleep again within seconds; a hold makes it a normal wake */
+  if(st&&st.short_wake){sleepSoon.cause="short";sleepSoon.until=Date.now()+1000*(st.short_wake_s||0);sleepSoon.st=st;}
+  else if(st&&(st.pending==="delay"||st.pending==="critical"||st.pending==="request")){
     const until=Date.now()+1000*(st.sleep_in_s||0);
     /* a deadline that moved out by more than a read's jitter is a new
        countdown (a hold, from here or from the console): ask about it again */
@@ -5279,7 +5315,7 @@ function applySleepStatus(st){
 }
 async function holdSleep(){
   if(sleepSoon.busy)return;sleepSoon.busy=true;
-  try{const st=await api("/api/sleep/hold",{method:"POST",body:{minutes:10}});applySleepStatus(st);toast("Kept awake for 10 more minutes","ok");}
+  try{const st=await api("/api/sleep/hold",{method:"POST",body:{minutes:10}});const sw=sleepSoon.cause==="short";applySleepStatus(st);toast(sw?"WiCAN stays awake":"Kept awake for 10 more minutes","ok");}
   catch(e){toast(e.message||"Could not keep WiCAN awake","err");refreshSleep();}
   finally{sleepSoon.busy=false;if(sleepSoon.closePrompt){sleepSoon.closePrompt();sleepSoon.closePrompt=null;}paintSleepSoon();}
 }
@@ -5322,16 +5358,17 @@ function paintSleepSoon(){
   const asked=sleepSoon.cause==="request";
   el.querySelector(".sb-why").textContent=(asked?"":sleepHoldText())+sleepSoonWhy()+sleepWakeText();
   const btn=el.querySelector(".sb-hold");const holds=asked?0:sleepHoldsLeft();
-  btn.hidden=holds===0;btn.disabled=sleepSoon.busy;btn.textContent=st.hold_s>0?"10 min more":"Keep awake 10 min";
+  btn.hidden=holds===0;btn.disabled=sleepSoon.busy;btn.textContent=sleepSoon.cause==="short"?"Keep awake":st.hold_s>0?"10 min more":"Keep awake 10 min";
   if(sleepSoon.promptTime)sleepSoon.promptTime.textContent=fmtMS(left);
   /* once per deadline: a refresh moves `until` by a second or so, a hold by minutes */
-  if(left>0&&left<=60&&holds>0&&Math.abs(sleepSoon.until-sleepSoon.prompted)>30000&&document.visibilityState==="visible")promptSleepHold(left);
+  if(left>0&&left<=60&&holds>0&&sleepSoon.cause!=="short"&&Math.abs(sleepSoon.until-sleepSoon.prompted)>30000&&document.visibilityState==="visible")promptSleepHold(left);
 }
 /* the device dropped off the network at the end of its countdown: say so
    on the offline pill instead of "reconnecting" */
 function sleepSoonGone(){
   if(sleepSoon.cause==="none"||!sleepSoon.st||Date.now()<sleepSoon.until-8000)return null;
   const st=sleepSoon.st;
+  if(sleepSoon.cause==="short")return"WiCAN went back to sleep (it had woken only to send a message)."+sleepWakeText();
   if(sleepSoon.cause==="request")return"WiCAN went to sleep (asked for by "+sleepBy(st.request_by)+")."+sleepWakeText();
   return"WiCAN went to sleep (battery under "+(sleepSoon.cause==="critical"?st.critical_v:st.sleep_v).toFixed(1)+" V). It wakes above "+st.wake_v.toFixed(1)+" V.";
 }
@@ -6009,6 +6046,11 @@ function dataTable(cols,rows,opt={}){
 function applyBar(){return h("span",{style:"display:none"});}
 function loading(){return h("div",{class:"loading"},h("div",{class:"spinner"}));}
 function banner(kind,icon,...body){return h("div",{class:"banner "+kind},ic(icon),h("div",{},...body));}
+/* the battery protection's note (2026-12-10; /api/sleep `protect`): on Status and Power Saving until the
+   battery is back at the wake-up voltage */
+function protectBanner(st){const n=st&&st.protect;if(!n||!n.active)return null;
+  return banner("crit","alert",h("b",{},"The battery protection acted"),": the battery was at "+n.volts.toFixed(2)+" V"+(n.time>1e9?" on "+new Date(n.time*1000).toLocaleString():"")+
+    ", and WiCAN went to sleep to spare it. This goes away once the battery is back at the wake-up voltage.");}
 function note(kind,txt){return h("div",{class:"note "+(kind||"")},ic(kind==="warn"?"alert":"info"),h("span",{},...(Array.isArray(txt)?txt:[txt])));}
 /* info bubble (2026-11-12): infoBtn(label,title,text) is a small button that
    opens a bubble with a title and a paragraph, under the button or above it
@@ -6120,7 +6162,7 @@ const LABELS={
   stationary_s:"Stationary after (s)",
   sta_ble_handover:"Pause the station while a phone is connected over Bluetooth",ap_ble_exclusive:"Pause the access point while a phone is connected over Bluetooth",
   /* sleep_manager */
-  sleep_mv:"Sleep voltage (V)",wake_mv:"Wake-up voltage (V)",wake_delay_ms:"Wake up after (s)",sleep_delay_min:"Sleep after (min)",periodic_wakeup:"Periodic wake-up",wakeup_interval_min:"Wake up every (min)",
+  sleep_mv:"Sleep voltage (V)",wake_mv:"Wake-up voltage (V)",wake_delay_ms:"Wake up after (s)",sleep_delay_min:"Sleep after (min)",periodic_wakeup:"Periodic wake-up",wakeup_interval_min:"Wake up every (min)",batt_alert:"Warn me when the battery is low",batt_alert_mv:"Warn below (V)",wake_gap_min:"Between two wakes to send (min)",car_wake_mv:"Wake the car only above (V)",
   /* data_logger */
   "data_logger.format":"File format",max_file_mb:"Max file size (MB)",max_files:"Files kept",batch_rows:"Rows per batch",
   flush_ms:"Flush interval (ms)",autopid_log:"Record parameters",can_log:"Record CAN frames",can_format:"File format",
@@ -6201,6 +6243,10 @@ const HELP={
   wake_delay_ms:"How long the battery must stay above the wake-up voltage before the device wakes: 0.1 to 5 s. Longer ignores short spikes such as a door light or a remote unlock; shorter wakes faster.",
   sleep_delay_min:"How long the voltage must stay below the threshold before the device sleeps. Under 11.9 V it sleeps after 5 minutes at the latest, whatever this says.",
   periodic_wakeup:"Wake briefly at a fixed interval while sleeping (for example to report position).",
+  batt_alert:"Home Assistant and MQTT are told once when the battery stays under the level below for a minute, and again only after it has recovered. Asleep, WiCAN wakes for a moment to send it, which uses a little of the battery. Rules get the event battery.low. Off by default.",
+  batt_alert_mv:"The warning level. The battery protection acts at 11.9 V, whatever this says.",
+  wake_gap_min:"The battery warning and rules that run while WiCAN sleeps wake it for a moment to send. The first wake of a sleep is immediate, the next one waits this long.",
+  car_wake_mv:"A rule that may wake the car does so only while the battery is at or above this voltage.",
   pause_below_mv:"Polling stops below this battery voltage and resumes 0.3 V above it. 0 = no fixed threshold.",
   pause_follow_sleep:"With no fixed threshold, pause PID requests whenever the battery is below the Power Saving sleep voltage; they resume above its wake-up voltage. While an app or Home Assistant keeps WiCAN awake the requests go on, unless it asked for awake only.",
   pause_mode:"What a voltage pause stops. Pause requests only: what transmits nothing keeps running (the J1939 rows, read from WiCAN's own CAN listener, and the CAN filters on MS, single-wire or CH CAN). Pause everything: those stop too.",
@@ -6976,7 +7022,7 @@ const PAGES={};
    previous run announced (sleep_manager: power_wake = the battery recovered,
    periodic_wake = the check-in timer); anything else is the chip's own reset cause. */
 const WAKE_PLANNED={power_wake:"Battery voltage recovered, woke from sleep",periodic_wake:"Periodic check-in, woke from sleep",
-  timer_wake:"Wake time of a sleep request, woke from sleep",
+  timer_wake:"Wake time of a sleep request, woke from sleep",alert_wake:"Short wake from sleep to send a battery warning or a rule's message",
   user_request:"Restart requested",config_apply:"Settings applied",config_recovery:"Settings recovery",ota_apply:"Firmware update",
   factory_reset:"Factory reset",safe_mode:"Safe mode",internal_recovery:"Internal recovery restart",
   park_retry:"Start after a crash park",partition_migrate:"Partition layout updated after a firmware update",
@@ -7058,6 +7104,7 @@ PAGES.status=async(view)=>{
      browser session */
   const chipEl=h("div",{});
   p.append(cardsEl,chipEl,hintEl,colsEl);
+  tryGet("/api/sleep").then(s=>{const b=protectBanner(s);if(b)p.insertBefore(b,cardsEl);});
   const cs={state:"unknown",err:"",tries:0};let chipSt=null;
   const chipKey="wican-chip-prompted-"+((conn.info&&conn.info.device_id)||"");
   const paintChip=()=>chipEl.replaceChildren(chipFw.outdated(chipSt)&&cs.state!=="done"?chipFw.banner(chipSt,cs,startChip,"chip-fw-banner"):null);
@@ -8916,10 +8963,11 @@ PAGES.power=async(view)=>{
   const p=page(view,null,"Power Saving","Sleep behaviour to protect the vehicle battery.");
   const wrap=h("div",{});p.append(wrap);
   try{const rows=await settingsForm("sleep_manager",null,
-      {advancedExcept:["enabled","sleep_mv","wake_mv","wake_delay_ms","sleep_delay_min","periodic_wakeup","wakeup_interval_min"],
+      {advancedExcept:["enabled","sleep_mv","wake_mv","wake_delay_ms","sleep_delay_min","periodic_wakeup","wakeup_interval_min","batt_alert","batt_alert_mv"],
        /* progressive disclosure: nothing but the switch while sleep is off;
-          the wake-up interval only once periodic wake-up is on */
-       visible:st=>!st.enabled?["enabled"]:(st.periodic_wakeup?null:["enabled","sleep_mv","wake_mv","wake_delay_ms","sleep_delay_min","periodic_wakeup","cli"])});
+          the wake-up interval only once periodic wake-up is on. The battery
+          warning (2026-12-10) works with sleep off too, its level shows once it is on */
+       visible:st=>Object.keys(st).filter(k=>k==="enabled"||k==="batt_alert"||(k==="batt_alert_mv"?st.batt_alert:st.enabled&&(k!=="wakeup_interval_min"||st.periodic_wakeup)))});
     const st=await tryGet("/api/sleep");
     /* meatpi 2026-09-07: anything motion/wake related must be visible here. "Wake on
        motion" (the IMU's bump detector) ships off; when it is on, say so: and say what
@@ -8929,15 +8977,29 @@ PAGES.power=async(view)=>{
       wrap.append(banner("warn","activity",h("b",{},"Wake on motion is on"),
         " (Advanced → Motion (IMU)). It publishes a bump event on a knock or door slam for rules and MQTT; it does not wake the WiCAN from sleep. ",
         h("a",{href:"#/advanced"},"Open Advanced")));
+    /* 2026-12-10: the battery protection's note, and the rules the user lets run while WiCAN sleeps (what
+       wakes it from sleep is flagged here) */
+    const pb=protectBanner(st);if(pb)wrap.append(pb);
+    const evs=await tryGet("/api/settings/event_manager");
+    const ar=((evs&&evs.rules)||[]).filter(r=>r.asleep&&r.enabled!==false);
+    if(ar.length)wrap.append(banner("warn","activity",h("b",{},ar.length>1?ar.length+" rules run while WiCAN sleeps":"A rule runs while WiCAN sleeps"),
+      " ("+ar.map(r=>r.name).join(", ")+")"+(ar.some(r=>r.wake_car)?", and may wake the car":"")+". A rule that sends wakes WiCAN for a moment, and every wake uses the car's battery. ",
+      h("a",{href:"#/events/rules"},"Open Rules")));
     wrap.append(cardTools("Sleep Mode","battery",[],
       st?h("div",{class:"rowflex",style:"gap:8px;margin-bottom:10px;flex-wrap:wrap"},
         chip(st.state||"normal",st.state==="normal"?"ok":"warn"),
         st.voltage!=null?chip(st.voltage.toFixed(1)+" V","info"):null,
-        st.keep_awake_s>0?chip("kept awake by "+sleepBy(st.keep_awake_by)+", "+fmtMS(st.keep_awake_s)+" left","info"):null):null,
+        st.keep_awake_s>0?chip("kept awake by "+sleepBy(st.keep_awake_by)+", "+fmtMS(st.keep_awake_s)+" left","info"):null,
+        st.battery_low?chip("battery low","warn"):null):null,
       ...rows,
+      /* the last low-battery warning stays on the page after the battery is back (2026-12-10; /api/sleep
+         `battery_low_last`): a warning of the night is still there in the morning */
+      st&&st.battery_low_last&&st.battery_low_last.volts>0?note("","Last low-battery warning: "+st.battery_low_last.volts.toFixed(2)+" V"+
+        (st.battery_low_last.time>1e9?" on "+new Date(st.battery_low_last.time*1000).toLocaleString():"")+"."):null,
       /* the floor is a rule of its own, not a footnote of the sleep switch
          (meatpi 2026-10-06): it cuts a longer sleep delay short too */
-      note("","Critical battery floor: under "+(st&&st.critical_v?st.critical_v.toFixed(1):"11.9")+" V for "+fmtSpan(st&&st.critical_s?st.critical_s:300)+" WiCAN goes to sleep without waiting for a longer sleep delay, and with sleep mode off too. It wakes at the wake-up voltage."),
+      note("","Critical battery floor: under "+(st&&st.critical_v?st.critical_v.toFixed(1):"11.9")+" V for "+fmtSpan(st&&st.critical_s?st.critical_s:300)+" WiCAN goes to sleep without waiting for a longer sleep delay, and with sleep mode off too. It wakes at the wake-up voltage."+
+        (st&&st.protect&&st.protect.count?" It last acted"+(st.protect.time>1e9?" on "+new Date(st.protect.time*1000).toLocaleString():"")+" at "+st.protect.volts.toFixed(2)+" V ("+st.protect.count+(st.protect.count>1?" times":" time")+" in all).":"")),
       note("","Keep awake: while a countdown runs, the bar at the top offers ten more minutes, and the page asks one minute before the entry. A press moves the sleep delay and the critical floor out by ten minutes, three times per start; nothing is saved and a restart drops it."),
       note("","Reading the log: while Home Assistant backfills a drive's parameters from the SD card (Automate > Home Assistant > Store and forward), or the dashboard reads its history, a running countdown is pushed out a minute at a time, ten minutes at most past the first read. Nothing is saved."),
       note("","Apps and Home Assistant: an app or Home Assistant can keep WiCAN awake for a time (24 hours at most a request) or put it to sleep, with a wake time when it gives one. A keep-awake holds the sleep delay only, never the critical battery floor. Nothing is saved and a restart drops it."),
@@ -10746,6 +10808,12 @@ PAGES.events=async(view,sub)=>{
     if(!srcOpts.includes("timer.tick"))srcOpts.unshift("timer.tick");
     const actOpts=actList.map(a=>a.name);
     const actUndoable=n=>{const a=actList.find(x=>x.name===n);return !!(a&&a.undoable);};
+    /* rules while WiCAN sleeps (2026-12-10): an action's `asleep` says what a rule with it may do then:
+       no (not at all), local (between naps, no wake), net (a short wake to send), car (that, and it reaches the car) */
+    const actCls=n=>{const a=actList.find(x=>x.name===n);return(a&&a.asleep)||"no";};
+    const SLEEP_INFO={local:"Asleep, WiCAN looks at the battery every two seconds and can run this rule then, without waking up. A log row is written at the next wake. The rule runs once a minute at most.",
+      net:"WiCAN wakes for under a minute to send, then sleeps again. The first wake of a sleep is immediate, later ones wait for the time set on the Power Saving page (30 minutes unless you changed it). Under 11.9 V nothing wakes it, except one message when the battery protection acts. What could not be sent is kept for the next wake. The rule runs once a minute at most.",
+      car:"Talking to the car wakes its control units, and some stay awake for minutes. A parked car's battery can drain much faster that way than through WiCAN itself. WiCAN does not do it under the voltage set on the Power Saving page (12.2 V unless you changed it)."};
     const srcKeys=on=>((srcList.find(x=>x.event===on)||{}).keys)||[];
     /* the lists the pickers are filled from */
     const apCfg=await tryGet("/api/autopid/config");
@@ -10785,6 +10853,8 @@ PAGES.events=async(view,sub)=>{
       {id:"dtc_scan",on:"autopid.dtc_scan",label:"A trouble-code scan finishes"},
       {id:"scan_done",on:"autopid.scan_done",label:"The standard-PID scan finishes"},
       {id:"battery",on:"battery.threshold",label:"Battery crosses a threshold",fields:[{key:"edge",label:"Direction",kind:"enum",state:true,opts:[["below","drops below 12.0 V"],["above","rises above 12.5 V"]]}]},
+      {id:"batt_low",on:"battery.low",label:"The battery is low (the Power Saving warning)"},
+      {id:"batt_protect",on:"battery.protect",label:"The battery protection acts"},
       {id:"motion",on:"imu.motion",label:"Motion starts or stops",fields:[{key:"state",label:"State",kind:"enum",state:true,opts:[["active","starts (active)"],["stationary","stops (stationary)"]]}]},
       {id:"bump",on:"imu.bump",label:"A bump is felt"},
       {id:"bit",on:"status.bit",label:"A device flag changes",fields:[{key:"bit",label:"Flag",kind:"bit",match:true},{key:"set",label:"Becomes",kind:"enum",state:true,bool:true,opts:[["true","set"],["false","cleared"]]}]},
@@ -10856,6 +10926,8 @@ PAGES.events=async(view,sub)=>{
         case"dtc_scan":head=["When a trouble-code scan finishes"];break;
         case"scan_done":head=["When the standard-PID scan finishes"];break;
         case"battery":{const e=whenGet(rule,"edge");head=["When the battery ",B(e&&e.val==="above"?"rises above 12.5 V":e?"drops below 12.0 V":"crosses a threshold")];break;}
+        case"batt_low":head=["When the battery is ",B("low")];break;
+        case"batt_protect":head=["When the ",B("battery protection")," acts"];break;
         case"motion":{const s=whenGet(rule,"state");head=["When motion ",B(s?(s.val==="active"?"starts":"stops"):"starts or stops")];break;}
         case"bump":head=["When a bump is felt"];break;
         case"bit":{const s=whenGet(rule,"set");head=["When the flag ",B(m.bit||"?")," is ",B(s?(s.val?"set":"cleared"):"set or cleared")];break;}
@@ -10964,6 +11036,8 @@ PAGES.events=async(view,sub)=>{
           (a.fields||[]).forEach(f=>{if(f.def!=null)rule.with[f.key]=f.def;});
           if(a.id==="rate")rule.with.period_ms=10000;
           if(!actUndoable(a.do))delete rule.undo;
+          if(actCls(a.do)==="no")delete rule.asleep;
+          if(actCls(a.do)!=="car")delete rule.wake_car;
           render();});
         const actFields=[];
         for(const f of(act.fields||[])){
@@ -10983,6 +11057,16 @@ PAGES.events=async(view,sub)=>{
         const undoRow=actUndoable(rule.do)?h("div",{class:"rb-grid"},h("label",{},"Undo"),
           h("div",{},switchCtl(!!rule.undo,v=>{if(v)rule.undo=true;else delete rule.undo;paint();},{yes:"Undo when it stops being true",no:"Stays until something else changes it"})),
           h("div",{class:"help"},act.id==="rate"?"Back to the group's configured rate when the conditions no longer hold.":act.id==="led"?"Clears the alert when the conditions no longer hold.":"Puts the group back to its configured state when the conditions no longer hold.")):null;
+        /* while WiCAN sleeps (2026-12-10, Ali): off unless the user says so, the cost named at the switch */
+        const cls=actCls(rule.do),slp=!!rule.asleep&&cls!=="no";
+        const warnLn=t=>h("div",{class:"help",style:"color:var(--warning)"},t);
+        const sleepRow=cls==="no"?null:h("div",{class:"rb-grid"},
+          h("label",{},"Asleep",infoBtn("About rules while WiCAN sleeps","While WiCAN sleeps",SLEEP_INFO[cls==="local"?"local":"net"])),
+          h("div",{},switchCtl(slp,v=>{if(v)rule.asleep=true;else{delete rule.asleep;delete rule.wake_car;}render();},{yes:"Runs while WiCAN sleeps",no:"Does not run while WiCAN sleeps"})),
+          slp&&cls!=="local"?warnLn("WiCAN wakes for a moment each time, and every wake uses the car's battery."):null,
+          slp&&cls==="car"?h("label",{},"Car",infoBtn("About waking the car","Waking the car",SLEEP_INFO.car)):null,
+          slp&&cls==="car"?h("div",{},switchCtl(!!rule.wake_car,v=>{if(v)rule.wake_car=true;else delete rule.wake_car;paint();},{yes:"May wake the car",no:"May not wake the car"})):null,
+          slp&&cls==="car"?warnLn("This action talks to the car, so the rule needs it. A woken car can use far more battery than WiCAN does."):null);
         const nameIn=h("input",{value:rule.name||"",placeholder:"short_name",maxlength:15,style:"flex:0 1 260px",disabled:!isNew,onchange:e=>{rule.name=e.target.value.trim();paint();}});
         const preview=h("div",{class:"preview"},ic("info"),h("span",{}));
         const paint=()=>{preview.lastChild.replaceChildren(...sentence(rule,ev.timers.filter(t=>!(rule.match&&t.name===rule.match.timer)).concat(rule.on==="timer.tick"?[{name:rule.match&&rule.match.timer||rule.name,period_s:timerPeriod}]:[])),".");};
@@ -10996,7 +11080,7 @@ PAGES.events=async(view,sub)=>{
           h("div",{class:"help",style:"margin-top:4px"},"All conditions must be true. ",h("span",{class:"live"},"live")," fields are read the moment the rule fires, the others come from the trigger itself."),
           h("div",{class:"subhead"},"Then"),
           h("div",{class:"rb-grid"},h("label",{},"Action"),h("div",{class:"rb-in"},actSel),...actFields),
-          undoRow,preview,
+          undoRow,sleepRow,preview,
           h("div",{class:"rb-foot"},h("button",{class:"btn sm gh",type:"button",onclick:()=>toggleJson(true)},ic("code"),"Edit as JSON"),h("span",{class:"help"},"for anything the form cannot say")));
         paint();
         wrap.replaceChildren(form);};
@@ -11015,6 +11099,7 @@ PAGES.events=async(view,sub)=>{
         if(!RULE_NAME.test(name))return toast("Name: letters, digits, underscore, 15 max","err"),false;
         if(isNew&&ev.rules.some(r=>r.name===name))return toast("Name already used","err"),false;
         if((rule.when||[]).length>4)return toast("At most 4 conditions","err"),false;
+        if(rule.asleep&&actCls(rule.do)==="car"&&!rule.wake_car)return toast("This action talks to the car: turn on May wake the car, or do not run the rule while WiCAN sleeps","err"),false;
         if(rule.on==="timer.tick"){
           const tname=(rule.match&&rule.match.timer)||name;rule.match={...(rule.match||{}),timer:tname};
           const t=ev.timers.find(x=>x.name===tname);
@@ -11061,7 +11146,7 @@ PAGES.events=async(view,sub)=>{
           const row=h("div",{class:"rl-row"+(r.enabled===false?" off":"")});
           row.append(switchCtl(r.enabled!==false,v=>{r.enabled=v;row.classList.toggle("off",!v);stageIt();},{sm:true,noText:true,title:"Enable or pause this rule"}),
             h("div",{},h("div",{class:"rl-s"},...sentence(r,ev.timers)),
-              h("div",{class:"rl-t"},r.name,/^dest\d+$/.test(r.name)?h("span",{class:"auto"}," \u00b7auto"):null," \u00b7 "+(r.on||"?")+" \u2192 "+(r.do||"?")+(r.undo?" \u00b7 undo":"")+(r.cooldown_ms?" \u00b7 cooldown "+fmtPeriod(r.cooldown_ms):""))),
+              h("div",{class:"rl-t"},r.name,/^dest\d+$/.test(r.name)?h("span",{class:"auto"}," \u00b7auto"):null," \u00b7 "+(r.on||"?")+" \u2192 "+(r.do||"?")+(r.undo?" \u00b7 undo":"")+(r.asleep?" \u00b7 asleep"+(r.wake_car?", may wake the car":""):"")+(r.cooldown_ms?" \u00b7 cooldown "+fmtPeriod(r.cooldown_ms):""))),
             badge(r),
             h("div",{class:"rl-acts"},
               h("button",{class:"btn sm gh",type:"button",title:"Edit",onclick:()=>editRule(r,false)},ic("settings")),
