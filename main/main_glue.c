@@ -22,6 +22,7 @@
 #include "ble_manager.h"
 #include "button_manager.h"
 #include "can_manager.h"
+#include "car_gps.h"
 #include "cmdline_manager.h"
 #include "data_logger.h"
 #include "external_storage.h"
@@ -129,37 +130,6 @@ void main_glue_wire_ble_cli(void)
     ble_manager_set_cli_handler(on_ble_cli_line);
 }
 
-/** Composition glue: the ESPNetLink dongle's GPS fixes (usb_acm_cli's
- *  console poll, or espnetlink_link's HTTP poll over the dongle's AP / USB
- *  link) become first-class autopid parameters, so a fix reaches HA
- *  (autopid_data), the data_logger, the dashboard and event rules with no
- *  per-consumer GPS code. Only a live fix is published; the last known
- *  position persists in autopid's cache. Poll-task context: non-blocking. */
-static void gps_to_autopid(const usb_acm_gps_t *g)
-{
-    if (g == NULL || !g->valid)
-    {
-        return;
-    }
-
-    autopid_publish_external("gps_latitude",   "\xC2\xB0", g->latitude);
-    autopid_publish_external("gps_longitude",  "\xC2\xB0", g->longitude);
-    autopid_publish_external("gps_altitude",   "m",        g->altitude_m);
-    autopid_publish_external("gps_speed",      "km/h",     g->speed_kmph);
-    autopid_publish_external("gps_heading",    "\xC2\xB0", g->heading_deg);
-    autopid_publish_external("gps_satellites", "",
-                             (double)g->satellites);
-}
-
-void main_glue_wire_gps(void)
-{
-    usb_acm_cli_set_gps_sink(gps_to_autopid);
-    espnetlink_link_set_gps_sink(gps_to_autopid);
-    /* /api/gps (usb_acm_cli's route) serves the HTTP-polled fix when the
-       console has none: the WiFi-modem topology has no console at all */
-    usb_acm_cli_set_gps_fallback(espnetlink_link_gps_get);
-}
-
 /** The USB connector summary for GET /api/status (2026-10-13): the web UI's
  *  header pill and ESPNetLink bar read it on the poll they make anyway.
  *  The kind follows the wizard's own rule (setup.js usbKind): the dongle
@@ -258,12 +228,22 @@ void main_glue_wire_vehicle_status(void)
     dev_status_manager_set_vehicle_provider(vehicle_summary);
 }
 
+/** AutoPID's one value sink, to both who read every sample: the logger
+ *  and car_gps (2026-12-02: the GPS_* values make the car's own fix; it
+ *  ignores every other name at once). AutoPID's tasks: neither blocks. */
+static void autopid_values_out(const char *name, const char *unit,
+                               double value, bool changed)
+{
+    data_logger_autopid_sink(name, unit, value, changed);
+    car_gps_value(name, unit, value, changed);
+}
+
 /** Composition glue: autopid samples -> the logger's params stream
  *  (gated by data_logger's autopid_log setting; both components stay
- *  ignorant of each other). */
+ *  ignorant of each other) and car_gps. */
 void main_glue_wire_autopid_logger(void)
 {
-    autopid_set_value_sink(data_logger_autopid_sink);
+    autopid_set_value_sink(autopid_values_out);
 }
 
 /** Composition glue: the unit's battery voltage -> the logger's params

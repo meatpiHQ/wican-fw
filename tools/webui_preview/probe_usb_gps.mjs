@@ -57,8 +57,10 @@ function boot(hash, preset) {
     check("no JS errors", p.errs.length === 0, p.errs.slice(0, 2));
     /* the settings tab: the GPS switch, on */
     p.nav("#/usb/settings"); await sleep(600);
-    const sc = p.card("^USB GPS receiver$");
-    check("USB > Settings: a USB GPS receiver card with the switch, on by default", !!sc && !!sc.querySelector('.frow[data-key="gps"] input[type=checkbox]') && sc.querySelector('.frow[data-key="gps"] input[type=checkbox]').checked, sc && sc.textContent.slice(0, 120));
+    /* the card is "GPS" since 2026-12-02 (meatpi-components#20): the USB
+       receiver's switch and the order of the GPS sources */
+    const sc = p.card("^GPS$");
+    check("USB > Settings: a GPS card with the USB receiver's switch, on by default", !!sc && !!sc.querySelector('.frow[data-key="gps"] input[type=checkbox]') && sc.querySelector('.frow[data-key="gps"] input[type=checkbox]').checked, sc && sc.textContent.slice(0, 120));
     check("the switch's help names the default and the off meaning", /On by default/.test(sc.textContent) && /ignored/.test(sc.textContent));
     /* the console tab: the console switch only, with the new name */
     p.nav("#/usb/console"); await sleep(600);

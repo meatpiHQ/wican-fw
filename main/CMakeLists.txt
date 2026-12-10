@@ -4,6 +4,7 @@ set(main_srcs "main.c"
               "main_factory.c"
               "main_fw_keys.c"
               "main_glue.c"
+              "main_gps.c"
               "main_heap.c"
               "main_park.c"
               "main_safemode.c"
@@ -31,7 +32,7 @@ idf_component_register(
              ble_http ble_j2534
              bridge_endpoints
              can_manager can_selftest j1939 can_isotp_esp ext_manager uds_manager script_engine
-             usb_acm_cli espnetlink_link j2534_server
+             usb_acm_cli espnetlink_link car_gps j2534_server
              data_logger event_manager
              cert_manager cmdline_manager config_backup dev_status_manager
              external_storage filesystem http_client_manager
