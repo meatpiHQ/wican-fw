@@ -121,8 +121,7 @@ def unit_epoch(dut):
 
 
 def uptime_s(dut):
-    h, m, s = [int(x) for x in dut.get("/api/status").get("uptime", "0:0:0").split(":")]
-    return h * 3600 + m * 60 + s
+    return pcbench.uptime_s(dut.get("/api/status").get("uptime"))
 
 
 def log_files(dut):

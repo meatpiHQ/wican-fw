@@ -74,11 +74,6 @@ STEP_LATE_S = 0.5
 RESTORED = re.compile(r"system time restored from RTC: .*\(the clock moved ([+-]?\d+) ms\)")
 
 
-def hms(text):
-    h, m, s = [int(x) for x in text.split(":")]
-    return h * 3600 + m * 60 + s
-
-
 def wall_s(dut):
     return calendar.timegm(time.strptime(dut.get("/api/rtc").get("time", ""),
                                          "%Y-%m-%dT%H:%M:%SZ"))
@@ -90,7 +85,7 @@ def chip_s(dut):
 
 
 def uptime_s(dut):
-    return hms(dut.get("/api/status").get("uptime", "0:0:0"))
+    return pcbench.uptime_s(dut.get("/api/status").get("uptime"))
 
 
 def at_edge(read):
