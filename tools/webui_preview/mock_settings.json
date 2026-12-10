@@ -13,6 +13,7 @@
    "pause_below_mv": 0,
    "pause_follow_sleep": true,
    "pause_mode": "requests_only",
+   "filters_via_can": false,
    "min_event_interval_ms": 1000,
    "cli": true,
    "dtc_enabled": false,
@@ -84,6 +85,9 @@
       "all",
       "requests_only"
      ]
+    },
+    "filters_via_can": {
+     "type": "boolean"
     },
     "min_event_interval_ms": {
      "type": "integer",

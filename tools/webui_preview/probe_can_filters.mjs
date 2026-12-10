@@ -175,7 +175,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   let nf = p.rowOf(/^NewFilter$/);
   check("B: a row NewFilter, opened", !!nf && nf.classList.contains("open") && !!$(".det", nf));
   check("B: no ID yet and the field marked, 1000 ms listen, cycle 5000 ms",
-    nf && $(".fid", nf).value === "" && $(".fid", nf).classList.contains("bad") && $(".fmon", nf).value === "1000" && $$(".det .fields input", nf)[1].value === "5000",
+    nf && $(".fid", nf).value === "" && $(".fid", nf).classList.contains("bad") && $(".fmon", nf).value === "1000" && $$(".det .fields input", nf)[0].value === "5000" /* the Group is a list since 2026-12-03 */,
     nf && [$(".fid", nf).value, $(".fmon", nf).value, $$(".det .fields input", nf).map((i) => i.value)]);
   check("B: one parameter NewFilter reading B0", nf && same($$(".det .prm:not(.prm-head) input:not([type=checkbox])", nf).map((i) => i.value), ["NewFilter", "B0", ""]),
     nf && $$(".det .prm:not(.prm-head) input:not([type=checkbox])", nf).map((i) => i.value));

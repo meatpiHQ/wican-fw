@@ -17,6 +17,7 @@
    "pause_below_mv": 0,
    "pause_follow_sleep": true,
    "pause_mode": "requests_only",
+   "filters_via_can": false,
    "min_event_interval_ms": 1000,
    "cli": true,
    "dtc_enabled": false,
@@ -88,6 +89,9 @@
       "all",
       "requests_only"
      ]
+    },
+    "filters_via_can": {
+     "type": "boolean"
     },
     "min_event_interval_ms": {
      "type": "integer",
@@ -2283,6 +2287,9 @@
     ],
   });
 
+  /* a probe's own rules (2026-12-03, probe_groups.mjs) */
+  if ((window.__mockPreset || {}).eventManager) ov("event_manager", window.__mockPreset.eventManager);
+
   const now = () => Math.floor(Date.now() / 1000);
 
   /* what GET /api/sleep (and a hold) answer: the countdown counted down from the first read */
@@ -3138,7 +3145,8 @@
     "/api/ws": () => { const br = (S.bridge_manager && S.bridge_manager.values.bridges) || []; const on = (n) => { const b = br.find((x) => x.enabled !== false && (x.a === n || x.b === n)); return b ? b.name : null; };
       return J({ channels: ((S.websocket_manager && S.websocket_manager.values.channels) || []).map((c) => ({ ...c, up: c.enabled !== false, bridge: on(c.name), stats: { clients: 0, frames_in: 0, frames_out: 0, bytes_in: 0, bytes_out: 0, rx_drops: 0, tx_drops: 0, refused: 0 } })) }); },
     "/api/autopid": () => { state.polls += state.groupOn ? 4 : 0; const nowUs = Date.now() * 1000; return J({
-      groups: [{ name: "default", enabled: state.groupOn, period_ms: 1000 }],
+      /* a probe's own groups with their gates (2026-12-03, probe_groups.mjs) */
+      groups: (window.__mockPreset || {}).groupsLive || [{ name: "default", enabled: state.groupOn, period_ms: 1000 }],
       params: Object.entries(state.dash).map(([name, value]) => ({
         name, value: value + (Math.random() - 0.5) * (name === "RPM" ? 40 : 2),
         unit: { RPM: "rpm", Speed: "km/h", Coolant: "°C", SOC_BMS: "%" }[name] || "",
@@ -3191,7 +3199,8 @@
       { name: "logger.gate", params_schema: { type: "object", properties: { enabled: { type: "boolean" }, reason: { type: "string" } } }, undoable: false },
     ]),
     "/api/events/values": () => J(["autopid.data", "autopid.", "battery.voltage", "time.iso", "time.epoch", "wifi.ssid", "wifi.connected"]),
-    "/api/events/rules": () => J(((S.event_manager && S.event_manager.values.rules) || []).map((r, i) => ({ name: r.name, enabled: r.enabled !== false, undo: !!r.undo, active: false, fired: i === 0 ? 3 : 0, last_fired_age_s: i === 0 ? 120 : -1 }))),
+    "/api/events/rules": () => J(((S.event_manager && S.event_manager.values.rules) || []).map((r, i) => ({ name: r.name, enabled: r.enabled !== false, undo: !!r.undo, active: false, fired: i === 0 ? 3 : 0, last_fired_age_s: i === 0 ? 120 : -1, undo_in_s: -1,
+      ...(((window.__mockPreset || {}).rulesRuntime || {})[r.name] || {}) }))),
     "/api/autopid/dtc": () => J(dtcDoc()),
     /* the code databases (a probe's own list: preset `dtcDb`, 2026-12-11) */
     "/api/autopid/dtc/db": () => J((window.__mockPreset || {}).dtcDb || { dbs: [], max: 8, sd: false }),
@@ -6164,7 +6173,7 @@ const LABELS={
   /* autopid */
   std_enabled:"Poll standard PIDs",custom_enabled:"Poll custom PIDs",specific_enabled:"Poll vehicle-specific PIDs",
   std_init:"Standard PID init commands",custom_init:"Custom PID init commands",specific_init:"Vehicle init commands",std_protocol:"OBD protocol",
-  vehicle:"Vehicle profile",pause_below_mv:"Pause below (V)",pause_follow_sleep:"Pause at the sleep voltage",pause_mode:"Pause mode",
+  vehicle:"Vehicle profile",pause_below_mv:"Pause below (V)",pause_follow_sleep:"Pause at the sleep voltage",pause_mode:"Pause mode",filters_via_can:"Read main-bus filters with the CAN interface",
   min_event_interval_ms:"Min event interval (ms)",
   dtc_enabled:"DTC scanning",dtc_allow_clear:"Allow clearing codes",dtc_scan_period_min:"Scan every (min)",
   dtc_pending:"Include pending codes",dtc_permanent:"Include permanent codes",dtc_freeze:"Read freeze frame",
@@ -6267,6 +6276,7 @@ const HELP={
   car_wake_mv:"A rule that may wake the car does so only while the battery is at or above this voltage.",
   pause_below_mv:"Polling stops below this battery voltage and resumes 0.3 V above it. 0 = no fixed threshold.",
   pause_follow_sleep:"With no fixed threshold, pause PID requests whenever the battery is below the Power Saving sleep voltage; they resume above its wake-up voltage. While an app or Home Assistant keeps WiCAN awake the requests go on, unless it asked for awake only.",
+  filters_via_can:"Reads the CAN filters of the car's main bus with WiCAN's CAN interface, which hears every message and sends nothing, so a message the car sends only once is not missed. Needs the CAN interface switched on at the car's bit rate (Settings > CAN; listen-only is enough). Off by default. Applies after a restart.",
   pause_mode:"What a voltage pause stops. Pause requests only: what transmits nothing keeps running (the J1939 rows, read from WiCAN's own CAN listener, and the CAN filters on MS, single-wire or CH CAN). Pause everything: those stop too.",
   std_init:"AT command chain sent once before standard-PID polling starts: optional, ';'-separated. No protocol preset or link word (STP, VTP, ATLNK): the OBD chip stores those every time they are sent.",
   custom_init:"AT command chain sent once before custom-PID polling starts: optional, ';'-separated. No protocol preset or link word (STP, VTP, ATLNK): the OBD chip stores those every time they are sent. For a PID on MS, single-wire or CH CAN choose its Bus.",
@@ -8292,8 +8302,9 @@ PAGES.automate=async(view,sub)=>{
     const segStd=h("button",{class:"on"},"Standard PIDs");
     const segCust=h("button",{},"Custom PIDs");
     const segVeh=h("button",{},"Vehicle Specific");
+    const segGrp=h("button",{},"Groups");
     const segCus=h("button",{},"Raw Config");
-    const seg=h("div",{class:"seg",style:"margin-bottom:16px"},segStd,segVeh,segCust,segCus);
+    const seg=h("div",{class:"seg",style:"margin-bottom:16px"},segStd,segVeh,segCust,segGrp,segCus);
     const paneEl=h("div",{});
     /* each group's own settings (switch, init chain, protocol / vehicle
        name) head its pane: built once, moved between pane rebuilds */
@@ -8320,6 +8331,25 @@ PAGES.automate=async(view,sub)=>{
     let cfg=await api("/api/autopid/config");
     if(typeof cfg==="string"){try{cfg=JSON.parse(cfg);}catch{cfg={};}}
     cfg.pids=cfg.pids||[];cfg.groups=cfg.groups&&cfg.groups.length?cfg.groups:[{name:"default",enabled_default:true,period_ms:1000}];
+    /* groups (2026-12-03): a row's group is picked from the groups that exist, or a new
+       one is made here. A name typed by hand that matched no group had the device refuse
+       the whole tables ("pid X: unknown group") */
+    async function newGroupName(){
+      const v=await promptModal("Name of the new group","");if(v==null)return null;
+      const n=v.trim();
+      if(!n||n.length>31){toast("A group name is 1 to 31 characters","err");return null;}
+      if(cfg.groups.some(g=>g.name===n)){toast("There is a group "+n+" already","err");return null;}
+      cfg.groups.push({name:n,period_ms:1000,enabled_default:true});return n;}
+    function groupPicker(row){
+      const cur=row.group||"default",names=cfg.groups.map(g=>g.name);
+      const s=h("select",{onchange:async e=>{
+        if(e.target.value==="__new"){const n=await newGroupName();if(n)row.group=n;s.replaceWith(groupPicker(row));}
+        else row.group=e.target.value;
+        markDirty();}},
+        ...names.map(n=>h("option",{value:n,selected:n===cur},n)),
+        names.includes(cur)?null:h("option",{value:cur,selected:true},cur+" (no such group)"),
+        h("option",{value:"__new"},"New group\u2026"));
+      return s;}
     /* a CAN filter without an ID stops Apply on the page (2026-11-23, a user's report:
        "Rejected: filter 0: frame_id required" under Standard PIDs, after one click on
        Add CAN filter on another tab). Apply sends the tables of every tab, the device
@@ -8343,23 +8373,24 @@ PAGES.automate=async(view,sub)=>{
        Vehicle profile + init fields (Ali, 2026-09-17). */
     async function saveCfg(raw){
       fltAsk=(raw===true?null:(cfg.filters||[]).find(f=>!Number(f.frame_id)))||null;
-      if(fltAsk)return askFilterId();
+      /* true = the tables are on the unit (2026-12-11: a caller that goes on after it, "Poll only while", must know) */
+      if(fltAsk){askFilterId();return false;}
       if(curFlt)curFlt.paintAsk();
       try{await api("/api/autopid/config",{method:"PUT",body:cfg});}
-      catch(e){setApplyMsg(e.message);toast("Config rejected: "+e.message,"err");return;}
+      catch(e){setApplyMsg(e.message);toast("Config rejected: "+e.message,"err");return false;}
       markDirty(false);
-      if(!(av&&store.pending.has("autopid"))){setApplyMsg("");toast("Configuration applied","ok");return;}
+      if(!(av&&store.pending.has("autopid"))){setApplyMsg("");toast("Configuration applied","ok");return true;}
       const when=await settingsSaveModal();
-      if(!when){setApplyMsg("");toast("PIDs applied. The settings are not saved: Apply again or Submit Changes","");return;}
+      if(!when){setApplyMsg("");toast("PIDs applied. The settings are not saved: Apply again or Submit Changes","");return true;}
       let r=null;
       try{r=await api("/api/settings/autopid",{method:"PUT",body:av});}
-      catch(e){setApplyMsg(e.message);toast("PIDs applied, but the settings were rejected: "+e.message,"err");return;}
+      catch(e){setApplyMsg(e.message);toast("PIDs applied, but the settings were rejected: "+e.message,"err");return true;}
       store.unstage("autopid");setApplyMsg("");
       const changed=!(r&&r.changed===false);
-      if(!changed){toast("Configuration applied","ok");return;}
-      if(when==="now"){toast("Configuration applied, restarting","ok");restartNow();return;}
+      if(!changed){toast("Configuration applied","ok");return true;}
+      if(when==="now"){toast("Configuration applied, restarting","ok");restartNow();return true;}
       toast("Configuration applied. Settings saved: restart to apply them","ok");
-      await refreshSettingsList();paintPending();buildMenu(curSection);}
+      await refreshSettingsList();paintPending();buildMenu(curSection);return true;}
     /* scan-results picker: firmware stores ready-made config rows,
        review, tick, merge into the table (then Apply). Nothing is ticked
        by default: the user picks what to poll (2026-09-22). */
@@ -8608,7 +8639,7 @@ PAGES.automate=async(view,sub)=>{
         if(isOpen){
           const fld=(label,ctl)=>h("div",{},h("label",{},label),ctl);
           const fields=h("div",{class:"fields"},
-            fld("Group",h("input",{value:pd.group||"default",onchange:e=>{pd.group=e.target.value||"default";markDirty();}})),
+            fld("Group",groupPicker(pd)),
             /* period_ms 0 = inherit the group's rate (autopid README): show that
                rate as the placeholder instead of a bare 0 (Ali, 2026-09-17: "the
                cycle time for every PID is 0" after loading a profile) */
@@ -8737,7 +8768,7 @@ PAGES.automate=async(view,sub)=>{
           const fld=(label,ctl)=>h("div",{},h("label",{},label),ctl);
           const fbus=BUS_NAME[f.bus]?f.bus:"obd";
           const fields=h("div",{class:"fields"},
-            fld("Group",h("input",{value:f.group||"default",onchange:e=>{f.group=e.target.value||"default";markDirty();}})),
+            fld("Group",groupPicker(f)),
             fld("Cycle (ms)",h("input",{class:"mono",type:"number",min:"0",value:f.period_ms||"",placeholder:"group: "+groupRate(f),title:"How often the frame is read. Empty = the group's rate, "+groupRate(f)+".",onchange:e=>{f.period_ms=Number(e.target.value)||0;markDirty();}})),
             /* the filter's bus (2026-11-26, components pull request 15): as a PID row's */
             fld("Bus",h("select",{class:"fbus",title:"Where this frame is listened for: on the car's OBD protocol, or on one of the other CAN buses of the OBD connector. Nothing is stored in the OBD chip for it.",
@@ -8981,6 +9012,89 @@ PAGES.automate=async(view,sub)=>{
         dropZone,
         note("","Profiles carry the PIDs, decode expressions and init strings for a specific vehicle. Choosing a profile stages it on this page: the vehicle-specific PIDs are replaced (standard and custom PIDs are kept) and the name and init commands above are filled in. Apply Configuration sends the PIDs and saves the name and init commands; those take effect after the restart it offers."));
     }
+    /* the Groups tab (2026-12-03, GitHub issue #1048): each group's rate, its state at
+       start, its rows, and the automations that switch it (event_manager while rules:
+       the one place for triggers, Automations > Rules). "Poll only while..." opens the
+       rule builder with such a rule filled in */
+    function grpPane(){
+      const box=h("div",{});
+      let live={},rules=[],rrt={},open=null;
+      const rowsIn=n=>[...(cfg.pids||[]),...(cfg.filters||[])].filter(x=>(x.group||"default")===n);
+      const params=()=>{const o=[];for(const x of[...(cfg.pids||[]),...(cfg.filters||[])])
+        for(const p of(x.parameters||[]))if(p&&p.name)o.push({name:p.name,group:x.group||"default"});return o;};
+      const offAtStart=g=>g.enabled_default===false||g.enabled===false;
+      const OPW={"==":"is","!=":"is not",">":"is above",">=":"is at least","<":"is below","<=":"is at most","changed":"changes","contains":"contains"};
+      const ruleTxt=r=>{
+        const w=r.with||{},m=r.match||{};
+        const conds=(r.when||[]).map(c=>{const what=c.value?String(c.value).replace(/^\$\{(?:autopid\.)?|\}$/g,""):(c.key==="value"&&m.param?m.param:c.key);
+          return what+" "+(OPW[c.op]||c.op)+(c.op==="changed"?"":" "+c.val);});
+        const act=w.period_ms!=null&&w.enabled==null?"polls it every "+w.period_ms+" ms":w.enabled===false?"switches it off":"switches it on";
+        return act+(conds.length?(r.undo?" while ":" when ")+conds.join(" and "):" on "+(r.on||"?"))+(r.undo&&r.hold_s?", and "+r.hold_s+" s after":"")+(r.enabled===false?" (paused)":"");};
+      const rulesOf=n=>rules.filter(r=>r.do==="autopid.group"&&r.with&&r.with.group===n);
+      function liveChip(g){
+        const l=live[g.name];if(!l)return null;
+        const rs=rulesOf(g.name).map(r=>rrt[r.name]).filter(Boolean);
+        const hold=rs.find(x=>x.active&&x.undo_in_s>=0);
+        if(l.enabled===false)return chip("Switched off");
+        return hold?chip("Polling, stops in "+hold.undo_in_s+" s","warn"):chip("Polling","ok");}
+      function numIn(val,min,max,step,set){
+        return h("input",{type:"number",min,max,step,value:val,style:"width:110px",
+          onchange:e=>{let v=Math.round(Number(e.target.value)||0);v=Math.min(max,Math.max(min,v));set(v);markDirty();draw();}});}
+      async function pollWhile(g){
+        if(!offAtStart(g)){
+          if(!await confirmModal("For "+g.name+" to poll only while the car says so, it starts switched off and a rule switches it on. This switches it off at start and applies every change on the Parameters page now. The group then stays off until the rule is saved (Submit Changes, on the Rules page that opens next).","Poll only while the car says so"))return;
+          const was={d:g.enabled_default,e:g.enabled};
+          g.enabled_default=false;delete g.enabled;markDirty();
+          /* not applied (refused, or a CAN filter still asks for its ID): the group as it was, no rule (2026-12-11) */
+          if(!await saveCfg()){g.enabled_default=was.d;if(was.e!==undefined)g.enabled=was.e;draw();return;}}
+        const others=params().filter(p=>p.group!==g.name);
+        const p=(others.find(x=>/pwr|power|mode|ign|charg|run/i.test(x.name))||others[0]||{}).name||"";
+        const base=(g.name.replace(/[^A-Za-z0-9_]/g,"_")+"_on").slice(-15);
+        window.__ruleDraft={name:base,on:"autopid.param",match:p?{param:p}:{},
+          when:p?[{value:"${autopid."+p+"}",op:">=",val:1}]:[],
+          do:"autopid.group",with:{group:g.name,enabled:true},undo:true,hold_s:60,fresh_s:120};
+        location.hash="#/events";
+        /* the page was not left (unsaved changes, "Stay"): no draft waits for a later visit (2026-12-11) */
+        setTimeout(()=>{if(!/^#\/events/.test(location.hash))window.__ruleDraft=null;},1500);}
+      function editor(g){
+        const fld=(label,ctl,help)=>h("div",{style:"margin-top:10px"},h("label",{},label,help?infoBtn("About "+label,label,help):null),ctl);
+        const rs=rulesOf(g.name);
+        return h("div",{style:"margin-top:6px;padding-top:6px;border-top:1px solid var(--line)"},
+          fld("Poll every (ms)",numIn(Number(g.period_ms)||0,0,3600000,100,v=>{g.period_ms=v;}),"0 = as fast as the bus allows. A row's own rate, when it has one, wins."),
+          fld("At start",h("label",{class:"rowflex",style:"gap:6px;align-items:center"},
+            h("input",{type:"checkbox",checked:!offAtStart(g),onchange:e=>{g.enabled_default=e.target.checked;delete g.enabled;markDirty();draw();}}),
+            "Switched on at start and after Apply"),"Off: the group stays off until an automation switches it on."),
+          fld("Automations",h("div",{},
+            ...(rs.length?rs.map(r=>h("div",{class:"help"},h("b",{},r.name),": "+ruleTxt(r))):[h("div",{class:"help"},"No rules: the group follows its own on/off switch.")]),
+            h("div",{class:"rowflex",style:"gap:8px;margin-top:6px;flex-wrap:wrap"},
+              h("button",{class:"btn sm",type:"button",onclick:()=>pollWhile(g)},ic("plus"),"Poll only while\u2026"),
+              h("a",{class:"btn sm gh",href:"#/events"},"Open Rules"))),
+            "Automations (Rules) decide when a group polls. A 'while' rule switches a group on while the car reports something (for example the car is on, or charging), and switches it back a set time after that stops."));}
+      function grpCard(g){
+        const n=rowsIn(g.name).length,isOpen=open===g.name,rs=rulesOf(g.name);
+        return h("div",{style:"border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px"},
+          h("div",{class:"rowflex",style:"gap:10px;align-items:center;flex-wrap:wrap"},
+            h("b",{},g.name),h("span",{class:"help"},n+" row"+(n===1?"":"s")),liveChip(g),h("span",{class:"grow"}),
+            h("button",{class:"btn sm gh",type:"button",onclick:()=>{open=isOpen?null:g.name;draw();}},ic(isOpen?"up":"down"),isOpen?" Close":" Edit"),
+            g.name==="default"?null:h("button",{class:"btn sm gh danger",type:"button",disabled:n>0||rs.length>0,
+              title:n?"Move its rows to another group first":rs.length?"A rule switches this group ("+rs[0].name+"): remove or change the rule first":"Remove this group",
+              onclick:()=>{cfg.groups.splice(cfg.groups.indexOf(g),1);if(open===g.name)open=null;markDirty();draw();}},ic("trash"))),
+          h("div",{class:"help",style:"margin-top:4px"},
+            (Number(g.period_ms)?"Every "+g.period_ms+" ms":"As fast as the bus allows")+" \u00b7 "+(offAtStart(g)?"off at start":"on at start")+" \u00b7 "+
+            (rs.length?ruleTxt(rs[0])+(rs.length>1?" (+"+(rs.length-1)+" more)":""):"no automation")),
+          isOpen?editor(g):null);}
+      function draw(){
+        box.replaceChildren(...cfg.groups.map(g=>grpCard(g)),
+          h("div",{class:"rowflex",style:"gap:8px;margin-top:12px;flex-wrap:wrap"},
+            h("button",{class:"btn sm",type:"button",onclick:async()=>{const n=await newGroupName();if(n){open=n;markDirty();draw();}}},ic("plus"),"Add group"),
+            h("span",{class:"grow"}),
+            h("button",{class:"btn pri sm",onclick:saveCfg},"Apply Configuration")),
+          note("",["A group is a set of PIDs and CAN filters polled together at one rate; each row picks its group. An automation can switch a group on and off, for example to poll only while the car is on or charging, so the car's modules can sleep when it's off. A group that starts switched off polls only when an automation switches it on."]));}
+      Promise.all([tryGet("/api/autopid"),tryGet("/api/settings/event_manager"),tryGet("/api/events/rules")]).then(([a,e,rt])=>{
+        ((a&&a.groups)||[]).forEach(g=>{live[g.name]=g;});rules=(e&&e.rules)||[];
+        (Array.isArray(rt)?rt:[]).forEach(x=>{rrt[x.name]=x;});if(box.isConnected)draw();});
+      draw();
+      return box;}
     function cusPane(){
       const ta=h("textarea",{style:"min-height:280px"},JSON.stringify(cfg,null,2));
       return h("div",{},ta,
@@ -8990,10 +9104,10 @@ PAGES.automate=async(view,sub)=>{
             await saveCfg(true);paneEl.replaceChildren(cusPane());}},"Apply Configuration")),
         note("","The full autopid configuration: groups, PIDs and passive CAN filters. Validated on apply; errors are reported."));
     }
-    const panes={std:pidsPane,cust:custPane,veh:vehPane,cus:cusPane};
-    const sel=k=>{[segStd,segCust,segVeh,segCus].forEach(b=>b.classList.remove("on"));
-      ({std:segStd,cust:segCust,veh:segVeh,cus:segCus})[k].classList.add("on");paneEl.replaceChildren(panes[k]());};
-    segStd.onclick=()=>sel("std");segCust.onclick=()=>sel("cust");segVeh.onclick=()=>sel("veh");segCus.onclick=()=>sel("cus");
+    const panes={std:pidsPane,cust:custPane,veh:vehPane,grp:grpPane,cus:cusPane};
+    const sel=k=>{[segStd,segCust,segVeh,segGrp,segCus].forEach(b=>b.classList.remove("on"));
+      ({std:segStd,cust:segCust,veh:segVeh,grp:segGrp,cus:segCus})[k].classList.add("on");paneEl.replaceChildren(panes[k]());};
+    segStd.onclick=()=>sel("std");segCust.onclick=()=>sel("cust");segVeh.onclick=()=>sel("veh");segGrp.onclick=()=>sel("grp");segCus.onclick=()=>sel("cus");
     paneEl.replaceChildren(pidsPane());
     paramsCard.replaceWith(cardTools("Parameters","list",
       [liveBadge(),h("a",{class:"btn sm gh",href:"#/dashboard",title:"See the live values these parameters produce"},"View on Dashboard")],
@@ -10909,7 +11023,8 @@ PAGES.events=async(view,sub)=>{
     /* the lists the pickers are filled from */
     const apCfg=await tryGet("/api/autopid/config");
     const apPids=(apCfg&&apCfg.pids)||[];
-    const params=[...new Set(apPids.flatMap(pd=>(pd.parameters||[]).map(p=>p.name)).filter(Boolean))].sort();
+    /* the rows' values and the CAN filters' (2026-12-11: a filter's value, such as a power mode, was not offered) */
+    const params=[...new Set([...apPids,...((apCfg&&apCfg.filters)||[])].flatMap(pd=>(pd.parameters||[]).map(p=>p.name)).filter(Boolean))].sort();
     const groups=((apCfg&&apCfg.groups)||[]).map(g=>g.name);
     if(!groups.length)groups.push("default");
     const groupRate=g=>{const x=((apCfg&&apCfg.groups)||[]).find(y=>y.name===g);return x&&x.period_ms?x.period_ms:1000;};
@@ -11046,7 +11161,7 @@ PAGES.events=async(view,sub)=>{
         default:head.push(rule.do||"?");}
       if(rule.undo){
         const back=act&&act.id==="rate"?", back to the configured rate":act&&act.id==="enable"?", disable it again":act&&act.id==="disable"?", enable it again":act&&act.id==="led"?", clear it":", undo";
-        head.push(back+" when that stops being true");}
+        head.push(back+(rule.hold_s?" "+rule.hold_s+" s after that stops being true":" when that stops being true")+(rule.fresh_s?" (a value older than "+rule.fresh_s+" s does not count)":""));}
       return head;};
     /* ---- the builder ---- */
     const RULE_NAME=/^[A-Za-z0-9_]{1,15}$/;
@@ -11146,7 +11261,7 @@ PAGES.events=async(view,sub)=>{
             f.kind==="textarea"?h("span",{class:"help"},"${value}, ${param}, ${autopid.data}, ${battery.voltage} and the other values expand here."):null));}
         /* undo: only for actions that can reverse themselves */
         const undoRow=actUndoable(rule.do)?h("div",{class:"rb-grid"},h("label",{},"Undo"),
-          h("div",{},switchCtl(!!rule.undo,v=>{if(v)rule.undo=true;else delete rule.undo;paint();},{yes:"Undo when it stops being true",no:"Stays until something else changes it"})),
+          h("div",{},switchCtl(!!rule.undo,v=>{if(v)rule.undo=true;else{delete rule.undo;delete rule.hold_s;}render();},{yes:"Undo when it stops being true",no:"Stays until something else changes it"})),
           h("div",{class:"help"},act.id==="rate"?"Back to the group's configured rate when the conditions no longer hold.":act.id==="led"?"Clears the alert when the conditions no longer hold.":"Puts the group back to its configured state when the conditions no longer hold.")):null;
         /* while WiCAN sleeps (2026-12-10, Ali): off unless the user says so, the cost named at the switch */
         const cls=actCls(rule.do),slp=!!rule.asleep&&cls!=="no";
@@ -11158,6 +11273,18 @@ PAGES.events=async(view,sub)=>{
           slp&&cls==="car"?h("label",{},"Car",infoBtn("About waking the car","Waking the car",SLEEP_INFO.car)):null,
           slp&&cls==="car"?h("div",{},switchCtl(!!rule.wake_car,v=>{if(v)rule.wake_car=true;else delete rule.wake_car;paint();},{yes:"May wake the car",no:"May not wake the car"})):null,
           slp&&cls==="car"?warnLn("This action talks to the car, so the rule needs it. A woken car can use far more battery than WiCAN does."):null);
+        /* their explanations sit in a bubble, as the sleep row's do (2026-12-11) */
+        const HOLD_INFO="How long to wait after the conditions stop before undoing. If they come back during the wait, nothing is undone. This rides out short blips, or keeps polling while the car's modules stay awake. 0 = undo at once.";
+        const FRESH_INFO="The car may stop sending a value, but WiCAN keeps the last one it received. A value older than this doesn't count. 0 = any age. It applies to the car's values (the parameters of Automate): other values, such as the battery voltage, have no age and always count. When a rule was undone only because a value got too old, it takes hold again by itself when the value is back as it was.";
+        /* a while rule's hold and its values' age (2026-12-03, event_manager hold_s /
+           fresh_s): a group polled only while the car says so */
+        const secIn=(key,max)=>h("input",{type:"number",min:0,max,step:1,value:rule[key]||0,style:"width:110px",
+          onchange:e=>{const v=Math.min(max,Math.max(0,Math.round(Number(e.target.value)||0)));if(v)rule[key]=v;else delete rule[key];paint();}});
+        const hasLive=(rule.when||[]).some(c=>c.value);
+        const holdRow=rule.undo&&actUndoable(rule.do)?h("div",{class:"rb-grid"},h("label",{},"Wait before undoing (s)",infoBtn("About the wait before undoing","Wait before undoing",HOLD_INFO)),
+          h("div",{class:"rb-in"},secIn("hold_s",86400),h("span",{class:"unit"},"after the conditions stop"))):null;
+        const freshRow=hasLive?h("div",{class:"rb-grid"},h("label",{},"Ignore values older than (s)",infoBtn("About old values","Ignore values older than",FRESH_INFO)),
+          h("div",{class:"rb-in"},secIn("fresh_s",86400))):null;
         const nameIn=h("input",{value:rule.name||"",placeholder:"short_name",maxlength:15,style:"flex:0 1 260px",disabled:!isNew,onchange:e=>{rule.name=e.target.value.trim();paint();}});
         const preview=h("div",{class:"preview"},ic("info"),h("span",{}));
         const paint=()=>{preview.lastChild.replaceChildren(...sentence(rule,ev.timers.filter(t=>!(rule.match&&t.name===rule.match.timer)).concat(rule.on==="timer.tick"?[{name:rule.match&&rule.match.timer||rule.name,period_s:timerPeriod}]:[])),".");};
@@ -11171,7 +11298,7 @@ PAGES.events=async(view,sub)=>{
           h("div",{class:"help",style:"margin-top:4px"},"All conditions must be true. ",h("span",{class:"live"},"live")," fields are read the moment the rule fires, the others come from the trigger itself."),
           h("div",{class:"subhead"},"Then"),
           h("div",{class:"rb-grid"},h("label",{},"Action"),h("div",{class:"rb-in"},actSel),...actFields),
-          undoRow,sleepRow,preview,
+          undoRow,holdRow,freshRow,sleepRow,preview,
           h("div",{class:"rb-foot"},h("button",{class:"btn sm gh",type:"button",onclick:()=>toggleJson(true)},ic("code"),"Edit as JSON"),h("span",{class:"help"},"for anything the form cannot say")));
         paint();
         wrap.replaceChildren(form);};
@@ -11198,6 +11325,8 @@ PAGES.events=async(view,sub)=>{
         if(rule.when&&!rule.when.length)delete rule.when;
         if(rule.match&&!Object.keys(rule.match).length)delete rule.match;
         if(!actUndoable(rule.do))delete rule.undo;
+        if(!rule.undo)delete rule.hold_s;
+        if(!(rule.when||[]).some(c=>c.value))delete rule.fresh_s;
         if(isNew)ev.rules.push(rule);else{for(const k of Object.keys(rule0))delete rule0[k];Object.assign(rule0,rule);}
         stageIt();rebuildRules();
         toast("Rule staged: press Submit Changes to apply","ok");
@@ -11214,6 +11343,8 @@ PAGES.events=async(view,sub)=>{
     /* ---- templates ---- */
     const TEMPLATES=[
       {label:"Slow down polling at home",small:"WiFi connects to a network: poll a group every 10 s",make:()=>({name:"home_slow",on:"wifi.sta",when:[{key:"connected",op:"==",val:true},...(ssids[0]?[{key:"ssid",op:"==",val:ssids[0]}]:[])],do:"autopid.group",with:{group:groups[0],enabled:true,period_ms:10000},undo:true})},
+      {label:"Poll a group only while the car is on",small:"Polls while a car value says the car is on, and stops a minute after",make:()=>{const p=params.find(x=>/pwr|power|mode|ign|run/i.test(x))||params[0]||"POWER_MODE";
+        return{name:"poll_while_on",on:"autopid.param",match:{param:p},when:[{value:"${autopid."+p+"}",op:">=",val:1}],do:"autopid.group",with:{group:groups[0],enabled:true},undo:true,hold_s:60,fresh_s:120};}},
       {label:"Poll extra PIDs only while charging",small:"A parameter condition enables a group, undone after",make:()=>({name:"charge_poll",on:"autopid.param",match:{param:params.find(p=>/charg/i.test(p))||params[0]||"CHARGING"},when:[{key:"value",op:"==",val:1}],do:"autopid.group",with:{group:groups[1]||groups[0],enabled:true},undo:true})},
       {label:"Alert on a value",small:"Parameter above a limit: publish to MQTT",make:()=>({name:"alert_high",on:"autopid.param",match:{param:params[0]||"RPM"},when:[{key:"value",op:">",val:100}],do:"mqtt.publish",with:{topic:"~/alerts",payload:"{\"${param}\":${value}}"},cooldown_ms:60000})},
       {label:"Blink the LED on a new trouble code",small:"DTC found: LED alert",make:()=>({name:"dtc_led",on:"autopid.dtc",do:"led.indicate",with:{r:255,g:80,b:0,mode:"blink_slow"}})},
@@ -11251,6 +11382,8 @@ PAGES.events=async(view,sub)=>{
       rulesEl.querySelectorAll(".badge").forEach((b,i)=>{const r=ev.rules[i];if(r)b.replaceWith(badge(r));});}};
     await refreshRuntime();
     rebuildRules();
+    /* a rule handed over by Automate > Parameters > Groups ("Poll only while...") */
+    if(window.__ruleDraft){const d=window.__ruleDraft;window.__ruleDraft=null;if(ev.rules.some(x=>x.name===d.name))d.name="";editRule(d,true);}
     const rtTimer=setInterval(()=>{if(!rulesEl.isConnected){clearInterval(rtTimer);return;}refreshRuntime();},5000);
     const addBtn=h("button",{class:"btn pri sm",onclick:()=>editRule({},true)},ic("plus"),"Add Rule");
     const tools=h("span",{style:"position:relative;display:inline-flex;gap:8px"},tplBtn,addBtn);

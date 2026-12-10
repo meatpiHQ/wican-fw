@@ -51,6 +51,13 @@ const check = (n, ok) => { console.log((ok ? "PASS " : "FAIL ") + n); if (!ok) p
   const allPollingKeys = pollingRows.map((r) => r.dataset.key);
   check("PID-group / vehicle keys are NOT on the Polling card",
     !["std_enabled", "std_init", "std_protocol", "custom_init", "specific_init", "vehicle"].some((k) => allPollingKeys.includes(k)));
+  /* 2026-12-11 (GitHub issue #1109): the car's-bus filters read by the CAN interface are one setting, behind
+     "Show advanced". The two settings of the OBD chip listening on a second bus (components pull request 21,
+     not taken) are not on the page */
+  const fvc = cards[0].querySelector('.frow[data-key="filters_via_can"]');
+  check("\"Read main-bus filters with the CAN interface\" is on the card behind Show advanced, and no park setting",
+    !!fvc && !visible.includes("filters_via_can") && /Read main-bus filters with the CAN interface/.test(fvc.textContent) &&
+    !allPollingKeys.some((k) => /^park_/.test(k)));
   check("pause threshold is the 3-way choice (sleep voltage / custom / never)",
     [...cards[0].querySelectorAll("select option")].some((o) => /sleep voltage/.test(o.textContent)) &&
     !!cards[0].querySelector('input[type="range"][min="12"][max="14.5"][step="0.1"]'));
@@ -128,9 +135,10 @@ const check = (n, ok) => { console.log((ok ? "PASS " : "FAIL ") + n); if (!ok) p
      profile dialog; picking only stages (no PUT until Apply) */
   const segBtns = [...d().querySelectorAll(".seg button")];
   check("four parameter tabs", segBtns.length >= 4 && segBtns.some((b) => b.textContent === "Custom PIDs"));
-  check("tab order Standard->Vehicle->Custom->Raw",
-    JSON.stringify(segBtns.slice(0, 4).map((b) => b.textContent)) ===
-    JSON.stringify(["Standard PIDs", "Vehicle Specific", "Custom PIDs", "Raw Config"]));
+  /* Groups between Custom and Raw since 2026-12-03 (probe_groups.mjs) */
+  check("tab order Standard->Vehicle->Custom->Groups->Raw",
+    JSON.stringify(segBtns.slice(0, 5).map((b) => b.textContent)) ===
+    JSON.stringify(["Standard PIDs", "Vehicle Specific", "Custom PIDs", "Groups", "Raw Config"]));
   const vehBtn = segBtns.find((b) => b.textContent === "Vehicle Specific");
   vehBtn.click();
   await sleep(400);
