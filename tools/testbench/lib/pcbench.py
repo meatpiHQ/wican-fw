@@ -61,6 +61,16 @@ class Bench(Exception):
     """The rig did not do what a step needs: the run cannot go on."""
 
 
+def uptime_s(text):
+    """Seconds of an uptime as /api/status gives it: `HH:MM:SS`, and
+    `Nd HH:MM:SS` from the first day on."""
+    m = re.fullmatch(r"(?:(\d+)d )?(\d+):(\d\d):(\d\d)", (text or "").strip())
+    if not m:
+        raise Bench(f"an uptime the bench does not know: {text!r}")
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + s
+
+
 def unplanned_boots(history, since_boot):
     """From a `/api/restart/history` reply: the boots after boot number
     `since_boot` that nobody asked for, as text for a failed reset check

@@ -63,3 +63,11 @@ Uncommitted.
 - Afterwards (after 23:58 and after 00:19): `.\build.ps1 -Flash COM116`, the app's files removed, `SNAPSHOT SAME` against the copy taken before.
 
 Uncommitted.
+
+**2026-12-10, `log_manager` with the flush before a restart (`log_manager_flush()`; [logrestart.md](logrestart.md)): green, then red on purpose, then green.**
+
+- **The case.** A capture sink that takes 5 ms a line, and a task of priority 5 (the log task has 3) that logs 21 lines and calls `log_manager_flush(2000)`. The marker `FLUSH ok=1 all=1 ring=1 waited=1 idle=1`: the call answered `ESP_OK`, all 21 lines were on the sink when it returned, the last one was in the ring, not all of them were there before the call (`FLUSHINFO there_before=0 of 21`: none), and a flush of an empty queue with no time to wait answers `ESP_OK` too.
+- **21:32, the final sources: `TEST DONE`, 266 s** with the whole build, the marker all ones (`test-reports/2026-12-10_2132_target_log_manager.md`). The compiler crashed once in that build, in ESP-IDF's `esp_lcd_panel_rgb.c` (an internal compiler error, a segmentation fault, nothing of ours); the runner's second pass compiled the file.
+- **23:32, the app WITHOUT its flush call (that one line replaced for this run only): red, as meant.** `FLUSH ok=1 all=0 ring=0 waited=1 idle=1`, then `TEST FAILED: the flush before a restart (FLUSH)` and no `TEST DONE`: the stage FAIL (`test-reports/2026-12-10_2332_target_log_manager.md`). The check prints that line in the place of `TEST DONE` because the stage's judge compares no marker (the record of 2026-12-05 above).
+- **23:35, the app as it is again (the file byte for byte the one of 21:40): `TEST DONE`, 35 s**, `FLUSH ok=1 all=1 ring=1 waited=1 idle=1`, `errors=0 warnings=1`, the other markers as before, among them the older `LEVEL filtered=1 passed=0` (the record of 2026-11-14) (`test-reports/2026-12-10_2335_target_log_manager.md`).
+- Afterwards: `.\build.ps1 -Flash COM116`, the unit on the final build by its elf id, `SNAPSHOT SAME` against the copy taken before.
