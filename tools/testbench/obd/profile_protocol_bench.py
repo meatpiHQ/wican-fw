@@ -16,8 +16,12 @@ that car's rows: two standard rows and four rows of the MEB profile, two on
 row. The unit's own car is never touched.
 
   flip       the car's standard requests on the protocol the chip holds.
-             AutoPID on, a restart: the unknown car is detected at first
-             contact, the save sends nothing (protocol_kept). The rows are
+             AutoPID on, a restart for the setting and a POWER-ON (the unit
+             as it is pushed into that car's plug: the unit looks for the
+             car behind a power-on only since 2026-12-10, GitHub issue
+             #1126, and behind a restart it takes its own car as given): the
+             unknown car is detected at first contact, the save sends
+             nothing (protocol_kept). The rows are
              polled for 40 s: every value right, no failed poll, nothing
              saved, refused or held, an ATM0 ahead of the switches. The same
              after a detection run while polling, after a restart (the
@@ -66,8 +70,8 @@ usage: profile_protocol_bench.py [--dut localhost:18081] [--write] [--only flip,
   18081:<dut>:80 rpi001`) and ECU sim v2 at its own address (lib/sim_net.py).
 Needs: the firmware on the DUT, the chip up with 6 in its store, ECU sim v2
 on the bus at 500 kbit/s, the /ws/obd bridge. Without --write: no write of
-the chip, six planned restarts, about 7 min. With it: two store writes,
-four more restarts, about 10 min.
+the chip, six planned restarts and one power-on, about 7 min. With it: two
+store writes, four more restarts and two more power-ons, about 10 min.
 """
 import json
 import os
@@ -80,6 +84,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import bench_bus  # noqa: E402  (the simulator's settings; installs sim_net)
+import bench_psu  # noqa: E402  (the power-on: the supply off and on)
+import pcbench    # noqa: E402  (the boot count over a power cut)
 import wsmin      # noqa: E402  (the /ws/obd bridge)
 
 ARGS = sys.argv[1:]
@@ -113,6 +119,7 @@ SPEC = {"7": [ROW7A, ROW7B], "6": [ROW6A, ROW6B]}
 STD = [("EngineRPM", "010C", "[B3:B4]*0.25", "0C"), ("VehicleSpeed", "010D", "B3", "0D")]
 CHECKS = []
 RESTARTS = [0]
+CUTS = []                       # power_on(): the restart history on both sides of each cut
 
 
 def now():
@@ -179,6 +186,18 @@ def restart():
     RESTARTS[0] += 1
     time.sleep(6)
     return st == 200 and wait_ready()
+
+
+def power_on(label):
+    """the bench supply off for 4 s and on again: the boot in which the unit
+    looks for the car (the unit pushed into another car's plug). True once
+    the chip is ready again. The unit counts its boots from 1 behind a cut:
+    the closing check settles the counts at every cut."""
+    before = history()
+    bench_psu.open_psu(verbose=False).hold_off(4)
+    ok = wait_ready(150)
+    CUTS.append({"why": label, "before": before, "after": history(), "restarts": RESTARTS[0]})
+    return ok
 
 
 def history():
@@ -412,6 +431,7 @@ def bench_car_current(held, keep, label):
     check("%s: the simulator plays the bench's car on %s" % (label, FORMAT[held]), sim_car(FORMAT[held]))
     check("%s: AutoPID on, a planned restart" % label,
           apply_settings({"enabled": True, "std_enabled": True, "specific_enabled": True, "custom_enabled": True}))
+    check("%s: a power-on (the unit on that car's plug: the boot in which it looks)" % label, power_on(label))
     check("%s: the unknown car is detected at first contact, without a request" % label, detected_by_itself(VIN2))
 
 
@@ -453,6 +473,7 @@ def leg_flip(held, keep):
     check("the simulator plays the bench's car on %s" % FORMAT[held], sim_car(FORMAT[held]))
     check("AutoPID on (standard and vehicle specific rows), a planned restart",
           apply_settings({"enabled": True, "std_enabled": True, "specific_enabled": True, "custom_enabled": True}))
+    check("a power-on (the unit on that car's plug: the boot in which it looks)", power_on("flip"))
     check("the unknown car is detected at first contact, without a request", detected_by_itself(VIN2))
     c = car(VIN2) or {}
     g = guard()
@@ -590,6 +611,7 @@ def move_store(to, keep, label):
     check("%s: the simulator plays the bench's car on %s" % (label, FORMAT[to]), sim_car(FORMAT[to]))
     check("%s: AutoPID on, a planned restart (a boot's one save is free again)" % label,
           apply_settings({"enabled": True, "std_enabled": True, "specific_enabled": True, "custom_enabled": True}))
+    check("%s: a power-on (the unit on that car's plug: the boot in which it looks)" % label, power_on(label))
     check("%s: the unknown car is detected at first contact, without a request" % label, detected_by_itself(VIN2))
     c = car(VIN2) or {}
     g = guard()
@@ -688,10 +710,11 @@ def main():
         g = guard()
         check("the chip's store as found (%s)" % held, digit(g.get("stored_protocol", "")) == held, g)
         h1 = history()
-        check("%d planned restarts, none unexpected" % RESTARTS[0],
-              h1.get("unexpected_resets") == h0.get("unexpected_resets") and
-              (h1.get("boot_count", 0) - h0.get("boot_count", 0)) == RESTARTS[0],
-              (h0.get("boot_count"), h1.get("boot_count"), h0.get("unexpected_resets"), h1.get("unexpected_resets")))
+        try:
+            rode, _boots, counts = pcbench.boots_settled(h0, h1, CUTS, RESTARTS[0])
+        except (AttributeError, TypeError):
+            rode, counts = False, "the restart history was not read at the start, at a cut or at the end"
+        check("%d planned restarts and %d power-ons, none unexpected" % (RESTARTS[0], len(CUTS)), rode, counts)
         say("guard at the end: %s" % g)
     fails = [n for n, ok in CHECKS if not ok]
     for f in fails:

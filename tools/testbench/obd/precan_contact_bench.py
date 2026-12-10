@@ -66,10 +66,22 @@ the store records the protocol and nothing is written to the OBD chip.
             messages of seven data bytes, the chip holds 5. The way back:
             the unit's own CAN car, a restart, the detection again
 
+The boots in which the unit is to LOOK for the car are power-ons (the five
+of the startup leg and the body leg's start-up boot; 2026-12-10, GitHub issue
+#1126): the unit looks after a power-on only, and after a restart it takes
+the car it identified as the car on the plug and sends no request of its own
+(no walk, and a stored protocol that stays silent is a car that sleeps). The
+bench supply is cut for it (lib/bench_psu.py), which is what a unit pushed
+into another car's plug goes through. With restarts the startup leg waited
+for a walk that no longer comes. The test leg and the detect leg keep their
+restarts: Automate is off in the one, and the other forgets the car first
+(no current car: the unit looks) and detects by hand.
+
 The simulator, the unit's tables, its Automate settings and the vehicle
-store are put back as found. Automate must be off at the start. Eight planned
-restarts (fourteen with --detect); no write of the OBD chip without --detect
-(five with it: to 2, to 5, back, and to 5 and back for the body leg).
+store are put back as found. Automate must be off at the start. Three planned
+restarts and six power-ons (six more restarts with --detect); no write of the
+OBD chip without --detect (five with it: to 2, to 5, back, and to 5 and back
+for the body leg).
 
 usage: precan_contact_bench.py [--dut localhost:18081] [--only test,body,startup] [--detect] [--can off|on]
   the DUT through an ssh tunnel (`ssh -N -L 18081:<dut>:80 rpi001`), ECU sim
@@ -92,7 +104,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 sys.path.insert(0, HERE)
 import bench_bus            # noqa: E402
+import bench_psu            # noqa: E402
 import body_bus             # noqa: E402
+import pcbench              # noqa: E402
 import chip_nvm             # noqa: E402
 import kline_accept_bench as kb     # noqa: E402  (its helpers; it reads --dut and --detect the same way)
 
@@ -117,6 +131,38 @@ def restart():
         st, h = http("/api/restart/history", timeout=4)
         st2, oc = http("/api/obd_chip", timeout=4)
         if isinstance(h, dict) and h.get("boot_count") not in (None, b0) and isinstance(oc, dict) and oc.get("ready"):
+            return True
+        time.sleep(1)
+    return False
+
+
+CUTS = []                           # power_on(): the restart history on both sides of each cut
+E_KEPT = []                         # E lines read before a cut: the cut empties the log ring
+PSU = [None]                        # the bench supply, opened at the first cut
+
+
+def e_lines():
+    """the E lines the log ring holds now, shortened"""
+    st, ring = http("/api/logs/ring", timeout=30)
+    text = ring if isinstance(ring, str) else json.dumps(ring)
+    return [ln.strip()[-140:] for ln in text.splitlines() if ln.lstrip("\x1b[0;31m").startswith("E (")]
+
+
+def power_on(why):
+    """a real power-on (the bench supply off for 4 s and on again): the boot in which the unit looks for the car. True
+    once the unit is back with its chip ready. The unit counts its boots from 1 behind a cut and its log ring is empty:
+    the ring's E lines are kept before it, and the closing check settles the boot counts at every cut"""
+    E_KEPT.extend(e_lines())
+    st, before = http("/api/restart/history")
+    if PSU[0] is None:
+        PSU[0] = bench_psu.open_psu(verbose=False)
+    PSU[0].hold_off(4)
+    t0 = time.time()
+    while time.time() - t0 < 150:
+        st, h = http("/api/restart/history", timeout=4)
+        st2, oc = http("/api/obd_chip", timeout=4)
+        if isinstance(h, dict) and h.get("boot_count") is not None and isinstance(oc, dict) and oc.get("ready"):
+            CUTS.append({"why": why, "before": before, "after": h, "restarts": kb.PLANNED[0]})
             return True
         time.sleep(1)
     return False
@@ -195,9 +241,9 @@ def leg_startup(car0, g0, node_on):
     # the first boot: the car the unit knows on a CAN protocol is an ISO 9141-2 one
     bench_bus.sim_only("iso9141")
     ok, why = kb.apply({"enabled": True, "std_protocol": "0"})
-    if ok and why == "as wanted":       # the detect leg left Automate on: the boot is what first contact needs
-        ok = restart()
-    if not check("startup: Automate on, the protocol on Automatic (a planned restart)", ok, why):
+    # the boot first contact needs is a power-on: behind the submit's restart the unit takes its car as given
+    ok = ok and power_on("startup: the unit on an ISO 9141-2 car's plug")
+    if not check("startup: Automate on, the protocol on Automatic (a planned restart when it changed), then a power-on", ok, why):
         return
     st, can = http("/api/can")
     can = can if isinstance(can, dict) else {}
@@ -208,7 +254,8 @@ def leg_startup(car0, g0, node_on):
     # profile, a truck). The walk asks on CAN and leaves the other pins alone
     bench_bus.sim_only("hs11_500")
     bench_bus.sim_patch({"ecu_sim": {"hs_obd11": False, "hs_uds": False, "hs_broadcast": True, "broadcast_enabled": True}})
-    if not check("startup: a restart on a CAN vehicle that answers nothing standard", restart()):
+    if not check("startup: a power-on on a CAN vehicle that answers nothing standard",
+                 power_on("startup: a CAN vehicle that answers nothing standard")):
         return
     t0 = time.time()
     while time.time() - t0 < 40 and not any("stored protocol" in ln for _, ln in contact_lines()):
@@ -224,7 +271,8 @@ def leg_startup(car0, g0, node_on):
           kb.own_car().get("protocol") == "3", (r1 - r0, c0, c1))
     # the third boot: nobody there at all (every bus of the simulator off), then a J1850 VPW car turns up
     bench_bus.sim_patch({"ecu_sim": {"hs_enabled": False, "broadcast_enabled": False}})
-    if not check("startup: a restart with nobody there", restart() and not bench_bus.sim_bus_live(bench_bus.sim_status()),
+    if not check("startup: a power-on with nobody there",
+                 power_on("startup: nobody there") and not bench_bus.sim_bus_live(bench_bus.sim_status()),
                  " ".join(bench_bus.sim_bus_live(bench_bus.sim_status()))):
         return
     time.sleep(8)
@@ -246,7 +294,8 @@ def leg_startup(car0, g0, node_on):
     # boot, protocols 8 and 9 never asked, the car not found in 155 s)
     bench_bus.sim_only("hs11_500")
     bench_bus.sim_patch({"ecu_sim": {"hs_enabled": False, "broadcast_enabled": False}})
-    if not check("startup: a restart on a car asleep (nobody there)", restart() and not bench_bus.sim_bus_live(bench_bus.sim_status()),
+    if not check("startup: a power-on on a car asleep (nobody there)",
+                 power_on("startup: a car asleep") and not bench_bus.sim_bus_live(bench_bus.sim_status()),
                  " ".join(bench_bus.sim_bus_live(bench_bus.sim_status()))):
         return
     time.sleep(25)                      # the stored protocol given up, a round of the walk
@@ -261,7 +310,7 @@ def leg_startup(car0, g0, node_on):
     found("a CAN car on 250 kbit/s that wakes up in that boot and says nothing until asked", "8", False, 150, g0)
     # the fifth boot: the unit's own car on its CAN bus again
     bench_bus.sim_only("hs11_500")
-    if not check("startup: a restart on the unit's own CAN car", restart()):
+    if not check("startup: a power-on on the unit's own CAN car", power_on("startup: the unit's own CAN car")):
         return
     found("the unit's own CAN car", car0.get("protocol"), False, 90, g0)
 
@@ -403,9 +452,9 @@ def leg_body(car0, g0):
             return
         acker, hs0 = body_bus_on()
         ok, why = kb.apply({"enabled": True, "std_protocol": "0"})
-        if ok and why == "as wanted":
-            ok = restart()
-        if not check("body: Automate on, the protocol on Automatic, a restart on that car", ok, why):
+        # a power-on: the boot in which first contact would look, and must not (behind a restart nothing looks at all)
+        ok = ok and power_on("body: the unit on that car's plug")
+        if not check("body: Automate on, the protocol on Automatic, a power-on on that car", ok, why):
             return
         t0, g = time.time(), {}
         while time.time() - t0 < 30:        # the first look needs 0.4 s of the bus
@@ -525,12 +574,12 @@ def main():
     except SystemExit:
         pass
     finally:
-        # the car's record back on its CAN protocol when a leg was cut short: the unit's own car alone, Automate on, a restart
+        # the car's record back on its CAN protocol when a leg was cut short: the unit's own car alone, Automate on, a
+        # power-on (the record follows the car at a look, and the unit looks behind a power-on only)
         if kb.own_car().get("protocol") != car0.get("protocol"):
             bench_bus.sim_only("hs11_500")
             kb.apply({"enabled": True, "std_protocol": "0"})
-            if kb.own_car().get("protocol") != car0.get("protocol"):
-                restart()
+            power_on("the restore: the car's record back on its CAN protocol")
             wait_protocol(car0.get("protocol"), 90)
         can_node(bool(can0.get("enabled")))
         ok, why = kb.apply({k: ap[k] for k in ("enabled", "std_protocol", "std_init")})
@@ -571,18 +620,17 @@ def main():
     else:
         check("the chip's stored cells the same before and after (%d cells), no protocol save" % len(snap0),
               not diff and g1.get("protocol_saves") == 0, ([w for w, _, _ in diff], g1.get("protocol_saves")))
-    st, ring = http("/api/logs/ring", timeout=30)
-    text = ring if isinstance(ring, str) else json.dumps(ring)
-    e_lines = [ln.strip()[-140:] for ln in text.splitlines() if ln.lstrip("\x1b[0;31m").startswith("E (")]
-    check("no E line in the unit's log", not e_lines, e_lines[:3])
+    E_KEPT.extend(e_lines())
+    check("no E line in the unit's log (read before every power cut and at the end)", not E_KEPT, E_KEPT[:3])
     st, h1 = http("/api/restart/history")
-    check("the unit rode through", isinstance(h0, dict) and isinstance(h1, dict) and
-          h1.get("boot_count") == h0.get("boot_count") + kb.PLANNED[0] and h1.get("unexpected_resets") == h0.get("unexpected_resets"),
-          "boot %s -> %s with %d planned" % ((h0 or {}).get("boot_count"), (h1 or {}).get("boot_count") if isinstance(h1, dict) else h1,
-                                             kb.PLANNED[0]))
+    try:
+        rode, _boots, counts = pcbench.boots_settled(h0, h1, CUTS, kb.PLANNED[0])
+    except (AttributeError, TypeError):
+        rode, counts = False, "the restart history was not read at the start, at a cut or at the end"
+    check("the unit rode through", rode, counts)
     failed = [n for n, ok in kb.CHECKS if not ok]
-    print("PRECAN CONTACT %s (%d checks, %d failed, %d planned restarts)" % ("PASS" if not failed else "FAIL", len(kb.CHECKS), len(failed),
-                                                                              kb.PLANNED[0]))
+    print("PRECAN CONTACT %s (%d checks, %d failed, %d planned restarts, %d power-ons)" % (
+        "PASS" if not failed else "FAIL", len(kb.CHECKS), len(failed), kb.PLANNED[0], len(CUTS)))
     for n in failed:
         print("  red: " + n)
     return 1 if failed else 0

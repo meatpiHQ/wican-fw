@@ -10,17 +10,31 @@ reboot). The identity rule stays, by his decision ("keep the same behaviour but
 show a banner to warn about it"): the status poll carries `vehicle` and the
 page says so.
 
+"The reboot" in his car was a power-on, and n2 is one since 2026-12-10 (GitHub
+issue #1126): the unit looks for the car behind a power-on only, and behind a
+restart it takes the car it identified as the car on the plug. The bench supply
+is cut for it (lib/bench_psu.py). With a restart there, no second car appears.
+
+The counts are relative to what n0 found since that day: the bench unit's
+store holds a second car and its tables a vehicle profile's rows, and the
+checks that wanted "2 cars", "1 car" and a dashboard of exactly two values
+were red on that alone (the run of 11:26; the bench was last run on
+2026-10-28, on a unit with one car and standard rows only).
+
 Legs:
   n0  as found: the VIN car current, the simulator on its default profile
-  n1  Ali's state: exactly 010C and 010D on, polling on, both read
+  n1  Ali's state: exactly 010C and 010D on, polling on, both read (of the
+      standard rows; a vehicle profile's rows the unit carries are left as
+      found and read beside them)
   n2  the fork: the simulator plays the fp-dup fixture (the same 7E8 ECU with
-      seven PIDs disabled) with 0902 and 22F190 silenced, the DUT restarts (his
-      reboot): a second car fp:... current, the live table its rows all off,
-      nothing polled, `vehicle` pending with 2 cars, the VIN car's own file still
-      holding the two rows; the Dashboard in Chrome shows the bar and the banner
+      seven PIDs disabled) with 0902 and 22F190 silenced, a power-on (the unit
+      pushed into his car's plug): a new car fp:... current, the live table
+      its rows all off, nothing polled, `vehicle` pending with one car more
+      than the store held, the VIN car's own file still holding the two rows;
+      the Dashboard in Chrome shows the bar and the banner
   n3  the fold-in: POST .../vehicles/<fp>/merge {"into": <VIN>}: the VIN car
-      current again with the two rows, read; `vehicle` not pending, 1 car; the
-      bar gone
+      current again with the two rows, read; `vehicle` not pending, the
+      store's cars as at n0; the bar gone
   close: the simulator back (its profile, the silences lifted, the fixture
       deleted), any extra car forgotten, the VIN car current, the as-found config
       and settings back (a restart when they moved); no unexpected reset
@@ -37,6 +51,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 import autopid_fp_forget_bench as fp  # noqa: E402  (the simulator helpers, the Checks)
+import bench_psu  # noqa: E402
 import sim_net  # noqa: E402
 
 TWO = {"010C", "010D"}
@@ -90,6 +105,15 @@ def main():
         return sorted(p["name"] for p in (live or {}).get("params", [])
                       if not p.get("external") and p.get("value") is not None)
 
+    def polled_std(live, cfg):
+        """the STANDARD rows among the values read: the unit may carry a
+        vehicle profile's rows beside them (the bench unit does since
+        2026-11: the Audi MEB rows), which are read as found and are not this
+        bench's business"""
+        std = {q.get("name") for p in (cfg or {}).get("pids", []) if p.get("type") == "std"
+               for q in p.get("parameters", [])}
+        return [n for n in polled(live) if n in std]
+
     def cars():
         v = get("/api/autopid/vehicles") or {}
         return [(e["key"], bool(e.get("current")), bool(e.get("pending_profile")))
@@ -116,6 +140,21 @@ def main():
                 return True
             time.sleep(1)
         log(label, "no new boot within 150 s")
+        return False
+
+    cut = []    # the power-on of n2: unexpected_resets just before it (the unit counts from 0 behind it)
+
+    def power_on(label):
+        """the bench supply off for 4 s and on again: the boot in which the unit looks for the car"""
+        un = (get("/api/status") or {}).get("unexpected_resets")
+        bench_psu.open_psu(verbose=False).hold_off(4)
+        for _ in range(150):
+            st = get("/api/status")
+            if st and st.get("boot_count") is not None:
+                cut.append(un)
+                return True
+            time.sleep(1)
+        log(label, "no boot within 150 s of the power-on")
         return False
 
     def bar(expect, shot):
@@ -179,7 +218,9 @@ def main():
             time.sleep(8)
             wait_back("n1")
         time.sleep(20)
-        c.add("n1 both read", polled(get("/api/autopid")) == ["EngineRPM", "VehicleSpeed"], str(polled(get("/api/autopid"))))
+        live1 = get("/api/autopid")
+        c.add("n1 both read, and no other standard row", polled_std(live1, cfg0) == ["EngineRPM", "VehicleSpeed"],
+              str(polled(live1)))
 
         # ---- n2: the fork ------------------------------------------------------------
         ok, detail = fp.sim_upload(fp.FIXTURE_NAME, fp.FIXTURE)
@@ -190,7 +231,7 @@ def main():
             c.add("n2 %s %s silenced" % (m, p), fp.sim_silence(m, p))
         silenced = True
         time.sleep(3)
-        c.add("n2 the DUT restarted (his reboot)", restart("n2"))
+        c.add("n2 a power-on (the unit pushed into his car's plug)", power_on("n2"))
         deadline = time.time() + 120
         while time.time() < deadline:
             cs = cars()
@@ -205,12 +246,15 @@ def main():
         fork = [k for k, cur, _ in cs if cur and k != fp.SIM_VIN]
         with open(os.path.join(outdir, "n2_after_fork.json"), "w", encoding="utf-8") as f:
             json.dump({"cars": cs, "vehicle": v2, "std_rows": std_rows(cfg2), "polled": polled(live2)}, f, indent=1)
-        c.add("n2 a second car is current (no VIN, another bitmap)", len(fork) == 1 and fork[0].startswith("fp:") and len(cs) == 2, str(cs))
+        # one car more than the store held at n0 (the bench unit's store holds a second car as found)
+        c.add("n2 a new car is current (no VIN, another bitmap), one more than the store held",
+              len(fork) == 1 and fork[0].startswith("fp:") and fork[0] not in [k for k, _, _ in cars0]
+              and len(cs) == len(cars0) + 1, str(cs))
         c.add("n2 the live table is the new car's rows, all off",
               std_rows(cfg2) != [] and all(not on for _, on in std_rows(cfg2)) and "010C" in [r for r, _ in std_rows(cfg2)], str(std_rows(cfg2)))
         c.add("n2 nothing is polled: the dashboard is empty", polled(live2) == [], str(polled(live2)))
-        c.add("n2 the vehicle summary says pending, 2 cars, no VIN",
-              isinstance(v2, dict) and v2.get("pending") is True and v2.get("cars") == 2 and v2.get("vin") == ""
+        c.add("n2 the vehicle summary says pending, one car more, no VIN",
+              isinstance(v2, dict) and v2.get("pending") is True and v2.get("cars") == len(cars0) + 1 and v2.get("vin") == ""
               and v2.get("key") == (fork[0] if fork else ""), str(v2))
         vin_file = get("/api/fs/download?path=/data/autopid/vehicles/" + fp.SIM_VIN + ".json")
         c.add("n2 the VIN car's own file still holds the two rows", on_rows(vin_file) == ["010C", "010D"], str(std_rows(vin_file)))
@@ -224,12 +268,15 @@ def main():
             time.sleep(4)
             v3 = vehicle()
             cs3 = cars()
-            c.add("n3 the VIN car is current again, alone, not pending",
-                  isinstance(v3, dict) and v3.get("key") == fp.SIM_VIN and v3.get("pending") is False and v3.get("cars") == 1
+            c.add("n3 the VIN car is current again, not pending, the new car gone (the store's cars as at n0)",
+                  isinstance(v3, dict) and v3.get("key") == fp.SIM_VIN and v3.get("pending") is False
+                  and v3.get("cars") == len(cars0) and sorted(k for k, _, _ in cs3) == sorted(k for k, _, _ in cars0)
                   and [k for k, cur, _ in cs3 if cur] == [fp.SIM_VIN], "%s %s" % (v3, cs3))
             c.add("n3 the two rows are back in the live table", on_rows(get("/api/autopid/config")) == ["010C", "010D"], str(std_rows(get("/api/autopid/config"))))
             time.sleep(20)
-            c.add("n3 both read again", polled(get("/api/autopid")) == ["EngineRPM", "VehicleSpeed"], str(polled(get("/api/autopid"))))
+            live3 = get("/api/autopid")
+            c.add("n3 both read again, and no other standard row", polled_std(live3, cfg0) == ["EngineRPM", "VehicleSpeed"],
+                  str(polled(live3)))
             r = bar("hidden", os.path.join(outdir, "n3_dashboard.png"))
             c.add("n3 the bar and the banner are gone", r.get("ok") is True, str(r)[:300])
     finally:
@@ -275,8 +322,12 @@ def main():
             return [v.get("faces") or [] for v in (store or {}).get("vehicles", []) if v.get("key") == fp.SIM_VIN]
         c.add("close the VIN car carries the faces it had (none left by the fold-in)",
               faces_of(get("/api/autopid/vehicles")) == faces_of(index0), str(faces_of(get("/api/autopid/vehicles"))))
-        c.add("close no unexpected reset", st1.get("unexpected_resets") == st0.get("unexpected_resets"),
-              "%s -> %s" % (st0.get("unexpected_resets"), st1.get("unexpected_resets")))
+        # the unit counts its unexpected resets from 0 behind a power-on: none up to the cut, none since
+        quiet = (cut[0] == st0.get("unexpected_resets") and st1.get("unexpected_resets") == 0) if cut \
+            else st1.get("unexpected_resets") == st0.get("unexpected_resets")
+        c.add("close no unexpected reset", quiet,
+              "%s -> %s%s" % (st0.get("unexpected_resets"), st1.get("unexpected_resets"),
+                              (", %s just before the power-on" % cut[0]) if cut else ""))
     failed = c.failed()
     print(("AUTOPID NEWCAR FAIL: " + "; ".join(failed)) if failed else
           "AUTOPID NEWCAR PASS (%d checks)" % len(c.rows))

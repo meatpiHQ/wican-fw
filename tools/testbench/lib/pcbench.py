@@ -12,7 +12,11 @@ module holds the parts every one of them repeats:
           a restart that waits for the next boot, and `sweep()`: what the
           device only says in passing (E lines of the bench's own log tags,
           the stack headroom of named tasks, the internal heap's floor),
-          read before every restart because a restart resets two of them
+          read before every restart because a restart resets two of them.
+          `power_on()` and `cold_start()` (2026-12-10): the supply off and
+          on, for a bench that puts another vehicle on the plug. The unit
+          looks for the car after a power-on only (GitHub issue #1126), so a
+          restart no longer makes it meet the vehicle the bench just set up
   Actor   one run of an actor script: started, asked to stop through its
           `--stop-file` (never killed while it transmits: the PEAK driver
           wedges), its log read back
@@ -66,6 +70,34 @@ def unplanned_boots(history, since_boot):
            if not r.get("planned") and isinstance(r.get("seq"), int)
            and r["seq"] > since_boot]
     return ("; " + "; ".join(sorted(out))) if out else ""
+
+
+def boots_settled(st0, st1, cuts, restarts):
+    """The closing count of a run with power cuts in it: (ok, boots, text).
+    The unit counts its boots from 1 and its unexpected resets from 0 behind
+    a power-on, so the run is judged one supply at a time: `st0` (the status
+    at the start) to the status before the first cut, the status behind each
+    cut to the one before the next, the last one to `st1`. `cuts` = one
+    {"before": status, "after": status, "restarts": the bench's restarts so
+    far} per cut, in order; `restarts` = the bench's restarts in all. Without
+    a cut this is the old check: boot_count grew by `restarts` and
+    unexpected_resets did not move."""
+    segs, a, r0 = [], st0, 0
+    for c in cuts:
+        segs.append((a, c["before"], c["restarts"] - r0))
+        a, r0 = c["after"], c["restarts"]
+    segs.append((a, st1, restarts - r0))
+    boots = sum(b.get("boot_count") - a.get("boot_count") for a, b, _n in segs)
+    ok = all(b.get("unexpected_resets") == a.get("unexpected_resets")
+             and b.get("boot_count") - a.get("boot_count") == n for a, b, n in segs) \
+        and all(c["after"].get("boot_count") == 1 for c in cuts)
+    text = (f"unexpected_resets {st0.get('unexpected_resets')} -> "
+            f"{st1.get('unexpected_resets')}, boot_count +{boots} for "
+            f"{restarts} restarts")
+    if cuts:
+        text += (f", and {len(cuts)} power-on(s) (the unit counts from 1 behind each, "
+                 f"so the counts are settled at every cut)")
+    return ok, boots, text
 
 
 def reset_text(rec):
@@ -170,6 +202,8 @@ class Dut:
         self.unexpected = None            # unexpected_resets at the last look
         self.old_resets = set()           # unplanned boots older than the run
         self.reset_notes = []             # the tracker's word on this run's
+        self.cuts = []                    # power_on(): the status on both sides
+        self.psu = None                   # the bench supply, opened at the first cut
 
     # ---- plain HTTP -----------------------------------------------------------
 
@@ -247,13 +281,15 @@ class Dut:
         the DUT answered again."""
         self.sweep()            # this boot's task list and heap floor end here
         changed = [n for n, v in (changes or {}).items() if self.stage(n, v)]
+        return self._reboot("/api/settings/submit" if changed else "/api/restart")
+
+    def _reboot(self, route):
         b0 = self.boot_count()
         if b0 is None:
             raise Bench("no boot_count before a restart")
         t0 = time.time()
         # the reply can lose to the restart
-        self.api("/api/settings/submit" if changed else "/api/restart",
-                 "POST", {})
+        self.api(route, "POST", {})
         time.sleep(3)
         while time.time() - t0 < 150:
             b = self.boot_count()
@@ -263,6 +299,71 @@ class Dut:
             time.sleep(0.5)
         raise Bench("the DUT did not come back within 150 s of a restart"
                     + GONE_HINT)
+
+    def power_on(self, why, hold_s=4.0):
+        """A real power-on: the bench supply off for `hold_s` seconds and on
+        again (lib/bench_psu.py: the pin is read, so the cut is one). `why`
+        names the cut in the closing check. Returns the time the unit
+        answered again.
+
+        For a bench that puts another vehicle on the plug, or lets the car on
+        it answer on another protocol (2026-12-10, GitHub issue #1126): the
+        unit looks for the car after a power-on only, and takes the car it
+        identified as the car on the plug for as long as it keeps its supply,
+        over restarts and over its own sleep. In the field another vehicle
+        means the unit was pulled out of one plug and pushed into the next,
+        which is this cut. Until that day a restart did it, and a bench that
+        still restarts where it means "meet this vehicle" waits for a look
+        that does not come.
+
+        What a cut changes for the bench: settings that are staged and not
+        submitted are not applied by it (restart() first, or cold_start());
+        the log ring is empty behind it (sweep() runs before it, and
+        ring_lines() starts again); the unit counts its boots from 1 and its
+        unexpected resets from 0, which reset_check() settles at every cut;
+        the clock is unset until the network gave the time again."""
+        self.sweep()
+        before = self.get("/api/status")
+        self.note_resets(before)
+        if self.psu is None:
+            import bench_psu
+            self.psu = bench_psu.open_psu(verbose=False)
+        self.psu.hold_off(hold_s)
+        st = None
+        end = time.time() + 150
+        while time.time() < end:
+            code, st = self.api("/api/status", timeout=4)
+            if code == 200 and isinstance(st, dict) and isinstance(st.get("boot_count"), int):
+                break
+            time.sleep(1)
+        else:
+            raise Bench(f"the DUT did not come back within 150 s of the power-on for {why}"
+                        + GONE_HINT)
+        t_up = time.time()
+        self.cuts.append({"why": why, "before": before, "after": st, "restarts": self.restarts})
+        # the tracker's history starts again behind a cut: its boot numbers
+        # too, so what was kept of older boots names other boots now
+        self.old_resets = set()
+        self.unexpected = None
+        self.note_resets(st)
+        if st.get("boot_count") != 1 or st.get("unexpected_resets") != 0:
+            code, h = self.api("/api/restart/history", timeout=15)
+            self.reset_notes.append(
+                f"behind the power-on for {why}: boot_count {st.get('boot_count')}, "
+                f"unexpected_resets {st.get('unexpected_resets')}" + unplanned_boots(h, 1))
+        return t_up
+
+    def cold_start(self, changes=None, why="another vehicle on the plug"):
+        """Stage `changes`, submit them when something changed (one restart,
+        because a power-on does not submit), then power_on(): the unit boots
+        with these settings and looks for the car. Returns the time the unit
+        answered again behind the cut."""
+        self.sweep()
+        changed = [n for n, v in (changes or {}).items() if self.stage(n, v)]
+        if changed:
+            self._reboot("/api/settings/submit")
+            time.sleep(4)       # that boot's own writes are not cut short
+        return self.power_on(why)
 
     # ---- the vehicle bus and what the unit holds about its cars ---------------------
 
@@ -400,16 +501,10 @@ class Dut:
         tracker recorded."""
         st1 = self.get("/api/status")
         self.note_resets(st1)
-        boots = st1.get("boot_count") - st0.get("boot_count")
-        detail = (f"unexpected_resets {st0.get('unexpected_resets')} -> "
-                  f"{st1.get('unexpected_resets')}, boot_count +{boots} for "
-                  f"{self.restarts} restarts")
+        ok, _boots, detail = boots_settled(st0, st1, self.cuts, self.restarts)
         if self.reset_notes:
             detail += "; " + "; ".join(self.reset_notes)
-        return run.check("no_unexpected_reset",
-                         st1.get("unexpected_resets")
-                         == st0.get("unexpected_resets")
-                         and boots == self.restarts, detail)
+        return run.check("no_unexpected_reset", ok, detail)
 
     def passing_checks(self, run):
         """The closing checks on what sweep() collected."""

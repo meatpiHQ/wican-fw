@@ -21,7 +21,7 @@
 
      plain     detect (the rows are stored OFF whatever the switch says), choose
                none, Finish: no standard row after the restart, the standard set
-               off, the first contact adds nothing
+               off; then a power-on, and its first contact adds nothing
      redetect  detect, choose none, reload the page, detect again: "none chosen
                yet" (not "16 of 16 chosen"); Finish leaves no standard row
      skip      the standard set ON (a fresh device), Skip for now, restart: the
@@ -36,17 +36,25 @@
                unplug/replug of the OBD port they were gone and I had to select them
                again from the Automate tab") detect, tick 010C and 010D in the
                picker, Finish and restart: the two rows on and read; then a restart
-               (his reboot), the first contact, and a second restart: the two rows
-               must still be there, on, and read
+               (his reboot), and a power-on (his unplug/replug) with its first
+               contact: the two rows must still be there, on, and read
 
-   At the end the saved config and the autopid settings go back (a restart when the
-   settings moved). Needs the ECU simulator answering on the bus, the DUT on the Pi's
+   A first contact happens behind a power-on only (2026-12-10, GitHub issue #1126):
+   behind a restart the unit takes the car it identified (here: the one the wizard
+   detected) as the car on the plug, says so in one line and asks nothing. So the
+   boots that are to show "the first contact adds nothing" are cuts of the bench
+   supply (tools/testbench/lib/bench_psu.py cycle); with restarts alone those
+   checks waited two minutes for an identity line and proved nothing.
+
+   At the end the saved config, the vehicle store (its index and each car's tables
+   file as read at the start: every leg forgets every car) and the autopid settings
+   go back, with one restart. Needs the ECU simulator answering on the bus, the DUT on the Pi's
    hotspot, the Playwright devDependency of tools/webui_preview (`npm install` there
    once).
 
    node tools/testbench/obd/std_choice_bench.mjs [out dir] [--dut 10.42.1.194] [--legs plain,redetect,skip,reload,reboot]
    Verdict: STD CHOICE PASS / STD CHOICE FAIL: <names>. */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -80,13 +88,20 @@ const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 const polledNames = (live) => ((live && live.params) || []).filter((p) => !p.external && p.value != null).map((p) => p.name);
 const waitBack = async (label, tries = 150) => { let inf = null; for (let i = 0; i < tries && !inf; i++) { inf = await info(); if (!inf) await sleep(1000); } check(`${label}: the device answers`, !!inf, inf && inf.fw_version); return inf; };
 const restartAndWait = async (label) => { await send("POST", "/api/restart", {}).catch(() => { }); await sleep(12000); return waitBack(label); };
+/* a real power-on: the bench supply off for 4 s and on again. The boot in which the unit looks for the car */
+const powerOnAndWait = async (label) => {
+  const r = spawnSync(process.env.WICAN_BENCH_PY || "python", [join(here, "..", "lib", "bench_psu.py"), "cycle"], { encoding: "utf8", timeout: 120000 });
+  check(`${label}: the bench supply was off and is on again`, r.status === 0 && /output on/.test(r.stdout || ""), ((r.stdout || "") + (r.stderr || "")).trim().split("\n").slice(-2).join(" | "));
+  await sleep(8000);
+  return waitBack(label);
+};
 /* the first contact of a boot: wait for the identity line, then for a detection to end */
 const firstContact = async (label, fromForget = false) => {
   /* the ring survives a warm restart: only this boot's lines count (from the
      store's boot line on), while waiting too (an earlier boot's "detection
      done" ended the wait before this boot's contact, 2026-11-19) */
   const thisBoot = (ring) => {
-    const all = ring.split("\n").filter((l) => /autopid: (vehicle|detection|new vehicle|config)/.test(l)).map((l) => l.trim());
+    const all = ring.split("\n").filter((l) => /autopid: (vehicle|detection|new vehicle|config|first contact)/.test(l)).map((l) => l.trim());
     let bootAt = -1, forgotAt = -1;
     all.forEach((l, i) => { if (/autopid: vehicle store: \d+ cars/.test(l)) bootAt = i; if (/autopid: vehicle \S+ forgotten/.test(l)) forgotAt = i; });
     return { boot: bootAt >= 0 ? all.slice(bootAt) : all, forgot: forgotAt >= 0 ? all.slice(forgotAt) : null };
@@ -97,6 +112,7 @@ const firstContact = async (label, fromForget = false) => {
     const txt = cur.boot.join("\n");
     if (/detection done/.test(txt)) break;
     if (/vehicle identity/.test(txt) && !/detecting/.test(txt)) break;   /* the same car: no job follows */
+    if (/taken as the car on the plug/.test(txt)) break;                 /* a boot that kept the supply: no look at all */
   }
   writeFileSync(`${out}/${label}_ring.log`, ring);
   /* for the leg that forgets the car: the lines from the forget on, should
@@ -122,6 +138,16 @@ const set0 = unwrap(await getJ("/api/settings/autopid"));
 writeFileSync(`${out}/before_config.json`, JSON.stringify(cfg0, null, 1));
 writeFileSync(`${out}/before_vehicles.json`, JSON.stringify(veh0, null, 1));
 writeFileSync(`${out}/before_settings_autopid.json`, JSON.stringify(set0, null, 1));
+/* the vehicle store's own files (2026-12-10): every leg forgets EVERY car of the store, and the wizard brings back
+   only the simulator's, without its profile, its init and the other cars. Until that day the bench put the tables
+   and the settings back and left the store so. Now the index and each car's tables file are read here and put back
+   at the end (the way autopid_newcar_bench.py's close does it: upload, one restart, the store reloads) */
+const storeFiles = {};
+{
+  const paths = ["/data/autopid/vehicles.json"].concat(((veh0 && veh0.vehicles) || []).map((e) => "/data/autopid/vehicles/" + e.key + ".json"));
+  for (const p of paths) { const t = await getT("/api/fs/download?path=" + p); if (t) storeFiles[p] = t; }
+  writeFileSync(`${out}/before_store_files.json`, JSON.stringify(storeFiles, null, 1));
+}
 say("before:", brief(stdRows(cfg0)), "std_enabled", set0.std_enabled, "cars", ((veh0 && veh0.vehicles) || []).map((v) => v.key + (v.current ? "*" : "")).join(" "));
 
 const b = await chromium.launch({ channel: "chrome" });
@@ -201,6 +227,8 @@ if (LEGS.includes("plain")) {
   const cfg1 = stdRows(await getJ("/api/autopid/config"));
   const set1 = unwrap(await getJ("/api/settings/autopid"));
   check(`${L}: no standard row after the restart, the standard set off`, cfg1.length === 0 && set1.std_enabled === false, { rows: brief(cfg1), std_enabled: set1.std_enabled });
+  /* the boot in which a first contact happens: a power-on (behind Finish's restart the car is taken as given) */
+  await powerOnAndWait(`${L}: after the power-on`);
   const lines = await firstContact(L);
   say(L, "first contact:\n   " + lines.slice(-6).join("\n   "));
   const cfg2 = stdRows(await getJ("/api/autopid/config"));
@@ -348,37 +376,53 @@ if (LEGS.includes("reboot")) {
   const cfg1b = await getJ("/api/autopid/config");
   check(`${L}: the first contact after Finish keeps the two rows`, onRows(cfg1b) === TWO && stdRows(cfg1b).length === 2, brief(stdRows(cfg1b)));
   await readTwo(`${L}: after Finish`);
-  /* his reboot (a restart, or the OBD plug pulled and put back) */
+  /* his reboot, as a restart: the car is taken as given, nothing looks, nothing may change */
   await restartAndWait(`${L}: after the reboot`);
   const cfg2 = await getJ("/api/autopid/config");
   writeFileSync(`${out}/${L}_config_after_reboot.json`, JSON.stringify(cfg2, null, 1));
   check(`${L}: after the reboot the config still carries the two rows, on`, onRows(cfg2) === TWO && stdRows(cfg2).length === 2, { rows: brief(stdRows(cfg2)), on: onRows(cfg2) });
   const lines2 = await firstContact(`${L}_boot2`);
-  say(L, "first contact after the reboot:\n   " + lines2.slice(-6).join("\n   "));
+  say(L, "the boot after the reboot:\n   " + lines2.slice(-6).join("\n   "));
   const cfg2b = await getJ("/api/autopid/config");
   const file2 = await carFile();
   writeFileSync(`${out}/${L}_config_after_reboot_contact.json`, JSON.stringify(cfg2b, null, 1));
   writeFileSync(`${out}/${L}_carfile_after_reboot_contact.json`, JSON.stringify(file2, null, 1));
-  check(`${L}: the first contact after the reboot keeps the two rows (config)`, onRows(cfg2b) === TWO && stdRows(cfg2b).length === 2, { rows: brief(stdRows(cfg2b)), on: onRows(cfg2b) });
-  check(`${L}: the first contact after the reboot keeps the two rows (the car's file)`, !!file2 && onRows(file2) === TWO && stdRows(file2).length === 2, file2 ? brief(stdRows(file2)) : "no file");
+  check(`${L}: the boot after the reboot keeps the two rows (config)`, onRows(cfg2b) === TWO && stdRows(cfg2b).length === 2, { rows: brief(stdRows(cfg2b)), on: onRows(cfg2b) });
+  check(`${L}: the boot after the reboot keeps the two rows (the car's file)`, !!file2 && onRows(file2) === TWO && stdRows(file2).length === 2, file2 ? brief(stdRows(file2)) : "no file");
   await readTwo(`${L}: after the reboot`);
   /* the Automate table, as he looked at it */
   const rows = await openStandardTab();
   check(`${L}: the Standard PIDs table shows the two rows, both on`, rows.length === 2 && rows.every((r) => r.on && !r.off), rows);
   await shot(`${L}_table_after_reboot`);
-  /* and once more */
-  await restartAndWait(`${L}: after the second reboot`);
+  /* and the OBD plug pulled and put back: a power-on, the boot in which the unit looks for the car again */
+  await powerOnAndWait(`${L}: after the power-on`);
   const lines3 = await firstContact(`${L}_boot3`);
-  say(L, "first contact after the second reboot:\n   " + lines3.slice(-6).join("\n   "));
+  say(L, "first contact after the power-on:\n   " + lines3.slice(-6).join("\n   "));
+  check(`${L}: a first contact ran behind the power-on and met the same car`, lines3.some((l) => /vehicle identity: vin/.test(l)) && !lines3.some((l) => /new vehicle/.test(l)), lines3.slice(-4));
   const cfg3 = await getJ("/api/autopid/config");
-  check(`${L}: after the second reboot and its first contact the two rows are still there, on`, onRows(cfg3) === TWO && stdRows(cfg3).length === 2, { rows: brief(stdRows(cfg3)), on: onRows(cfg3) });
-  await readTwo(`${L}: after the second reboot`);
+  check(`${L}: after the power-on and its first contact the two rows are still there, on`, onRows(cfg3) === TWO && stdRows(cfg3).length === 2, { rows: brief(stdRows(cfg3)), on: onRows(cfg3) });
+  await readTwo(`${L}: after the power-on`);
 }
 
 /* ---- restore ---- */
 await b.close();
-say("restoring the config and the autopid settings saved at the start");
+say("restoring the config, the vehicle store and the autopid settings saved at the start");
 if (cfg0) { const r = await send("PUT", "/api/autopid/config", cfg0); check("restore: the saved config is back", r.status === 200, r.status); }
+/* the store: its files as read at the start, loaded by the restart below. A store that was empty at the start is
+   emptied again (the wizard's car forgotten) */
+let storeBack = false;
+if ((veh0 && veh0.vehicles || []).length === 0) {
+  const v = await getJ("/api/autopid/vehicles");
+  for (const e of (v && v.vehicles) || []) await send("DELETE", "/api/autopid/vehicles/" + encodeURIComponent(e.key));
+} else if (storeFiles["/data/autopid/vehicles.json"]) {
+  storeBack = true;
+  for (const [p, t] of Object.entries(storeFiles)) {
+    /* the path verbatim: the route does not decode it */
+    const r = await fetch(base + "/api/fs/upload?path=" + p, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: t, signal: AbortSignal.timeout(30000) }).catch(() => null);
+    storeBack = storeBack && !!r && r.status === 200;
+  }
+  check("restore: the vehicle store's files are back (the index and each car's tables)", storeBack, Object.keys(storeFiles));
+}
 {
   const s = unwrap(await getJ("/api/settings/autopid"));
   const want = { ...set0 }; delete want.degraded; delete want.pending_reboot;
@@ -387,7 +431,18 @@ if (cfg0) { const r = await send("PUT", "/api/autopid/config", cfg0); check("res
     const r = await send("PUT", "/api/settings/autopid", want);
     check("restore: the autopid settings are back (one restart)", r.status === 200, r.status);
     await send("POST", "/api/settings/submit", {}); await sleep(12000); await waitBack("restore");
+  } else if (storeBack) {
+    await restartAndWait("restore: the store reloaded from its files (one restart)");
   }
+}
+{
+  await sleep(15000);                   /* that boot's start: the store loaded */
+  const veh1 = await getJ("/api/autopid/vehicles");
+  /* last_seen moves with every identification; every other field of every car is compared */
+  const cars = (v) => JSON.stringify(((v && v.vehicles) || []).map((e) => { const c = { ...e }; delete c.last_seen; return c; }));
+  check("restore: the vehicle store as found (every car with its name, profile, init and protocol)",
+    cars(veh1) === cars(veh0) && ((veh1 || {}).current || "") === ((veh0 || {}).current || ""),
+    ((veh1 && veh1.vehicles) || []).map((e) => [e.key, e.name, e.protocol, e.profile, e.specific_init, !!e.current]));
 }
 const cfgEnd = stdRows(await getJ("/api/autopid/config"));
 say("end:", brief(cfgEnd), "std_enabled", unwrap(await getJ("/api/settings/autopid")).std_enabled);

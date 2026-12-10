@@ -54,7 +54,9 @@ Legs (bus / DUT setting):
    c1  250k live / protocol 6 (pinned): parked before the first request,
                                 nothing written to the chip, chip jobs
                                 refused with the guard's sentence
-   c2  250k live / Automatic, the store says 6: the chip's search is used,
+   c2  250k live / Automatic, the store says 6, a POWER-ON (the boot in
+                                which the unit looks for the car, since
+                                2026-12-10): the chip's search is used,
                                 polls answered, the store learns 8
    c3  250k silent at boot / protocol 6, then traffic: parked at the first
                                 look that reads frames (METRIC: cost)
@@ -88,7 +90,7 @@ Run on the PC (IDF venv python: python-can + the PCAN on the DUT's bus, the
 simulator's REST over its USB network link, the DUT's HTTP through the tunnel):
   python can_autobaud_bench.py [dut host[:port]] [--sim http://10.8.8.1]
         [--pcan PCAN_USBBUS1] [--fps 200] [--window 8] [--only n1,c3,...]
-Takes about 9 minutes (21 DUT restarts, 5 simulator restarts).
+Takes about 10 minutes (21 DUT restarts, 2 power-ons, 5 simulator restarts).
 
 The simulator cannot leave the bus (its CAN controller survives a software
 restart and keeps acknowledging at its last bitrate, "enabled": false or
@@ -111,7 +113,8 @@ import can
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "lib"))
 import bench_bus  # noqa: E402
-from pcbench import unplanned_boots  # noqa: E402
+import bench_psu  # noqa: E402
+from pcbench import boots_settled, unplanned_boots  # noqa: E402
 
 DUT = "localhost:8081"
 SIM = bench_bus.SIM_URL
@@ -266,6 +269,43 @@ def boot_count():
 
 
 restarts = [0]
+cuts = []                       # power_on(): the status on both sides of each cut
+cut_notes = []                  # unplanned boots the tracker named before a cut
+kept_e = set()                  # E lines read before a cut: the cut empties the log ring
+psu_box = [None]                # the bench supply, opened at the first cut
+st_start = [None]               # /api/status as found (main)
+
+
+def power_on(why, hold_s=4.0):
+    """A real power-on: the bench supply off for `hold_s` seconds and on
+    again. Returns the time the DUT answered again.
+
+    The vehicle store follows the car at a LOOK, and the unit looks behind a
+    power-on only (2026-12-10, GitHub issue #1126: after a restart it takes
+    the car it identified as the car on the plug and asks nothing of its
+    own). So a leg that wants the store to learn another protocol (c2, and
+    the restore's way back) cuts the supply; with a restart the store kept
+    its 6 on the 250k bus. The cut empties the log ring and the unit counts
+    its boots from 1 again: the ring's E lines are kept before it, and the
+    closing check settles the counts at every cut (pcbench.boots_settled)."""
+    kept_e.update(own_e_lines())
+    before = get("/api/status")
+    base = cuts[-1]["after"] if cuts else st_start[0]
+    lost = unplanned_boots(api("/api/restart/history", timeout=15)[1],
+                           (base or {}).get("boot_count", 0))
+    if lost:
+        cut_notes.append(f"before the power-on for {why}{lost}")
+    if psu_box[0] is None:
+        psu_box[0] = bench_psu.open_psu(verbose=False)
+    psu_box[0].hold_off(hold_s)
+    end = time.time() + 150
+    while time.time() < end:
+        code, st = api("/api/status", timeout=4)
+        if code == 200 and isinstance(st, dict) and isinstance(st.get("boot_count"), int):
+            cuts.append({"why": why, "before": before, "after": st, "restarts": restarts[0]})
+            return time.time()
+        time.sleep(1)
+    raise Bench(f"the DUT did not come back within 150 s of the power-on for {why}")
 
 
 def apply(changes, fresh=False):
@@ -852,7 +892,11 @@ def leg_c0(wire):
     print("--- c0: bus 500k live, autopid on, protocol Automatic", flush=True)
     t_submit, _ = apply({"can_manager": CAN_OFF,
                          "autopid": {"enabled": True, "std_protocol": "0"}})
-    # a store left at a 250k protocol is re-learned here (the chip's search)
+    # a store left at a 250k protocol is re-learned here (the chip's search),
+    # at a look: a power-on, and only when the store was left so
+    if store_protocol() != "6":
+        time.sleep(4)
+        power_on("c0: the store was left on another protocol")
     ap, ok, took = autopid_wait(lambda a: polls(a)[0] >= 20, 90)
     check("c0_polls_answered", ok, f"{guard(ap)} after {took:.0f} s")
     end = time.time() + 60
@@ -935,6 +979,11 @@ def leg_c2(wire):
                          "autopid": {"enabled": True, "std_protocol": "0",
                                      "dtc_enabled": False,
                                      "dtc_allow_clear": False}})
+    # the unit as it comes up on this bus: a power-on, the boot in which it
+    # looks for the car and the store can learn (behind the submit's restart
+    # the car is taken as given, with its 6)
+    time.sleep(4)
+    power_on("c2: the unit on a 250k car's plug, the store says 6")
     ap, ok, took = autopid_wait(lambda a: polls(a)[0] >= 20, 90)
     check("c2_polls_answered", ok, f"{guard(ap)} after {took:.0f} s")
     end = time.time() + 60
@@ -1225,6 +1274,7 @@ def main():
 
     # ---- as found ----------------------------------------------------------------
     st0 = get("/api/status")
+    st_start[0] = st0
     found = {"can_manager": settings("can_manager"),
              "autopid": settings("autopid")}
     found_sim = bench_bus.sim_get("ecu_sim", SIM)
@@ -1328,10 +1378,13 @@ def main():
                 bench_bus.sim_patch(found_precan, SIM)      # c5's
             if found_proto is not None and store_protocol() != found_proto:
                 # the store learns from the car: let it meet the bus as
-                # found (live, so the chip's search is quick)
+                # found (live, so the chip's search is quick), behind a
+                # power-on (the boot in which the unit looks)
                 wire.open(int(found_sim["bitrate"]))
                 wire.traffic(FPS)
                 apply({"autopid": {"enabled": True, "std_protocol": "0"}})
+                time.sleep(4)
+                power_on("the restore: the store back on the car's protocol")
                 end = time.time() + 120
                 while store_protocol() != found_proto and time.time() < end:
                     time.sleep(3)
@@ -1352,17 +1405,13 @@ def main():
                   "" if sim_now == found_sim and pre_now == found_precan
                   else json.dumps(pre_now) + " " + json.dumps(sim_now))
             st1 = get("/api/status")
-            check("no_unexpected_reset",
-                  st1.get("unexpected_resets") == st0.get("unexpected_resets")
-                  and st1.get("boot_count") - st0.get("boot_count")
-                  == restarts[0],
-                  f"unexpected_resets {st0.get('unexpected_resets')} -> "
-                  f"{st1.get('unexpected_resets')}, boot_count +"
-                  f"{st1.get('boot_count') - st0.get('boot_count')} for "
-                  f"{restarts[0]} submits"
+            ok, _boots, text = boots_settled(st0, st1, cuts, restarts[0])
+            since = cuts[-1]["after"] if cuts else st0
+            check("no_unexpected_reset", ok,
+                  text + "".join("; " + x for x in cut_notes)
                   + unplanned_boots(api("/api/restart/history", timeout=15)[1],
-                                    st0.get("boot_count", 0)))
-            seen_e |= set(own_e_lines())
+                                    since.get("boot_count", 0)))
+            seen_e |= set(own_e_lines()) | kept_e
             new_e = sorted(seen_e - e_lines0)
             check("no_own_E_lines", not new_e, " | ".join(new_e)[:400])
         except Bench as e:

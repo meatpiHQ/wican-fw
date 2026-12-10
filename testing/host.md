@@ -10,6 +10,23 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-10 13:28, `.\test.ps1 host autopid`: PASS, 221 tests (none new)**
+(`test-reports/2026-12-10_1328_host_autopid.md`), on the sources with the review's one fix (the
+watch for a J1939 vehicle's VIN asks nobody at a boot that kept the supply). The fix is in the
+look at the J1939 listener, which the host build does not compile: its test is the stage `j1939`,
+leg `a1b` ([j1939.md](j1939.md)), red at 12:54 and green at 13:03 that day.
+
+**2026-12-10 10:19, `.\test.ps1 host autopid`: PASS, 221 tests (1 new)**
+(`test-reports/2026-12-10_1019_host_autopid.md`), GitHub issue #1126: what a boot that takes the
+stored car as the car on the plug still learns. In `test_vehicle.c`,
+`test_veh_j1939_vin_owed_only_to_a_j1939_car_without_one` (`ap_veh_j1939_vin_owed()`): a vehicle
+stored by its listener fingerprint, with no VIN, is owed one; the same vehicle with its VIN is
+not; an EU truck (a J1939 network, but the chip's dialect and the chip's identity), a car and no
+entry are not. The device half is the stage `j1939`, leg `a2` ([j1939.md](j1939.md)): its red run
+of 09:55 the same day is the reproduction (a truck detected by hand with the listener off kept
+its fingerprint key over a restart, because that boot no longer looked and so no longer listened
+for the VIN either).
+
 **2026-12-02 08:03, `.\test.ps1 host obd_chip`: PASS, 86 tests (3 new); 08:09, `host autopid`:
 PASS, 216 tests (1 new)** (`test-reports/2026-12-02_0803_host_obd_chip.md`,
 `2026-12-02_0809_host_autopid.md`). How long a request waits for the chip, and a reply the chip

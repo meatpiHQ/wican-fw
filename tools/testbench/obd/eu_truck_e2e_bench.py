@@ -403,6 +403,11 @@ def leg_x3(found_car):
         if not actor.running():
             why = f"round {n + 1}: the truck actor is gone (the bench's fault, not the device's)"
             break
+        # a restart is enough for a look here: the vehicle the unit
+        # identified last is the truck, which was just forgotten, so the
+        # car made current by hand is not taken as given (the unit looks
+        # whenever its current car is not the one it identified since its
+        # supply came; autopid_vehicle_mark.c)
         dut.restart()
         b0 = dut.boot_count()
         # the device's OWN detection (first contact, once the chip is up,
@@ -615,9 +620,16 @@ def x5_activate(key, what):
 def x5_boot(found_car, cfg, settings):
     """The device as its owner left it in the car: the car the current
     vehicle with `cfg` as its tables, the truck unknown, `settings` staged;
-    restarted on the truck's bus. The truck is put back on the bus while the
-    device boots (nothing of it transmits then). Returns the actor's log
-    mark of the boot."""
+    then on the truck's bus: a restart (the settings are submitted by it, and
+    the truck is put back on the bus while the device boots: nothing of it
+    transmits then) and a power-on. Returns the actor's log mark of the
+    restart, so both boots are judged at the truck.
+
+    The power-on since 2026-12-10 (GitHub issue #1126): the unit looks for
+    the vehicle behind a power-on only. Behind the restart it takes the car
+    as given and polls the car's tables on the truck's bus, which is what
+    these steps are about; the power-on is the boot in which first contact
+    finds the truck (the device as it is pushed into the truck's plug)."""
     # a detection first contact started is left to end (the store is its)
     end = time.time() + 60
     while time.time() < end:
@@ -645,9 +657,13 @@ def x5_boot(found_car, cfg, settings):
         b = dut.boot_count()
         if b is not None and b != b0:
             dut.restarts += 1
-            return mark
+            break
         time.sleep(0.5)
-    raise Bench("the DUT did not come back within 150 s of a restart")
+    else:
+        raise Bench("the DUT did not come back within 150 s of a restart")
+    time.sleep(4)               # that boot's own writes are not cut short
+    dut.power_on("x5: the device on the truck's plug")
+    return mark
 
 
 def x5_first_contact(secs=60):
@@ -898,11 +914,15 @@ def leg_e5(found_sim, found_car):
                  "autopid": {"enabled": False, "dtc_enabled": False, "dtc_allow_clear": False}})
     bench_bus.sim_set(bitrate=found_sim["bitrate"], id_format=found_sim["id_format"], enabled=True)
     bus_kbps[0] = int(found_sim["bitrate"])
-    dut.restart({"autopid": {"enabled": True}})
+    # plugged into the car: a power-on, the boot in which the unit looks for
+    # the vehicle (2026-12-10, GitHub issue #1126). Behind a restart it keeps
+    # the truck it identified, and the car never came back ("the car as the
+    # current vehicle: not within 90 s" is what a restart here ends in)
+    dut.cold_start({"autopid": {"enabled": True}}, "e5: the unit plugged back into the car")
     t0 = time.time()
     e = wait_for("the car as the current vehicle", 90,
                  lambda: (lambda x: x if x.get("key") == found_car else None)(current_car()))
-    run.metric("e5_car_back_s", round(time.time() - t0, 1), "s after the restart")
+    run.metric("e5_car_back_s", round(time.time() - t0, 1), "s after the power-on")
     run.check("e5_car_is_current_again", e.get("key") == found_car, e.get("key"))
     s0 = autopid().get("stats", {})
     time.sleep(6)

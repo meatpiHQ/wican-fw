@@ -39,6 +39,11 @@ Legs:
       bus, says `dialect j1939`, `j1939_listening false`, `bus_kbps 250`,
       stores the truck by the fingerprint of its controllers with the rows
       of the groups heard (the UI stages the listener from this result)
+  a1b behind a1, the listener on in ACTIVE mode (one restart: a boot that
+      kept the supply, the truck stored without its VIN). The unit listens
+      for the VIN and asks nobody: the truck, which sends its VIN on request
+      only in this leg, counts no Request for it in 45 s, and the truck stays
+      stored without its VIN (2026-12-10: a watch that asked was red here)
   a2  the listener on (one restart, as the UI would do): first contact
       finds the stored truck by itself (no detection job), learns its VIN
       from the broadcast; every stored row publishes the truck's value, the
@@ -100,7 +105,7 @@ while i < len(args):
     else:
         DUT_HOST = args[i]; i += 1
 
-ALL_LEGS = ["a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]
+ALL_LEGS = ["a1", "a1b", "a2", "a3", "a4", "a5", "a6", "a7", "a8"]
 VIN = "1WCANJ1939TRUCK01"
 TWIN = 0x11
 THREE_ARG = "110-0-5,3226-4-1,520192-31-126"
@@ -130,10 +135,14 @@ def sim_ack_only(kbps):
     bus_kbps[0] = kbps
 
 
-def start_truck(tag, extra=()):
+def start_truck(tag, extra=(), unasked=True):
+    """`unasked`: the truck sends its on-request groups and its VIN every 2 s
+    by itself, as a truck does whose own controllers ask for them. Without
+    it they come on a Request only."""
     truck.start(tag, ["--pcan", PCAN, "--bitrate", "250", "--vin", VIN,
-                      "--twin", hex(TWIN), "--on-request-period", "2",
-                      "--dtcs", THREE_ARG, "--lamps", "mil=1,awl=1"]
+                      "--twin", hex(TWIN), "--dtcs", THREE_ARG,
+                      "--lamps", "mil=1,awl=1"]
+                + (["--on-request-period", "2"] if unasked else [])
                 + list(extra))
 
 
@@ -387,21 +396,72 @@ def leg_a1():
     truck.stop()
 
 
+def leg_a1b():
+    """Behind a1, J1939 in active mode: a boot that kept the supply with a
+    truck stored without its VIN listens for the VIN and asks nobody.
+
+    The rule of 2026-12-10 (GitHub issue #1126): at a boot that kept the
+    supply the unit sends no request of its own to find out about the car.
+    The watch for a VIN that is still owed went through the same function the
+    detection uses, and that one asks for the VIN (a Request for PGN 65260 to
+    everybody, once per 30 s) when the J1939 mode is `active`: found by
+    review that day, red here on the build before the fix (one Request for
+    PGN FEEC from the unit's address F9 to everybody inside the 45 s, and the
+    VIN learned from its answer). Active mode itself still sends what it
+    always sends: the address claim, and the Requests of ticked rows whose
+    groups come on request."""
+    start_truck("a1b", unasked=False)
+    mark = truck.mark()
+    dut.restart({"can_manager": {"enabled": True, "baud": "250", "silent": False},
+                 "j1939": {"enabled": True, "mode": "active"}})
+    doc = wait_for("the address claimed", 20,
+                   lambda: (lambda j: j if j.get("mode") == "active"
+                            and (j.get("claim") or {}).get("state") == "claimed" else None)(
+                                dut.get("/api/j1939")))
+    run.check("a1b_active_mode_with_an_address", True,
+              json.dumps({"mode": doc.get("mode"), "claim": (doc.get("claim") or {}).get("state")}))
+    wait_for("the watch's own line", 20,
+             lambda: [ln for ln in dut.ring_lines() if "stored without its VIN" in ln])
+    # a watch that asks does so at its first look and 30 s later
+    time.sleep(45)
+    reqs = [e for e in truck.events("TRUCK ", mark) if e.get("ev") == "request"]
+    vin_reqs = [e for e in reqs if e.get("pgn") == f"{J.PGN_VI:04X}"]
+    run.metric("a1b_requests_for_the_vin_in_45_s", len(vin_reqs))
+    run.metric("a1b_requests_of_the_rows_in_45_s", len(reqs) - len(vin_reqs))
+    run.check("a1b_the_unit_asked_nobody_for_the_vin", not vin_reqs,
+              f"{len(vin_reqs)} Request(s) for PGN {J.PGN_VI:04X}: {json.dumps(vin_reqs)[:200]}")
+    e = current_car()
+    run.check("a1b_the_truck_is_still_stored_without_its_vin",
+              e.get("key") == truck_key[0] and e.get("vin") == "" and e.get("dialect") == "j1939",
+              json.dumps({k: e.get(k) for k in ("key", "vin", "dialect")}))
+    st = dut.get("/api/autopid/std_scan")
+    run.check("a1b_no_detection_job", st.get("status") != "running", json.dumps(st)[:160])
+    truck.stop()
+
+
 def leg_a2():
-    """The listener on: first contact by itself, the rows ticked (a detection
-    stores them off), every row live, the chip untouched."""
+    """The listener on: the VIN learned by itself, the rows ticked (a detection
+    stores them off), every row live, the chip untouched.
+
+    Behind a1 this boot kept the supply and the truck is the car the unit
+    identified, so nothing is looked for (2026-12-10, GitHub issue #1126):
+    the one thing still owed is the VIN, which a1's detection with the
+    listener off could not hear, and the unit listens for it (the first
+    firmware of that day did not: red at 09:55, "the truck current with its
+    VIN: not within 60 s"). a2 alone is a unit moved to an unknown truck:
+    main() makes that boot a power-on."""
     start_truck("a2")
     t_restart = dut.restart({"can_manager": {"enabled": True, "baud": "250",
                                              "silent": True},
-                             "j1939": {"enabled": True}})
+                             "j1939": {"enabled": True, "mode": "listen"}})
     code, j = dut.api("/api/j1939")
     run.check("a2_listener_up", code == 200 and j.get("state") == "listening",
               json.dumps(j)[:120])
     tx0 = chip_tx()
     scan_ts0 = dut.get("/api/autopid/std_scan").get("ts")
-    # first contact: the stored truck becomes current without a detection job
-    # (a2 alone: the first contact finds an unknown truck and the detection
-    # job stores it; either way the VIN is learned from the broadcast)
+    # the stored truck stays current without a detection job (a2 alone: the
+    # first contact behind the power-on finds an unknown truck and the
+    # detection job stores it; either way the VIN is learned from the broadcast)
     e = wait_for("the truck current with its VIN", 60,
                  lambda: (lambda c: c if c.get("dialect") == "j1939" and c.get("vin") == VIN else None)(current_car()))
     run.metric("a2_vin_learned_s", round(time.time() - t_restart, 1))
@@ -658,6 +718,9 @@ def main():
     if unknown or not legs:
         print(f"unknown leg(s) {unknown}; legs: {' '.join(ALL_LEGS)}")
         return 2
+    if "a1b" in legs and "a1" not in legs:
+        print("leg a1b needs a1 in front of it (the truck stored without its VIN)")
+        return 2
 
     # ---- as found -----------------------------------------------------------------
     st0 = dut.get("/api/status")
@@ -711,11 +774,15 @@ def main():
                             "dtc_enabled": False, "dtc_allow_clear": False}}))
             time.sleep(8)       # the chip's probes of a new vehicle go first
         else:
-            dut.restart(dict(first_boot, **{
+            # without a1 the store does not know the truck: the unit meets it
+            # as a unit moved from the car to the truck does, behind a
+            # power-on (after a restart it takes the bench car as given)
+            dut.cold_start(dict(first_boot, **{
                 "can_manager": {"enabled": True, "baud": "250", "silent": True},
                 "j1939": {"enabled": True},
                 "autopid": {"enabled": True, "std_protocol": "0", "pause_mode": "requests_only",
-                            "dtc_enabled": False, "dtc_allow_clear": False}}))
+                            "dtc_enabled": False, "dtc_allow_clear": False}}),
+                "the unit moved from the car to a truck the store does not know")
         for leg in legs:
             print(f"--- {leg}", flush=True)
             legs_run.append(leg)
