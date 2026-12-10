@@ -25,6 +25,12 @@ the NEXT boot says about each, in RAM and in flash:
   c9  as found: the report cleared (DELETE /api/restart/report), settings
       untouched, no fault
 
+The starts are judged by what they write to flash, so they are made as a
+customer's unit makes them, with developer mode off: a start with developer
+mode on rewrites the security log's file (12 KB, security_log/README.md
+"Flash writes at a start"). A unit found with it on (the bench unit's
+standing state since 2026-12-08) runs the legs with it off and gets it back.
+
     python crash_note_bench.py localhost:18081 [--no-power-cycle]
 
 `.\\test.ps1 crashnote` opens the tunnel and runs it, then the crash park's
@@ -296,6 +302,22 @@ def crash(run, dut, con, elf, kind, st_version):
     return rec.get("seq")
 
 
+def developer_mode(dut):
+    """True when the unit's developer mode is on."""
+    return dut.settings("fw_update").get("developer_mode") is True
+
+
+def developer_mode_back(dut):
+    """Developer mode on again, with the restart that applies it. What the
+    unit says after it: True, or the reason it could not be asked."""
+    try:
+        wait_boot(dut, None, 120)
+        dut.restart({"fw_update": {"developer_mode": True}})
+        return developer_mode(dut)
+    except pcbench.Bench as e:
+        return str(e)
+
+
 def report_checks(run, dut, st, hist, tag):
     """The stored report as text: the lines a user sends on. Returns it."""
     rep = hist.get("report") or {}
@@ -334,6 +356,7 @@ def main():
     print(f"console {port} held by the bench (an open may reset the DUT once)",
           flush=True)
     rc = 1
+    dev_on = False      # developer mode was found on and is off for the run
     try:
         time.sleep(4)
         wait_boot(dut, None, 120)       # answers, whatever the open did
@@ -356,6 +379,13 @@ def main():
                          os.path.relpath(elf, ROOT) if elf else why):
             return run.verdict()
         u0 = st.get("unexpected_resets")
+        # the starts below are judged by their flash writes: developer mode
+        # off, as on a customer's unit (the module's text says why)
+        dev_on = developer_mode(dut)
+        if dev_on:
+            dut.restart({"fw_update": {"developer_mode": False}})
+            run.check("c0_developer_mode_off_for_the_run",
+                      not developer_mode(dut), "found on")
         # the run the bench found may be seconds old (the console open):
         # its crash must be a first crash like the others
         settle(run, con, "c0")
@@ -501,6 +531,11 @@ def main():
             run.check("c9_no_fault_latched", code == 200
                       and isinstance(faults, dict)
                       and faults.get("faults") == [], str(faults)[:200])
+        if dev_on:
+            now = developer_mode_back(dut)
+            dev_on = False
+            run.check("c9_developer_mode_on_again_as_found", now is True,
+                      str(now))
         rc = run.verdict()
     except pcbench.Bench as e:
         run.check("bench_could_go_on", False, str(e))
@@ -510,6 +545,11 @@ def main():
             unpark(dut, con, a.psu)
         except (AssertionError, OSError, ValueError, SystemExit) as e:
             print(f"the DUT may still be parked (PSU: {e})", flush=True)
+        if dev_on:      # the run broke off with developer mode still off
+            now = developer_mode_back(dut)
+            print("developer mode on again, as found" if now is True else
+                  "DEVELOPER MODE IS STILL OFF ON THE DUT (%s): set "
+                  "fw_update.developer_mode and submit" % now, flush=True)
         con.close()
     return rc
 
