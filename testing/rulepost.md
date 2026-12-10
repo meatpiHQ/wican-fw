@@ -40,10 +40,12 @@ The legs:
   rule fired, no restart.
 - **p3** https, one URL after the other, one message each. The defaults:
   `developers.cloudflare.com` (an ECDSA chain under Google Trust Services,
-  the host of the stage `tlschain`) and `valid-isrgrootx1.letsencrypt.org`
-  (an RSA chain, Let's Encrypt's own test host). Both refuse the POST with
-  405, which is all the leg needs: the handshake went through and the
-  server answered. The check passes when the rule fired or the action
+  the host of the stage `tlschain`) and
+  `valid.rootca1.demo.amazontrust.com` (an RSA chain, Amazon Trust
+  Services' own test host for Amazon Root CA 1; until 2026-12-10 it was
+  `valid-isrgrootx1.letsencrypt.org`, see the record of that day). Both
+  refuse the POST (405 and 403), which is all the leg needs: the handshake
+  went through and the server answered. The check passes when the rule fired or the action
   failed on the HTTP status (`action http.post failed (ESP_FAIL)`), and
   fails on a transport error or a restart.
 - **p4** two https posts 0.3 s apart: the second runs on the other worker
@@ -63,6 +65,23 @@ park.
 
 ## Records
 
+- 2026-12-10 20:17 to 20:33, unit 14c19f457fd9 on the build with the
+  battery alerts and the rules while asleep (elf `a0809c2be73b307d`,
+  uncommitted; the rule engine keeps an action's output state now, the
+  workers and `http.post` awake are the same code). 20:17: **RULE POST
+  FAIL** at one check, the answer of `valid-isrgrootx1.letsencrypt.org`
+  (`action http.post failed (ESP_ERR_HTTP_CONNECT)`), every other check
+  green (`test-reports/2026-12-10_2017_rulepost.md`). The name no longer
+  resolves, from the PC and from the Pi alike (`curl` ends at once with no
+  connection, `getent ahosts` is empty; `valid-isrgrootx2` likewise): the
+  host is gone, the unit did what it must. By hand with `--https-url`:
+  `rsa2048.badssl.com` (RSA) answered after 14 s in one run and not within
+  the client's time in the other, too slow for a default;
+  `valid.rootca1.demo.amazontrust.com` (RSA, 403 in 0.6 s from a PC)
+  passed. It is the default since, and at 20:33 the stage itself: **RULE
+  POST PASS**, 64 s, two planned restarts, the workers 11,920 B, the
+  internal heap's floor 43,892 B. Report
+  `test-reports/2026-12-10_2033_rulepost.md`.
 - 2026-11-16 11:55, the same unit on the image `c7a7c0bf15dbce03` (the fix
   plus the data destinations poster's stack at 32 KB, [abrp.md](abrp.md)):
   **RULE POST PASS**, 82 s, two planned restarts, the workers 11,908 B, the
@@ -114,7 +133,7 @@ park.
   bench unit of today: without `-DeviceId` the preflight says `dut=OFFLINE`
   at another address and the bench ends in `BENCH ERROR: GET /api/status`
   (the first run of 2026-11-16).
-- The two default hosts answer 405 to a POST, so each https post leaves one
+- The two default hosts answer 405 and 403 to a POST, so each https post leaves one
   W line (`event_manager: action http.post failed (ESP_FAIL)`) and counts in
   `stats.action_errors`, not in the rule's `fired`. That is the pass case.
   `ESP_FAIL` is the action's word for a status outside 2xx; a transport

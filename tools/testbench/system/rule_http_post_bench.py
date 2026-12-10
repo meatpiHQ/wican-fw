@@ -56,10 +56,12 @@ PREFIX = "rp_"                      # this bench's rules
 TOPIC = "rulepost"                  # this bench's MQTT topics
 BODY = '{"state":"bump","axes":"${payload}","ts":"${time.iso}"}'
 # an ECDSA chain (Google Trust Services, the cross-signed root of the stage
-# tlschain) and an RSA one (Let's Encrypt's own test host for ISRG Root X1):
-# the two handshakes do different arithmetic on the stack
+# tlschain) and an RSA one (Amazon Trust Services' own test host for Amazon
+# Root CA 1; until 2026-12-10 Let's Encrypt's valid-isrgrootx1.letsencrypt.org,
+# a name that no longer resolves): the two handshakes do different arithmetic
+# on the stack
 HTTPS_URLS = ["https://developers.cloudflare.com/api/webhook/wican-rulepost",
-              "https://valid-isrgrootx1.letsencrypt.org/"]
+              "https://valid.rootca1.demo.amazontrust.com/"]
 
 RECV = ('import http.server\n'
         'class H(http.server.BaseHTTPRequestHandler):\n'
