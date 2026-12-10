@@ -29,6 +29,8 @@ A row of the Automate tables has a bus: the car's OBD protocol (the default), MS
 
 ## Records
 
+**2026-12-11 09:12, `AUTOPID BUS PASS`: 169 checks, 5 planned restarts, 522 s** (`test-reports/2026-12-11_0912_multibus.md`), on the tree with components pull requests 19, 20 and 22 (overkillthemighty) merged, our part on top and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted, every new setting at its default (image 4,531,280 bytes). Automate was on on the bench unit: switched off for the run and put back. A repair of the bench from the night before stands: `repair_lines()` finds the lines of this start by the place where the time stamps of the log ring fall back, and at 04:09 two tasks' lines stood 1 ms out of order (`I (3020)` ahead of `I (3019)`) behind the loader's W line, which it then did not count: one check red of 169, the bench's own. A fall of more than a second is a new start since.
+
 **2026-11-11 14:31 to 14:36, bench DUT 44bd8d73ca79, chip MIC3624 V2.3.24, store 6, image sha256 `fd6ff0cb` (ELF `50bbfd970fa5236f`, the trees of that day), ECU sim v2 v1.00-14: `AUTOPID BUS PASS`, 71 checks, 0 failed, 2 planned restarts (`.\test.ps1 multibus`, 279 s).**
 
 - **Every row answered on its bus**: 800 rpm on the car's protocol, on MS CAN, on CH CAN and on single-wire CAN; over six rounds 18, 12, 6 and 6 answers and no failure.

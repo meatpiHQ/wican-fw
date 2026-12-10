@@ -434,7 +434,10 @@ def repair_lines():
     for i, ln in enumerate(lines):
         m = re.match(r"(?:\x1b\[[0-9;]*m)?[EWIDV] \((\d+)\)", ln)
         if m:
-            if int(m.group(1)) < last:
+            # a start begins near 0. Two tasks' lines can stand a millisecond or two out of
+            # order inside one start (2026-12-11: `I (3020)` ahead of `I (3019)` behind the
+            # loader's line made this leg lose it), so only a fall of more than a second counts
+            if int(m.group(1)) + 1000 < last:
                 start = i
             last = int(m.group(1))
     return [ln.strip() for ln in lines[start:] if FLT_REPAIRED in ln]

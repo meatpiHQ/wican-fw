@@ -31,6 +31,8 @@ A group's state is read from `groups[]` of `GET /api/autopid`, and a row is judg
 
 ## Records
 
+**2026-12-11 08:57, `AUTOPID GROUP DEFAULT PASS`: 47 checks, 97 s** (`test-reports/2026-12-11_0857_groupdefault.md`), on the tree with components pull requests 19, 20 and 22 (overkillthemighty) merged, our part on top and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted, every new setting at its default (image 4,531,280 bytes).
+
 **2026-11-25 12:47 to 12:58, bench DUT 14c19f457fd9, ECU sim v2 v1.00-28.**
 
 - **Red on 6.0.0-beta.15 as published** (`v6.0.0p-beta.15`, ota_1), 12:47: `AUTOPID GROUP DEFAULT FAIL`, 47 checks, 6 failed, all six the issue's: `off_ui` reported on in 27 of 27 samples after the PUT and its row asked (`GrpOffUi` ts_us none to 26861815352), the same after the second PUT (28 of 28), and on in 99 of 99 samples after the restart, its row first read 3.4 s into the boot. `off_doc`, the two groups that are on, the switch and the restore passed: the old parser kept a group off for `"enabled"` and for nothing else.

@@ -349,6 +349,13 @@ def main():
         ok, g, secs = wait_fix(dut, PLACE_A, 40)
         run.check("c1_fix_served_from_the_car", ok, "%s after %.0f s" % (shown(g), secs))
         run.metric("c1_fix_after_the_unit_answered_s", round(time.time() - t_up, 1), "s")
+        # the position's frame and the frame of the optional values are read
+        # by two filters, each in its own window: the fix is served with the
+        # first position, the other values join it when their frame was read
+        ok_opt, g, secs_opt = wait_for(lambda: (near(gps(dut).get("altitude"), ALT, 0.01)
+                                                and gps(dut).get("accuracy") == int(HDOP * 5 + 0.5),
+                                                gps(dut)), 10)
+        run.metric("c1_optional_values_after_the_fix_s", round(secs_opt, 1), "s")
         run.check("c1_altitude_speed_heading",
                   near(g.get("altitude"), ALT, 0.01) and near(g.get("speed"), SPEED / 3.6, 0.01)
                   and near(g.get("heading"), HEADING, 0.01),

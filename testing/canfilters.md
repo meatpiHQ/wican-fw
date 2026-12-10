@@ -109,6 +109,8 @@ row of the unit's own tables decides what the chip is on.
 
 ## Records
 
+**2026-12-11 09:03, `CAN FILTERS PASS`: 65 checks, 4 planned restarts, 145 s** (`test-reports/2026-12-11_0903_canfilters.md`), on the tree with components pull requests 19, 20 and 22 (overkillthemighty) merged, our part on top and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted, every new setting at its default (image 4,531,280 bytes). With `filters_via_can` off, as here, a filter is read in the OBD chip's windows as before; the setting itself is judged by `.\test.ps1 grouprules`.
+
 **2026-12-03 01:50, `.\test.ps1 canfilters -DeviceId 14c19f457fd9`: `CAN
 FILTERS PASS`, 65 checks, four planned restarts, 149 s**, on the
 6.0.0-beta.17 release image (sha256 `6a7c9f0c`), with the bench's 29-bit

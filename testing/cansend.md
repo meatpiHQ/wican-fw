@@ -28,6 +28,8 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The feature:
 
 ## Records
 
+**2026-12-11 08:58, `CAN SEND PASS`: 131 checks, 6 planned restarts, 272 s** (`test-reports/2026-12-11_0858_cansend.md`), on the tree with components pull requests 19, 20 and 22 (overkillthemighty) merged, our part on top and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted, every new setting at its default (image 4,531,280 bytes). can.send is as it was: the two keys pull request 21 added to a request (`listen_ms`, `wait_ms`) were not taken, so the sentence for a key the request does not know lists the same keys as before.
+
 **2026-11-21 01:32 to 01:36, bench DUT 14c19f457fd9, chip MIC3624 V2.3.24, store 6, image sha256 `c02b4ece` (ELF `a8fa1ddf3b40dfb7`, the dirty trees of that day on firmware `6f0c3e4`), ECU sim v2 v1.00-25: `CAN SEND PASS`, 120 checks, 0 failed, 6 planned restarts (`.\test.ps1 cansend`, 265 s). The same at 01:14 on the build before the last wording change (image `bc600e0c`): 120 checks, 0 failed.** Report `test-reports/2026-11-21_0132_cansend.md`.
 
 - **Every frame read on its bus as given.** `obd`: `hs 301 [1] 11`, `hs 18DA00F3 ext [3] DE AD BE`, `hs 343 [8] 01 02 03 04 05 06 07 08`; the same three shapes on `ms`, `ch` and `sw`, each on its interface alone. WiCAN's own controller: `hs 5C1 [2] 0A 0B`, `hs 18FF5C02 ext [0]`, `hs 5C3 [8] 08 07 06 05 04 03 02 01`, `tx_done` +3, `tx_lost` +0.

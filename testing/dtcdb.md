@@ -35,7 +35,11 @@ Limits of the stage, each fixed by reading and said so in the component's README
 
 ## Records
 
-**2026-12-11 02:58, `DTC DB STORE PASS`: 62 checks, 94.1 s, two planned restarts** (`test-reports/2026-12-11_0258_dtcdb.md`), on firmware `dev-v6` 5120264 and components `main` 62c0a24 with pull requests 19, 20 and 22, wican-fw 1117 and our part on top, uncommitted (image 4,522,496 bytes).
+**2026-12-11 08:55, `DTC DB STORE PASS`: 59 checks, 94 s** (`test-reports/2026-12-11_0855_dtcdb.md`), on the image that goes into the commits: pull requests 19, 20 and 22 merged, our part on top, the two parts built from pull request 21, uncommitted (image 4,531,280 bytes).
+
+**2026-12-11 03:52, `DTC DB STORE PASS` again on the tree with all four pull requests: 59 checks, 92.2 s** (`test-reports/2026-12-11_0352_dtcdb.md`): 20 codes 0.37 s from flash and 0.28 s from the card (0.06 s while the answer is kept), the whole-file search 0.58 s and 0.29 s, 9 flash jobs against 2, ten polls 0 jobs, the script loop stopped at 3.2 s, the flash worker's headroom 1,600 B.
+
+**2026-12-11 02:58, `DTC DB STORE PASS`: 59 checks, 94.1 s, two planned restarts** (`test-reports/2026-12-11_0258_dtcdb.md`), on firmware `dev-v6` 5120264 and components `main` 62c0a24 with pull requests 19, 20 and 22, wican-fw 1117 and our part on top, uncommitted (image 4,522,496 bytes).
 
 | What | Pull request 22 as merged (02:35) | With our part (02:58) |
 |---|---|---|
@@ -53,7 +57,7 @@ Limits of the stage, each fixed by reading and said so in the component's README
 
 The store itself: 6.6 s for the 596 KB upload into flash, 1.1 s onto the card. The flash worker's stack headroom 1,520 B or more of 4 KB through both runs, never refused; no task watchdog line; the internal heap's floor 43,988 B; no E line.
 
-**2026-12-11 02:35, the same stage on pull request 22 as merged (before our part): `DTC DB STORE FAIL`, 13 checks red of 61, 372.5 s** (`test-reports/2026-12-11_0235_dtcdb.md`): the left column above. Red: the two lookup times, the two search times, the two words, the flash jobs and the time of the polls, `to=sdcard01` and what it stored, the negative count, the 3 MB file listed and read, the script loop. Green already then: every answer's content, the pages of a prefix search, one name in the other place, the eight places, the other refusals, the two spellings on the card.
+**2026-12-11 02:35, the same stage on pull request 22 as merged (before our part): `DTC DB STORE FAIL`, 13 checks red of 58, 372.5 s** (`test-reports/2026-12-11_0235_dtcdb.md`): the left column above. Red: the two lookup times, the two search times, the two words, the flash jobs and the time of the polls, `to=sdcard01` and what it stored, the negative count, the 3 MB file listed and read, the script loop. Green already then: every answer's content, the pages of a prefix search, one name in the other place, the eight places, the other refusals, the two spellings on the card.
 
 **2026-12-11 02:55, an in-between run: 2 checks red, both the bench's own.** The job counts for a search and for the polls were read once each and came out at 12 against 13 and at 36: other work was passing through the flash worker at that moment. By hand a status call costs no job, a prefix search 2, the whole-file search 8 to 9, a poll of the report 0. The bench takes the least of three rounds since.
 
