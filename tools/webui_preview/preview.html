@@ -3193,7 +3193,8 @@
     "/api/events/values": () => J(["autopid.data", "autopid.", "battery.voltage", "time.iso", "time.epoch", "wifi.ssid", "wifi.connected"]),
     "/api/events/rules": () => J(((S.event_manager && S.event_manager.values.rules) || []).map((r, i) => ({ name: r.name, enabled: r.enabled !== false, undo: !!r.undo, active: false, fired: i === 0 ? 3 : 0, last_fired_age_s: i === 0 ? 120 : -1 }))),
     "/api/autopid/dtc": () => J(dtcDoc()),
-    "/api/autopid/dtc/db": () => J({ dbs: [] }),
+    /* the code databases (a probe's own list: preset `dtcDb`, 2026-12-11) */
+    "/api/autopid/dtc/db": () => J((window.__mockPreset || {}).dtcDb || { dbs: [], max: 8, sd: false }),
     /* DBC files + signals for the CAN Monitor's decode panel (state.dbcs / state.dbcSignals) */
     "/api/autopid/dbc": () => J({ dbcs: state.dbcs || [], max: 4 }),
     "/api/autopid/dbc/signals": (full) => { const q = new URLSearchParams((full || "").split("?")[1] || ""); const db = q.get("db");
@@ -10727,38 +10728,67 @@ PAGES.dtc=async(view,sub)=>{
       d.allow_clear?null:h("p",{class:"help"},"Clearing is locked: enable ",h("b",{},"Allow clearing codes")," on the Settings tab, then Submit (reboot to apply).")));
   }
   async function dbRefresh(){
-    const l=await tryGet("/api/autopid/dtc/db");const dbs=(l&&l.dbs)||[];
+    let l=null,lerr=null;
+    try{l=await api("/api/autopid/dtc/db");}
+    catch(e){lerr=e.status===503?"Storage busy, try again":e.message;if(e.status===503)toast(lerr,"err");}
+    const dbs=(l&&l.dbs)||[];
     const upBtn=h("label",{class:"btn sm"},ic("up"),"Upload database",
       h("input",{type:"file",accept:".csv,.txt,.json,.tsv",style:"display:none",onchange:async e=>{
         const f=e.target.files[0];if(!f)return;
         let name=f.name.replace(/\.[^.]*$/,"").replace(/[^A-Za-z0-9_-]/g,"_").slice(0,24);
         name=await promptModal("Database name",name);if(!name)return;
-        try{const res=await fetch(API+"/api/autopid/dtc/db?name="+encodeURIComponent(name),{method:"POST",body:await f.arrayBuffer()});
+        /* with a card in the slot the file may go there (2026-12-03): nothing of a database stays in RAM either way */
+        const to=l&&l.sd?await new Promise(res=>modal({title:"Where to store \""+name+"\"?",
+          body:"Flash keeps it inside WiCAN. The SD card spares the flash, and a big database fits there more easily.",
+          actions:[{label:"Cancel",fn:()=>res(null)},{label:"Store on the SD card",fn:()=>res("sd")},{label:"Store in flash",kind:"pri",fn:()=>res("flash")}]})):"flash";
+        if(!to){e.target.value="";return;}
+        try{const res=await fetch(API+"/api/autopid/dtc/db?name="+encodeURIComponent(name)+"&to="+to,{method:"POST",body:await f.arrayBuffer()});
           const j=await res.json().catch(()=>null);
           if(!res.ok)throw new Error((j&&j.error)||("HTTP "+res.status));
-          toast(`"${name}": ${j.entries} codes imported (${j.format})`,"ok");dbRefresh();}
-        catch(err){toast("Import failed: "+err.message,"err");}
+          toast(`"${name}": ${j.entries} codes imported (${j.format})`,"ok");dbRefresh();refresh();}
+        /* the list is read again after a failure too (2026-12-11): two of the device's answers say the file IS stored */
+        catch(err){toast("Import failed: "+err.message,"err");dbRefresh();}
         e.target.value="";}}));
     const q=h("input",{placeholder:"search code prefix or description…"});
     const results=h("div",{});
-    let qt=null;
-    q.oninput=()=>{clearTimeout(qt);qt=setTimeout(async()=>{
-      if(!q.value){results.replaceChildren();return;}
-      const r=await tryGet("/api/autopid/dtc/db/search?q="+encodeURIComponent(q.value)+"&limit=20");
-      results.replaceChildren(r&&r.items&&r.items.length?dataTable([
+    /* One search in flight at a time (2026-12-03): each fire is numbered,
+       an answer that is not the latest is dropped, and what was typed in
+       the meantime is sent alone when the running one is back. */
+    let qt=null,seq=0,want="",busy=false;
+    const show=(r,serr)=>results.replaceChildren(serr?h("div",{class:"empty"},serr):r&&r.items&&r.items.length?dataTable([
         {label:"Code",get:x=>h("a",{href:"#",class:"mono",onclick:e=>{e.preventDefault();addCode(x.code);}},x.code)},
         {label:"Description",key:"desc"},{label:"Database",get:x=>h("code",{},x.db)},
       ],r.items):h("div",{class:"empty"},"no matches"),
-        r&&r.total>20?h("p",{class:"help"},r.total+" matches, narrow the search"):null);},300);};
+        r&&r.incomplete?h("p",{class:"help"},"Some files could not be read; results may be incomplete"):null,
+        r&&r.total>20?h("p",{class:"help"},r.total+" matches, narrow the search"):null);
+    const runSearch=async()=>{
+      busy=true;try{
+      while(true){
+        const id=seq,text=want;
+        if(!text){results.replaceChildren();break;}
+        results.replaceChildren(h("div",{class:"empty"},"searching…"));
+        let r=null,serr=null;
+        try{r=await api("/api/autopid/dtc/db/search?q="+encodeURIComponent(text)+"&limit=20");}catch(e){serr=e.status===503?"Storage busy, try again":e.message;}
+        if(id!==seq)continue;
+        show(r,serr);break;
+      }
+      }finally{busy=false;}
+    };
+    q.oninput=()=>{clearTimeout(qt);qt=setTimeout(()=>{seq++;want=q.value;if(!busy)runSearch();},300);};
     dbEl.replaceChildren(sectionTools("DTC databases",[upBtn],
       dbs.length?dataTable([
         {label:"Name",get:d=>h("code",{},d.name)},
-        {label:"Codes",align:"right",get:d=>fmt.num(d.entries)},
+        /* a .db file that is no database (one copied to the card by hand) has no count (2026-12-11) */
+        {label:"Codes",align:"right",get:d=>d.unreadable?"not a database":fmt.num(d.entries)},
         {label:"Size",align:"right",get:d=>fmt.bytes(d.bytes)},
+        {label:"Stored",get:d=>d.where==="sd"?"SD card":"Flash"},
         {label:"",get:d=>h("div",{class:"rowflex",style:"justify-content:flex-end"},
           h("button",{class:"btn sm gh danger",onclick:async()=>{if(!await confirmModal("Delete database \""+d.name+"\"?"))return;
             try{await api("/api/autopid/dtc/db?name="+encodeURIComponent(d.name),{method:"DELETE"});toast("Deleted","ok");dbRefresh();refresh();}catch(e){toast(e.message,"err");}}},ic("trash")))},
-      ],dbs):h("div",{class:"empty"},"No databases: upload a code→description file (CSV, TSV, JSON, or plain text; up to "+(l?l.max:8)+" files). Lower names win lookups (name an override \"0_mycar\")."),
+      ],dbs):lerr?h("div",{class:"empty"},lerr):h("div",{class:"empty"},"No databases: upload a code→description file (CSV, TSV, JSON, or plain text; up to "+(l?l.max:8)+" files"+(l&&l.sd?", in the flash or on the SD card":"")+"). Lower names win lookups (name an override \"0_mycar\")."),
+      l&&l.sd_error?h("p",{class:"help"},"SD card could not be read"):null,
+      l&&l.hidden>0?h("p",{class:"help"},l.hidden+" more databases not shown (limit "+l.max+")"):null,
+      l&&l.too_large>0?h("p",{class:"help"},l.too_large+(l.too_large>1?" files are":" file is")+" too large to be a database (over 2 MB) and left out"):null,
       h("div",{style:"margin-top:12px"},q),results));
   }
   await refresh();await dbRefresh();

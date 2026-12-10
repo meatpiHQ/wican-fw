@@ -577,20 +577,22 @@ uploaded code→description files. Formats auto-detected + normalized at
 upload: CSV/TSV/semicolon (headers, quoted fields), JSON map
 (`{"P0420":"…"}`), JSON array (`[{"code","description"}]` with key
 aliases code/dtc/id + description/desc/text/meaning/title), plain text.
-≤8 databases, ≤1 MB / 20000 entries each; descriptions kept to 95 chars;
+≤8 databases (flash and SD card together), ≤1 MB / 20000 entries each; descriptions kept to 95 chars;
 `P0420-00`-style suffixes truncate to the base code. Lookup priority =
 db name order (name an override db `0_…` to win). The report GET above
 gains `"report":{…,"desc":{"P0420":"…"}}` for every code with a hit.
 Berry: `dtc_desc(code)`. Databases are independent of the
 `dtc_enabled` gate (upload/browse works anytime).
 
+**Since 2026-12-03 (components pull request 22, taken over 2026-12-11):** nothing of a database is kept in RAM. A database is its file, in flash (`/data/autopid/dtc_db/<name>.db`) or on the SD card (`/sd/autopid/dtc_db/<name>.db`), and a lookup, a search and the list read the files when they are asked; the card's databases come and go with the card. The descriptions of the last set of codes asked for are kept for up to 30 s, and a store or a delete through these routes ends that at once: a file changed by another way (the file routes, a backup put back, a card pushed in) may show its old descriptions that long. Measured on the bench with a database of 10,000 codes (610 KB stored): 20 codes in one lookup 0.4 s the first time, a search of the whole file 0.6 s from flash and 0.3 s from the card, a poll of the report with three codes 0.06 s and no storage read (`.\test.ps1 dtcdb`, [testing/dtcdb.md](../testing/dtcdb.md)).
+
 | Route | Method | Behavior |
 |---|---|---|
-| `/api/autopid/dtc/db` | GET | `{"dbs":[{"name","entries","bytes"}],"max":8}` |
-| `/api/autopid/dtc/db?name=<n>` | POST | raw file body (any format above) → sniff/normalize/store/cache → `{"ok","name","entries","format"}`; 400 parse/name/size (`{"error"}` names the first rejected line); 409 slots full |
-| `/api/autopid/dtc/db?name=<n>` | DELETE | remove db; 404 unknown |
-| `/api/autopid/dtc/db/search?q=&db=&offset=&limit=` | GET | the picker: `{"total","items":[{"code","desc","db"}]}`, `q` = code prefix OR description substring (case-insensitive), empty = browse; limit ≤100 |
-| `/api/autopid/dtc/lookup?codes=P0420,P0171` | GET | batch enrich: `{"P0420":"…","P0171":null}` |
+| `/api/autopid/dtc/db` | GET | `{"dbs":[{"name","entries","bytes","where":"flash"\|"sd"}],"max":8,"sd":bool}`: the first 8 files by name of both places, the flash copy first when one name is in both; `sd` = a card is mounted. Optional keys: `"hidden": n` (files beyond the 8, not shown), `"sd_error": true` (the card's folder could not be listed: its databases are left out), `"too_large": n` (`.db` files over 2,040,032 bytes, more than the store ever writes: no databases, not listed and not searched; 2026-12-11). A `.db` file that does not start as a database or cannot be opened has `"unreadable": true` in place of `entries` (2026-12-11). 503 `storage busy, try again` (the flash worker was refused), 500 `storage read error` |
+| `/api/autopid/dtc/db?name=<n>&to=sd\|flash` | POST | raw file body (any format above) → sniff/normalize/store → `{"ok","name","entries","format","where"}`. `to` (2026-12-03) says where: `flash` (the default) or `sd`; a copy of the name in the other place is removed once the new file is in. 400 parse/name/size (`{"error"}` names the first rejected line) and `to=sd\|flash` for any other `to` (a long one too, 2026-12-11); 409 `all 8 database slots in use` (replacing a name does not count) and `no SD card mounted`; 503 `storage busy, try again`, and `storage busy: the database was stored but not checked; reload the list`; 500 `store failed: storage full or busy`, `stored file failed its check`, `SD card read error` (a store on a card that cannot be listed; a store in flash goes on) and, 2026-12-11, `stored, but the copy in flash could not be removed: delete the database and store it again` (or `on the SD card`): the new file is there, and so is the old one. One store at a time: a second one waits |
+| `/api/autopid/dtc/db?name=<n>` | DELETE | remove the name from wherever it is stored (both places when both hold it), also a file the list hides; 400 `bad name`; 404 `no such database`; 503 `storage busy, try again`; 500 `storage read error`, `SD card read error` (the card cannot be listed: nothing is deleted) or `delete failed` |
+| `/api/autopid/dtc/db/search?q=&db=&offset=&limit=` | GET | the picker: `{"total","items":[{"code","desc","db"}]}`, empty `q` = browse; limit ≤100. Since 2026-12-03 a `q` that is a code prefix (`^[PBCU][0-3][0-9A-F]{0,3}$`, any case: `P04`, `b0019`) searches the codes only and reads only the run of matches; any other `q` is a code prefix or a description substring (case-insensitive) and reads the files to their end. `"incomplete": true` when a file could not be read to its end, a line was too long to be one, or the card's folder could not be listed. `q` is decoded since 2026-12-11 (`%20` and `+` are a space: two words found nothing before). 503 `storage busy, try again`, 500 `storage read error` |
+| `/api/autopid/dtc/lookup?codes=P0420,P0171` | GET | batch enrich: `{"P0420":"…","P0171":null}`: up to 32 codes, each key as the caller wrote it, `null` for a code no database has and for text that is no code. All codes in one pass over the files (2026-12-11) |
 
 ### 6e4c. DBC files → filter parameters
 

@@ -976,7 +976,8 @@
     "/api/events/values": () => J(["autopid.data", "autopid.", "battery.voltage", "time.iso", "time.epoch", "wifi.ssid", "wifi.connected"]),
     "/api/events/rules": () => J(((S.event_manager && S.event_manager.values.rules) || []).map((r, i) => ({ name: r.name, enabled: r.enabled !== false, undo: !!r.undo, active: false, fired: i === 0 ? 3 : 0, last_fired_age_s: i === 0 ? 120 : -1 }))),
     "/api/autopid/dtc": () => J(dtcDoc()),
-    "/api/autopid/dtc/db": () => J({ dbs: [] }),
+    /* the code databases (a probe's own list: preset `dtcDb`, 2026-12-11) */
+    "/api/autopid/dtc/db": () => J((window.__mockPreset || {}).dtcDb || { dbs: [], max: 8, sd: false }),
     /* DBC files + signals for the CAN Monitor's decode panel (state.dbcs / state.dbcSignals) */
     "/api/autopid/dbc": () => J({ dbcs: state.dbcs || [], max: 4 }),
     "/api/autopid/dbc/signals": (full) => { const q = new URLSearchParams((full || "").split("?")[1] || ""); const db = q.get("db");
