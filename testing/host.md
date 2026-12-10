@@ -27,6 +27,35 @@ of 09:55 the same day is the reproduction (a truck detected by hand with the lis
 its fingerprint key over a restart, because that boot no longer looked and so no longer listened
 for the VIN either).
 
+**2026-12-10 08:31 to 08:33, `.\test.ps1 host autopid`: PASS, 220 tests (4 new); `host data_logger`:
+PASS, 59 tests (1 new); `host sleep_manager`: PASS, 50 tests**
+(`test-reports/2026-12-10_0831_host_autopid.md`, `2026-12-10_0832_host_data_logger.md`,
+`2026-12-10_0833_host_sleep_manager.md`). GitHub issues #1126, #1127 and #1128; the device halves are
+[contactonce.md](contactonce.md), [sleepclock.md](sleepclock.md) and [logsleep.md](logsleep.md).
+The five tests are of functions the changes add, so there is no red run of them: the red
+records are the stages'.
+
+- `autopid`, `test_vehicle.c` (the car over a restart, issue #1126):
+  `test_veh_power_kept_only_for_the_chips_own_restarts` (`ap_veh_power_kept()`): only the seven
+  reset reasons the chip gives itself with its supply on (a software restart, a panic, the three
+  watchdogs, a deep sleep, a CPU lockup) keep the note of the car; a power-on, a brownout, a
+  power glitch, the reset pin, USB, JTAG, "unknown" and a number no table knows yet do not.
+  `test_veh_mark_names_the_identified_car_only`, `test_veh_mark_checks_itself` and
+  `test_veh_mark_cleared_and_refused` (`ap_veh_mark_set()`, `ap_veh_mark_names()`): the note names
+  the car it was set for and no other; every single flipped bit of it reads as no note (RTC memory
+  behind a power loss is noise); no key, an empty key and a key too long for the store leave no
+  note.
+- `data_logger`, `test_recover.c`,
+  `test_gap_marker_takes_the_next_records_place_and_carries_the_count`
+  (`dl_recover_gap_marker()`): the row that marks dropped records carries the count as its value
+  and the stamps and flags of the record behind the gap, for a record carried over a reset and
+  for one of this boot; its name fits the table's rules.
+- `data_logger`, the intake that closes for a sleep: no host test. It is one flag in front of the
+  ways into the queue, in target code; the stage `logsleep` is its test (no row stamped inside a
+  sleep).
+- `sleep_manager`: no new test (the clock settle is two calls into ESP-IDF, the earlier
+  `sleeping` is an order inside the task); the 50 are the regression.
+
 **2026-12-02 08:03, `.\test.ps1 host obd_chip`: PASS, 86 tests (3 new); 08:09, `host autopid`:
 PASS, 216 tests (1 new)** (`test-reports/2026-12-02_0803_host_obd_chip.md`,
 `2026-12-02_0809_host_autopid.md`). How long a request waits for the chip, and a reply the chip

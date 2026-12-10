@@ -48,7 +48,10 @@ static void on_prepare_sleep(void)
     (void)uds_manager_stop();
     (void)ext_manager_stop();
     (void)can_manager_stop();
-    (void)data_logger_stop();
+    /* 2026-12-10 (Ali): nothing is logged while the unit sleeps. The intake
+       closes here, what was queued before is written, and the rows a rule
+       would write between two naps are not taken (issue #1128) */
+    (void)data_logger_stop_for_sleep();
     /* says "offline" on the status topic and waits for the broker's word
        (2 s at most) before it disconnects: it needs the uplink, so it
        stays ahead of the tunnel and the radios (GitHub issue 1111) */

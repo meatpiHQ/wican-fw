@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'contactonce', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'tlsout', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hatls', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'sleepclock', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'contactonce', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'tlsout', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hatls', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logburst', 'logsleep', 'sleepclock', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'destnets', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05; build.ps1 -Idf has the same table)
@@ -576,7 +576,7 @@ function Invoke-BenchCheck {
     if ($b.TwinActive.Count -gt 0) { $apTxt += " + TWIN $($b.TwinActive -join '/')" }
     Write-Host "bench: serial=$serialTxt  pi=$($b.PiOk)  dut=$dutTxt  broker=$($b.Broker)  ncm=$($b.UsbNcm)  ap=$apTxt" -ForegroundColor Cyan
     Write-Host "bench: $wiring; ecu_sim=$simTxt (console $ecuTxt)  supply=$supplyTxt" -ForegroundColor Cyan
-    if (-not $b.Supply -and $What -in @('sleep', 'sleepmatrix', 'mqttstatus', 'sleepapi', 'hasleep', 'crashnote', 'logclock', 'sleeptrig', 'release', 'usbdetach', 'habackfill', 'attpstore', 'contactonce')) {
+    if (-not $b.Supply -and $What -in @('sleep', 'sleepmatrix', 'mqttstatus', 'sleepapi', 'hasleep', 'crashnote', 'logclock', 'sleeptrig', 'release', 'usbdetach', 'habackfill', 'attpstore', 'logsleep', 'contactonce')) {
         Write-Host "bench: WARNING the DUT's supply (ECU sim v2 /api/power) did not answer: this stage moves or reads it" -ForegroundColor Yellow
     }
     # a warning for what needs a look: resets added since the last look, a
@@ -1244,6 +1244,7 @@ function Show-Inventory {
     Write-Host '  sdformat   - the SD card format from the API (2026-10-25): the slot as found, an unreadable card named by what it holds with a quiet log (W line, no E line), the refusals (no phrase, a wrong phrase, a mounted card), the format behind the phrase and the mount after it with a file round trip, the boot after, then the real page in Chrome; the format legs need a card WiCAN cannot read in the slot and the switch -SdFormat (it erases the card), PARTIAL otherwise (0 to 1 planned restart, ~3 min)'
     Write-Host '  obdfw      - the OBD chip firmware update (issue #1023, 2026-10-28; no forced rewrite since 2026-11-01): the packaged image and the current list on /api/obd_chip, the console command, force refused (400, the console), a POST on a chip at the packaged version = nothing to do, the same image and an older image from a file = nothing to do, the .22 image uploaded as V2.3.99.txt written (the version is the file name: the chip on .22, fw.outdated), a restart whose start-up update leaves the .22 chip alone, the packaged update lifting it (3557 records, the fresh bring-up, the version), a file stream cut by a restart recovered by the next boot (the chip answers at 115200 in download mode), and a sleep test typed mid-stream that waits for the update (3 planned restarts + 1 sleep/wake, ~8 min; -SkipSleep drops the sleep leg)'
     Write-Host '  logburst   - the data logger under a burst of CAN frames right after a restart (2026-12-03): 8 rounds of a planned restart and three bursts of 20000 frames from the console (`logger frametest`); every burst is queued, the unit stays on its boot, nothing is dropped, and the round''s files hold all 60000 frames once and in the order they were queued (6.0.0-beta.15 to beta.17 restarted in about half of such boots: a cache line written to the PSRAM chip while the other core used it). No car, no simulator, no PCAN. Ten planned restarts; the settings and the files go back. Prints LOG BURST PASS, ~4 min. Needs the DUT on the bench AP through rpi001 and an SD card in the slot'
+    Write-Host '  logsleep   - the data logger and a sleep (issue #1128, 2026-12-10): the unit does not log while it sleeps. Rules write 14 rows a second and fire between the naps of a sleep too; a sleep by request and one by voltage: the row a rule writes at sleeping is on the card with every row before it when the unit goes down, NO row is stamped inside the sleep (not the one of wake_pending either), nothing is dropped, no marker, and the rows go on after the wake; with the queue of 2048 rows full awake (filled behind the logger''s gate) a restart comes back with the count of the boot before on /api/logger (dropped_last_boot) and in the log, and the file holds ONE row logger.dropped with the number of rows missing in front of the first row kept, as large as the hole is long (needs: the ECU sim v2 supply, an SD card in the slot; five planned restarts, two of them wakes; the settings, the files and the supply back as found; prints LOG SLEEP GAP PASS; ~13 min; -DriveArgs ''--only L2,L3'' picks legs)'
     Write-Host '  sleepclock - the system clock across the first nap of a boot (issue #1127, 2026-12-10): the wall clock against the uptime, read before a sleep by request and again inside it (the wake''s restart record), has not moved, and the step the boot after the wake takes from the RTC chip is the chip''s own lag, back (the oscillator''s error would be a step forward); the stage begins with a sleep of its own, so that the boot under test starts as a wake does (a warm restart has next to no error to show), then the unit is awake for 10 minutes (the error that was there grew with the uptime: 5.3 s after 8 minutes); no setting changes, two planned restarts (two wakes); prints SLEEP CLOCK PASS; about 13 min; -DriveArgs ''--min-uptime 900'''
     Write-Host '  logdbfile  - the data logger and a database file that is not its own (2026-12-03, the EN 18031 list''s item G2): the logger''s own file is gone on in (200 frames, the writer parked and started, 200 more, the same file holds the 400), and four files uploaded as the newest of the CAN stream are set aside as <name>.corrupt, byte for byte as they came, with the fault logger_file_corrupt, the 200 frames in a file of the logger''s own and no row written by the file''s own SQL: one with a trigger, one whose trigger calls an SQL function of the SQLite port, one with a view in a table''s place, one that asks for the write-ahead log; the rows of the first two are copied into a file of the old name (up to 6.0.0-beta.17 the trigger ran with every frame, the function was callable, and the view stopped the stream). Last, a file written by 6.0.0-beta.17 (a fixture) is gone on in: the guard on the schema''s wording. No car, no simulator, no PCAN. Two planned restarts; the settings, the files and the fault go back. Prints LOG DBFILE PASS, ~3 min. Needs the DUT on the bench AP through rpi001, an SD card in the slot and a valid clock on the unit'
     Write-Host '  chipprompt - the OBD chip firmware prompt of Quick Setup''s vehicle step (2026-11-08): the chip put on V2.3.22 (the image under a higher file name), the step in Chrome through the bench''s own tunnel: the popup with both versions and one button, Detect disabled, Update and continue, the progress popup with the records written while the API sees the stream, Done, the chip on the packaged version; then the closed-popup banner leg with Update now (two chip writes, ~4 min; node + Playwright + Chrome on this PC)'
@@ -3410,6 +3411,39 @@ try {
                     $out = & $py -u "$repo\tools\testbench\system\log_burst_bench.py" '--dut' 'localhost:18081' 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'log_burst' $out
                     if (-not ($out | Select-String -Quiet 'LOG BURST PASS')) { throw 'no LOG BURST PASS (the DUT on the bench AP? an SD card in the slot?)' }
+                } finally {
+                    if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                }
+            }
+        }
+        'logsleep' {
+            # The data logger and a sleep (issue #1128, 2026-12-10): the unit
+            # does not log while it sleeps. Rules write 14 rows a second, and
+            # they fire between the naps of a sleep too. A sleep by request
+            # and one by voltage: the sleep entry closes the logger's intake
+            # and the stop writes what was queued, so the row a rule writes
+            # at `sleeping` and every row before it are on the card when the
+            # unit goes down, no row is stamped inside the sleep, and the
+            # rows go on after the wake. With the queue of 2048 rows full
+            # awake (filled behind the logger's gate) a restart comes back
+            # with the count of the boot before on /api/logger and in the
+            # log, and the file holds one marker row with the number of rows
+            # missing in front of the first row kept. No car, no PCAN; the
+            # supply moves in the voltage leg. Five planned restarts (two of
+            # them wakes); the settings, the files and the supply go back.
+            # -DriveArgs carries the bench's own arguments (--only L2,L3,
+            # --keep <folder>).
+            Invoke-Stage 'Log sleep gap' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    $benchArgs = @('--dut', 'localhost:18081')
+                    if ($DriveArgs) { $benchArgs += ($DriveArgs -split '\s+' | Where-Object { $_ }) }
+                    $out = & $py -u "$repo\tools\testbench\system\log_sleep_gap_bench.py" @benchArgs 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    Save-StageLog 'log_sleep_gap' $out
+                    if (-not ($out | Select-String -Quiet '^LOG SLEEP GAP (PARTIAL )?PASS')) { throw 'no LOG SLEEP GAP PASS (the DUT on the bench AP? an SD card in the slot? the ECU sim v2 supply answering? testing/logsleep.md)' }
                 } finally {
                     if (-not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
