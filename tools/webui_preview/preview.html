@@ -868,6 +868,7 @@
    "enabled": true,
    "channel": "stable",
    "check_interval_h": 24,
+   "base_url": "https://raw.githubusercontent.com/meatpiHQ/meatpi-devices/main/",
    "cert_set": "",
    "cli": true,
    "developer_mode": false
@@ -889,6 +890,9 @@
      "type": "integer",
      "minimum": 1,
      "maximum": 168
+    },
+    "base_url": {
+     "type": "string"
     },
     "cert_set": {
      "type": "string"
@@ -1645,7 +1649,8 @@
   "values": {
    "gps": true,
    "console": false,
-   "cli": true
+   "cli": true,
+   "gps_sources": "usb,link,car"
   },
   "schema": {
    "properties": {
@@ -1657,6 +1662,9 @@
     },
     "cli": {
      "type": "boolean"
+    },
+    "gps_sources": {
+     "type": "string"
     }
    }
   }
@@ -2261,6 +2269,8 @@
   /* the "gps_off" USB scene is a receiver ignored because the USB GPS receiver switch
      is off (usb_acm_cli v2, issue #978: `gps` default true, `console` default false) */
   if ((window.__mockPreset || {}).usb === "gps_off") ov("usb_acm_cli", { gps: false });
+  /* a probe's order of the GPS sources (usb_acm_cli.gps_sources, 2026-12-11) */
+  if ((window.__mockPreset || {}).gpsSources !== undefined) ov("usb_acm_cli", { gps_sources: window.__mockPreset.gpsSources });
   /* the carrier settings the wizard relays to the dongle (Quick Setup's USB step) */
   ov("espnetlink", { apn: "", apn_user: "", apn_password: "" });
   ov("event_manager", {
@@ -2311,8 +2321,10 @@
      "espnetlink_home" (paired, WiCAN on the home WiFi: the dongle standing by),
      "eth" (an ASIX adapter with an address), "eth_nolink" (the adapter, no cable),
      "gps" (a u-blox receiver read by the console, with a fix), "gps_nofix" (the
-     receiver identified, the console off: read after the restart), "unknown" (a
-     memory stick). `device` on /api/usb is the enumerated device whatever its class
+     receiver identified, the console off: read after the restart), "gps_car" (the
+     receiver read, the fix served is the car's own: `car` before `usb` in
+     gps_sources), "car" (nothing on the connector, the car's fix), "unknown" (a
+     memory stick). A valid /api/gps names its source since 2026-12-02. `device` on /api/usb is the enumerated device whatever its class
      (the shape the GPS part needs from the firmware) */
   const usbScene = () => {
     const k = state.usb;
@@ -2330,7 +2342,9 @@
        them before its restart) */
     const health = { valid: true, lte_connected: true, attached: true, rssi_dbm: -67, operator: "ALDI Mobile", network_type: "eMTC", ip: "10.86.12.44", sim: "ready", stage: "connected", gps_fix: false, usb_data: true, age_s: 2 };
     const paired = { ...nl0, ...fw, paired: true, ssid: "ESPNetLink_894A5D", usb: { attached: false, pair_state: "done", cuts: 1, vbus_cycles: 0, errors: 0 } };
-    const fix = { valid: true, latitude: -25.344400, longitude: 131.036900, accuracy: 4, altitude: 88.8, speed: 0.3, heading: 270.5, satellites: 9, age_ms: 800 };
+    /* the car's own fix (car_gps): no satellites, the accuracy from its dilution of precision */
+    const carFix = { valid: true, source: "car", latitude: 48.858370, longitude: 2.294481, accuracy: 6, altitude: 35, speed: 15.83, heading: 123.4, satellites: 0, age_ms: 700 };
+    const fix = { valid: true, source: "usb", latitude: -25.344400, longitude: 131.036900, accuracy: 4, altitude: 88.8, speed: 0.3, heading: 270.5, satellites: 9, age_ms: 800 };
     const nofix = { valid: false };
     const ublox = { vid: "1546", pid: "01a7", class: "cdc", product: "u-blox 7 - GPS/GNSS Receiver" };
     /* /api/usb/acm since 2026-10-07: `reading` (the console enabled and its RX task on the
@@ -2383,6 +2397,8 @@
       case "eth_nolink": return { usb: { ...usb0, device_present: true, driver: "asix", attaches: 1, device: { vid: "0b95", pid: "772b", class: "vendor", product: "AX88772B" } }, nl: nl0, acm: off, gps: nofix };
       case "gps": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 412, gps: true, console: false }, gps: fix };
       /* the receiver read by default (issue #978), no fix yet */
+      case "gps_car": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 412, gps: true, console: false }, gps: carFix };
+      case "car": return { usb: usb0, nl: nl0, acm: off, gps: carFix };
       case "gps_nofix": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 23, gps: true, console: false }, gps: nofix };
       /* the receiver bound but ignored: the USB GPS receiver switch is off */
       case "gps_off": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: false, mode: "console", nmea_sentences: 0, gps: false, console: false }, gps: nofix };
@@ -6196,7 +6212,7 @@ const LABELS={
   sntp:"Sync time from the internet (SNTP)",ntp_server:"NTP server",ntp_server2:"Backup NTP server",sync_interval_h:"Sync interval (h)",
   poll_s:"Poll interval (s)",hold_s:"Hold to reset (s)",auth_enabled:"Require a password",
   "http_server_manager.https":"HTTPS","http_server_manager.plain_http":"Plain http from the home network",
-  uart:"UART console","usb_acm_cli.gps":"USB GPS receiver","usb_acm_cli.console":"ESPNetLink console over USB",
+  uart:"UART console","usb_acm_cli.gps":"USB GPS receiver","usb_acm_cli.gps_sources":"GPS sources, in order","usb_acm_cli.console":"ESPNetLink console over USB",
   /* config_backup (issue #979, 2026-10-11) */
   "config_backup.auto_copy":"Keep the copies up to date",
 };
@@ -6212,6 +6228,7 @@ const HELP={
   "fw_update.developer_mode":"Accept a firmware file that MeatPi did not sign in Manual update below. For a firmware you built yourself. Updates from the release list are always checked, and a factory reset switches this off.",
   /* usb_acm_cli v2 (issue #978, 2026-10-11): a receiver is read by default; the console switch is the dongle's */
   "usb_acm_cli.gps":"Reads a GPS receiver plugged into the USB connector (NMEA, a u-blox for one): position, speed, heading and altitude join the vehicle data, Home Assistant and the dashboard. On by default: a receiver is read the moment it is plugged in. Off: a receiver on the connector is ignored.",
+  "usb_acm_cli.gps_sources":"Which GPS WiCAN uses for its position (for Home Assistant, the GPS values and the GPX track): the first source in this list that has a fix right now. Move a source up to prefer it; untick it to never use it. Default order: USB, ESPNetLink, car. Applies after a restart.",
   "usb_acm_cli.console":"Lets WiCAN talk to the dongle's own console over the cable: the Dongle console tab, the acm console command, the acm bridge endpoint and a GPS poll of the dongle every 5 s in USB Ethernet mode. A USB GPS receiver does not need this.",
   "config_backup.auto_copy":"After every change (a settings submit, a vehicle or parameter edit, a script, the dashboard, a certificate) the copies on the device are refreshed, part by part: a few seconds after a change the device sees, within two minutes otherwise. Nothing is written when nothing changed. Off: Refresh the copies now is the only way.",
   "script_engine.enabled":"Lets scripts run: from the Scripts page, from rules (script.run) and the console. Restart to apply.",
@@ -6523,6 +6540,32 @@ async function settingsForm(component,keys,opts={}){
     if(!props[k]||props[k].type==="array"||!r.load)return;
     r.load(values[k]);});
   return rows;
+}
+/* usb_acm_cli's gps_sources (2026-12-02): which GPS GET /api/gps serves, in order.
+   One row a source: a checkbox (off = never used) and up / down for the order.
+   Writes the list into the SHARED values object and stages it, as the form does. */
+const GPS_SRC={usb:"USB connector (a GPS receiver, or the ESPNetLink over its cable)",
+  link:"ESPNetLink over the network",car:"The car's own GPS (from its vehicle profile)"};
+function gpsSourcesRow(component,values){
+  const parse=t=>String(t==null?"usb,link,car":t).split(",").map(x=>x.trim()).filter(x=>GPS_SRC[x]);
+  let on=parse(values.gps_sources);
+  let all=[...on,...Object.keys(GPS_SRC).filter(k=>!on.includes(k))];
+  const box=h("div",{style:"display:flex;flex-direction:column;gap:4px"});
+  const save=()=>{values.gps_sources=all.filter(k=>on.includes(k)).join(",");store.stage(component,values);draw();};
+  const move=(i,d)=>{const j=i+d;if(j<0||j>=all.length)return;[all[i],all[j]]=[all[j],all[i]];save();};
+  function draw(){
+    box.replaceChildren(...all.map((k,i)=>h("div",{class:"rowflex",style:"gap:6px;align-items:center"},
+      h("input",{type:"checkbox",checked:on.includes(k),title:"Use this source",
+        onchange:e=>{on=e.target.checked?[...on,k]:on.filter(x=>x!==k);save();}}),
+      h("span",{style:"flex:1;"+(on.includes(k)?"":"opacity:.55")},(on.includes(k)?(all.filter(x=>on.includes(x)).indexOf(k)+1)+". ":"")+GPS_SRC[k]),
+      h("button",{class:"btn sm gh",type:"button",title:"Higher priority",disabled:i===0,onclick:()=>move(i,-1)},ic("up")),
+      h("button",{class:"btn sm gh",type:"button",title:"Lower priority",disabled:i===all.length-1,onclick:()=>move(i,1)},ic("down")))));
+  }
+  draw();
+  const r=h("div",{class:"frow"},h("label",{},"GPS sources, in order"),h("div",{class:"ctl"},box,
+    h("p",{class:"help",style:"margin:6px 0 0"},HELP["usb_acm_cli.gps_sources"])));
+  r.dataset.key="gps_sources";
+  return r;
 }
 /* Swap a settingsForm cert_set text input for a dropdown of
    cert_manager sets ("" = built-in CA bundle). MUST share the form's
@@ -9968,9 +10011,18 @@ PAGES.advanced=async(view)=>{
 };
 
 /* the Status page's GPS row (issue #978, 2026-10-11): only while a fix exists or a USB
-   receiver is being read; null = no row (kv() drops it). The source is named. */
+   receiver is being read; null = no row (kv() drops it). The source is named: the one
+   /api/gps says it serves (`source`, 2026-12-02; the car's own GPS can be it since then),
+   and for an answer without that key what is on the connector. A car counts no
+   satellites, and has an accuracy only when it sends its dilution of precision. */
+function gpsSrcName(g,acm){
+  if(g&&g.source==="car")return "Car's own GPS";
+  if(g&&g.source==="link")return "ESPNetLink";
+  return acm&&acm.mode==="nmea"?"USB receiver":"ESPNetLink";
+}
 function gpsRow(g,acm){
-  if(g&&g.valid)return ["GPS",g.satellites+" satellites · ±"+(g.accuracy||0)+" m · "+(acm&&acm.mode==="nmea"?"USB receiver":"ESPNetLink")];
+  const car=!!g&&g.source==="car";
+  if(g&&g.valid)return ["GPS",[car?null:g.satellites+" satellites",car&&!g.accuracy?null:"±"+(g.accuracy||0)+" m",gpsSrcName(g,acm)].filter(Boolean).join(" · ")];
   if(acm&&acm.mode==="nmea"&&acm.gps!==false)return ["GPS","Receiver found, no fix yet"];
   return null;
 }
@@ -10167,7 +10219,7 @@ PAGES.usb=async(view,sub)=>{
         ["LTE stage",(d.stage||"-")+(d.ip?" · "+d.ip:"")+(d.age_s>30?" · read "+(d.age_s<120?d.age_s+" s":Math.round(d.age_s/60)+" min")+" ago":"")]]:[]),
       ...(e.apn||e.carrier_synced===false?[["APN",e.carrier_synced===false?chip((e.apn||"carrier settings")+": not on the dongle"+(e.carrier_note?" ("+e.carrier_note+")":""),"warn"):e.apn+" (on the dongle)"]]:[]),
       ["GPS (dongle)",d.valid?(d.gps_fix?chip("fix","ok"):chip("no fix","")):"-"],
-      ["GPS (cached fix)",g.valid?(g.satellites+" sats · "+(g.age_ms/1000).toFixed(1)+" s old"):"-"],
+      ["GPS (cached fix)",g.valid?((g.source==="car"?"car's own GPS":g.satellites+" sats")+" · "+(g.age_ms/1000).toFixed(1)+" s old"):"-"],
       ["Counters","cuts "+((e.usb||{}).cuts??0)+" · VBUS cycles "+((e.usb||{}).vbus_cycles??0)+" · errors "+((e.usb||{}).errors??0)+" · polls "+(e.polls??0)+" / failed "+(e.failures??0)]];
     nlKv.replaceChildren(...notes,kv(nlRows));
   }
@@ -10234,7 +10286,9 @@ PAGES.usb=async(view,sub)=>{
        gps_* params: this card just mirrors the firmware GPS cache. */
     gpsKv.replaceChildren(kv([
       ["Fix",chip(g.valid?"Fix":"No fix",g.valid?"ok":"")],
-      ["Satellites",g.valid?(g.satellites??"-"):"-"],
+      /* whose fix it is, when the answer says (2026-12-02): the car counts no satellites */
+      g.valid&&g.source?["Source",gpsSrcName(g,null)]:null,
+      ["Satellites",g.valid&&g.source!=="car"?(g.satellites??"-"):"-"],
       ["Location",g.valid?(g.latitude.toFixed(6)+", "+g.longitude.toFixed(6)):"-"],
       ["Speed",g.valid?(g.speed*3.6).toFixed(1)+" km/h":"-"],
       ["Heading",g.valid?(g.heading??0).toFixed(0)+"°":"-"],
@@ -10284,14 +10338,19 @@ PAGES.usb=async(view,sub)=>{
   function renderRx(u,acm,g){
     const dev=u.device||{};const name=(dev.product||"USB serial device")+(dev.vid?" ("+dev.vid+":"+dev.pid+")":"");
     const on=acm.gps!==false;
+    /* the fix /api/gps serves is this receiver's only when the answer says so (`source`,
+       2026-12-02): with the car or the ESPNetLink before the connector in the GPS
+       sources it is theirs, and their place is not shown as the receiver's */
+    const other=!!(on&&g&&g.valid&&g.source&&g.source!=="usb");
     const rows=[["Receiver",name]];
     if(!on)rows.push(["Reading",chip("Off","")]);
     else{rows.push(["Reading",acm.mode==="nmea"?"NMEA, "+(acm.nmea_sentences||0)+" sentences since it was plugged in":"waiting for the first sentence"]);
-      rows.push(["Fix",g&&g.valid?chip("Fix","ok"):chip("No fix yet","warn")]);}
-    if(g&&g.valid)rows.push(["Satellites",String(g.satellites??"-")],["Location",g.latitude.toFixed(6)+", "+g.longitude.toFixed(6)],["Speed",(g.speed*3.6).toFixed(1)+" km/h"],
+      rows.push(["Fix",other?chip("Another source is in use",""):g&&g.valid?chip("Fix","ok"):chip("No fix yet","warn")]);}
+    if(g&&g.valid&&!other)rows.push(["Satellites",String(g.satellites??"-")],["Location",g.latitude.toFixed(6)+", "+g.longitude.toFixed(6)],["Speed",(g.speed*3.6).toFixed(1)+" km/h"],
       ["Heading",(g.heading??0).toFixed(0)+"°"],["Altitude",(g.altitude??0).toFixed(0)+" m"],["Accuracy",g.accuracy?"±"+g.accuracy+" m":"-"],["Age",(g.age_ms/1000).toFixed(1)+" s"]);
     gpsKvRx.replaceChildren(kv(rows));
     gpsNoteRx.replaceChildren(!on?note("",["The receiver is ignored: USB GPS receiver is switched off under ",h("a",{href:"#/usb/settings"},"USB > Settings"),". Turn it on there; it applies with Submit Changes and a restart."])
+      :other?note("",["WiCAN's position comes from another source now: ",h("b",{},gpsSrcName(g,acm)),". It stands before the USB connector in the GPS sources order under ",h("a",{href:"#/usb/settings"},"USB > Settings"),"."])
       :!(g&&g.valid)?note("","Waiting for a fix. The receiver needs a view of the sky: a cold start takes up to a minute outdoors, longer behind glass. The position, speed, heading and altitude join the vehicle data the moment it has one.")
       :note("",["Published with the vehicle data as ",h("code",{},"gps_latitude"),", ",h("code",{},"gps_longitude"),", ",h("code",{},"gps_altitude"),", ",h("code",{},"gps_speed"),", ",h("code",{},"gps_heading")," and ",h("code",{},"gps_satellites"),": Home Assistant (its device tracker too), the MQTT and HTTP destinations, the dashboard and the logger get it with nothing to set up."]));
   }
@@ -10330,7 +10389,9 @@ PAGES.usb=async(view,sub)=>{
     delete acmVals.degraded;delete acmVals.pending_reboot;
     if(acmSchema&&acmSchema.properties&&acmSchema.properties.gps){
       const gpsRows=await settingsForm("usb_acm_cli",["gps"],{values:acmVals,schema:acmSchema,visible:false});
-      const c=card("USB GPS receiver","navigation",...gpsRows);c.id="usb-gps-settings-card";
+      /* the order of the GPS sources beside it (2026-12-02), when the build has it */
+      if(acmSchema.properties.gps_sources)gpsRows.push(gpsSourcesRow("usb_acm_cli",acmVals));
+      const c=card("GPS","navigation",...gpsRows);c.id="usb-gps-settings-card";
       paneSettings.append(c);}
   }catch{/* usb_acm_cli absent in this build */}
   let nlTimer=null;

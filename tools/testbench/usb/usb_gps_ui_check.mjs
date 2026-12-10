@@ -1,7 +1,7 @@
 /* The USB GPS receiver on the REAL device's page (issue #978, 2026-10-11):
    Chrome over the tunnel. USB > Status must show the GPS receiver card for the
    receiver on the connector (reading, or the fix), the connector card's USB
-   serial row, no LTE & GPS card; USB > Settings the USB GPS receiver switch (on);
+   serial row, no LTE & GPS card; USB > Settings the GPS card with the USB GPS receiver switch (on);
    the Dongle console tab the console switch named for the dongle; the Status
    page's System card the GPS row. Saves screenshots next to the run's log.
    Prints `USB GPS UI PASS`.
@@ -64,11 +64,12 @@ await shot("1_usb_status", "GPS receiver");
 await shot("1b_usb_status_page");
 
 await page.evaluate(() => { location.hash = "#/usb/settings"; }); await sleep(2500);
-const s = await rows("^USB GPS receiver$");
+/* the card is "GPS" since 2026-12-02 (components pull request 20): the receiver's switch and the order of the GPS sources */
+const s = await rows("^GPS$");
 const swOn = await page.evaluate(() => { const i = document.querySelector('#usb-gps-settings-card .frow[data-key="gps"] input[type=checkbox]'); return i ? i.checked : null; });
-check("USB > Settings: the USB GPS receiver card with its switch", !!s && swOn !== null, s && s.__text.slice(0, 100));
+check("USB > Settings: the GPS card with the USB GPS receiver switch", !!s && swOn !== null, s && s.__text.slice(0, 100));
 check("the switch reads what the device applied", swOn === (acm ? acm.gps !== false : true), String(swOn));
-await shot("2_usb_settings", "USB GPS receiver");
+await shot("2_usb_settings", "GPS");
 
 await page.evaluate(() => { location.hash = "#/usb/console"; }); await sleep(2500);
 const cc = await rows("ESPNetLink Console");

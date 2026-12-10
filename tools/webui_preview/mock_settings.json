@@ -864,6 +864,7 @@
    "enabled": true,
    "channel": "stable",
    "check_interval_h": 24,
+   "base_url": "https://raw.githubusercontent.com/meatpiHQ/meatpi-devices/main/",
    "cert_set": "",
    "cli": true,
    "developer_mode": false
@@ -885,6 +886,9 @@
      "type": "integer",
      "minimum": 1,
      "maximum": 168
+    },
+    "base_url": {
+     "type": "string"
     },
     "cert_set": {
      "type": "string"
@@ -1641,7 +1645,8 @@
   "values": {
    "gps": true,
    "console": false,
-   "cli": true
+   "cli": true,
+   "gps_sources": "usb,link,car"
   },
   "schema": {
    "properties": {
@@ -1653,6 +1658,9 @@
     },
     "cli": {
      "type": "boolean"
+    },
+    "gps_sources": {
+     "type": "string"
     }
    }
   }

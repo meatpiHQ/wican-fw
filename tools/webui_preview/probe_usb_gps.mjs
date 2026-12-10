@@ -75,6 +75,54 @@ function boot(hash, preset) {
     check("unticking stages the component's whole document: gps false, console kept", !!staged && staged.gps === false && staged.console === false, JSON.stringify(staged));
     check("the header's Submit lights", /Submit Changes \(1\)/.test((p.$("#submitbtn") || {}).textContent || ""), (p.$("#submitbtn") || {}).textContent);
   }
+  { /* the order of the GPS sources (components pull request 20; 2026-12-11) */
+    const p = boot("#/usb/settings", { usb: "gps_nofix" });
+    await sleep(1500);
+    const src = (b) => b.$$('#usb-gps-settings-card .frow[data-key="gps_sources"] .rowflex').map((r) => ({
+      text: r.querySelector("span").textContent, on: r.querySelector("input[type=checkbox]").checked }));
+    const stagedList = () => { const d = p.w.eval("store").pending.get("usb_acm_cli"); return d ? d.gps_sources : null; };
+    let r = src(p);
+    check("the GPS card lists the three sources in the default order, ticked and numbered",
+      r.length === 3 && /^1\. USB connector/.test(r[0].text) && /^2\. ESPNetLink over the network/.test(r[1].text) && /^3\. The car's own GPS/.test(r[2].text) && r.every((x) => x.on),
+      JSON.stringify(r.map((x) => x.text.slice(0, 24))));
+    check("nothing is staged before a change", stagedList() === null);
+    p.$$('#usb-gps-settings-card .frow[data-key="gps_sources"] .rowflex')[2].querySelector('button[title="Higher priority"]').click();
+    await sleep(150);
+    r = src(p);
+    check("Higher priority on the car: second in the list, the list staged", r.length === 3 && /^2\. The car's own GPS/.test(r[1].text) && stagedList() === "usb,car,link", stagedList());
+    const box = p.$$('#usb-gps-settings-card .frow[data-key="gps_sources"] .rowflex')[0].querySelector("input[type=checkbox]");
+    box.checked = false; box.dispatchEvent(new p.w.Event("change", { bubbles: true }));
+    await sleep(150);
+    r = src(p);
+    check("a source unticked: out of the staged list, its row without a number, the others renumbered",
+      stagedList() === "car,link" && r.length === 3 && !r[0].on && !/^\d+\. /.test(r[0].text) && /^1\. The car's own GPS/.test(r[1].text), stagedList() + " " + JSON.stringify(r.map((x) => x.text.slice(0, 24))));
+    check("one document staged: Submit Changes (1)", /Submit Changes \(1\)/.test((p.$("#submitbtn") || {}).textContent || ""));
+    check("no JS errors", p.errs.length === 0, p.errs.slice(0, 2));
+    /* a list the unit holds in another order, with a source left out */
+    const q = boot("#/usb/settings", { usb: "none", gpsSources: "car,usb" });
+    await sleep(1500);
+    const qr = src(q);
+    check("the unit's own order is shown: the car, the USB connector, and the ESPNetLink unticked last",
+      qr.length === 3 && /^1\. The car's own GPS/.test(qr[0].text) && /^2\. USB connector/.test(qr[1].text) && !qr[2].on && /^ESPNetLink over the network/.test(qr[2].text), JSON.stringify(qr.map((x) => x.text.slice(0, 24))));
+  }
+  { /* the car's own fix is the one served (car_gps, 2026-12-11): the page names its source */
+    const p = boot("#/status", { usb: "car" });
+    await sleep(1500);
+    const g = p.rows(p.card("^System$"))["GPS"] || "";
+    check("Status > System: the GPS row names the car, with the accuracy and without a satellite count", /Car's own GPS/.test(g) && /±6 m/.test(g) && !/satellites/.test(g) && !/ESPNetLink|USB receiver/.test(g), g);
+    /* a receiver on the connector while the car's fix is served */
+    const q = boot("#/usb", { usb: "gps_car" });
+    await sleep(1500);
+    const card = q.card("^GPS receiver$");
+    const r = q.rows(card);
+    check("USB > Status, a receiver read while the car's fix is served: the card does not show the car's place as the receiver's",
+      q.shown(card) && r["Location"] === undefined && r["Satellites"] === undefined && /Car's own GPS/.test(card.textContent) && !!card.querySelector('a[href="#/usb/settings"]'), JSON.stringify(r));
+    const s = boot("#/status", { usb: "gps_car" });
+    await sleep(1500);
+    const sg = s.rows(s.card("^System$"))["GPS"] || "";
+    check("Status > System with both: the row names the car, not the receiver", /Car's own GPS/.test(sg) && !/USB receiver/.test(sg), sg);
+    check("no JS errors", p.errs.length === 0 && q.errs.length === 0 && s.errs.length === 0, [...p.errs, ...q.errs, ...s.errs].slice(0, 2));
+  }
   { /* the fix */
     const p = boot("#/usb", { usb: "gps" });
     await sleep(1500);

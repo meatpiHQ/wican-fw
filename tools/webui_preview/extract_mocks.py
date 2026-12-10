@@ -9,6 +9,7 @@ Output: mock_settings.json  { "<component>": {"values": {...}, "schema":
 Field-table macros parsed (settings_manager.h):
   SETTINGS_BOOL(name, def)             SETTINGS_INT(name, min, max, def)
   SETTINGS_STR(name, maxlen, def)      SETTINGS_STR_ENUM(name, "a,b", def)
+    (def: a string, or a macro the component defines as one)
   SETTINGS_*_REQ variants              SETTINGS_ARRAY(name, max, ITEMS,..)
   SETTINGS_ARRAY_ANY(name, max, SETTINGS_JSON([...]))
 """
@@ -40,7 +41,11 @@ RX_INT = re.compile(
     r'\s*(-?[\w* ()]+?)\s*,\s*(-?[\w* ()]+?)\s*\)')
 RX_STR = re.compile(
     r'SETTINGS_STR(?:_REQ|_LEN)?\s*\(\s*"([^"]+)"\s*,\s*([\w() +-]+?)\s*,'
-    r'(?:\s*[\w() +-]+?\s*,)?\s*"([^"]*)"\s*\)')
+    r'(?:\s*[\w() +-]+?\s*,)?\s*("([^"]*)"|[A-Z][A-Z0-9_]*)\s*\)')
+# a string default given as a macro (usb_acm_cli's gps_sources, 2026-12-11):
+# the component's own `#define NAME "text"`, the text on the next line too
+RX_DEFINE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+([A-Z][A-Z0-9_]*)[ \t]*(?:\\\r?\n)?[ \t]*"([^"]*)"',
+                       re.M)
 RX_ENUM = re.compile(
     r'SETTINGS_STR_ENUM\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]*)"\s*\)')
 RX_ARRAY = re.compile(r'SETTINGS_ARRAY(?:_ANY)?\s*\(\s*"([^"]+)"')
@@ -59,7 +64,7 @@ def ceval(expr):
         return 0
 
 
-def parse_rows(src):
+def parse_rows(src, defines=None):
     """(props, values) for the SETTINGS_* rows found in `src`, in SOURCE order:
     the device generates its schema in field-table order and the schema-driven
     forms render in that order (2026-10-11: the booleans used to be collected
@@ -88,15 +93,39 @@ def parse_rows(src):
         elif kind == "str":
             props[k] = {"type": "string"}
             # secrets come back redacted from the real API (api_util_redact): mirror it
-            values[k] = "" if re.search(SECRET_RX, k) else m.group(3)
+            if m.group(4) is not None:
+                default = m.group(4)
+            elif defines is not None and m.group(3) in defines:
+                default = defines[m.group(3)]
+            else:
+                sys.exit("extract_mocks: the default of %s is the macro %s, and no "
+                         "#define of it as a string was found in the component"
+                         % (k, m.group(3)))
+            values[k] = "" if re.search(SECRET_RX, k) else default
         else:
             props[k] = {"type": "array", "items": {}}
             values[k] = []
     return props, values
 
 
+def string_defines(comp_dir):
+    """Every `#define NAME "text"` of a component's own sources (its tests
+    and fetched components left out)."""
+    out = {}
+    for root, dirs, files in os.walk(comp_dir):
+        dirs[:] = [d for d in dirs if d not in ("host_test", "test_apps", "test_apps_hil",
+                                                "test_apps_bench", "managed_components")]
+        for f in files:
+            if f.endswith((".h", ".c")):
+                text = open(os.path.join(root, f), encoding="utf-8", errors="replace").read()
+                for m in RX_DEFINE.finditer(text):
+                    out.setdefault(m.group(1), m.group(2))
+    return out
+
+
 def parse_file(path):
     src = open(path, encoding="utf-8", errors="replace").read()
+    defines = string_defines(os.path.dirname(path))
     name_m = re.search(r'\.name\s*=\s*"([a-z0-9_]+)"', src)
     if not name_m:
         return None, None, None
@@ -110,12 +139,12 @@ def parse_file(path):
     top_src = src
     for name in item_names:
         top_src = top_src.replace(tables.get(name, ""), "")
-    props, values = parse_rows(top_src)
+    props, values = parse_rows(top_src, defines)
     for m in RX_ARRAY_ITEMS.finditer(src):
         key, max_items, table = m.group(1), ceval(m.group(2)), m.group(3)
         if table not in tables or key not in props:
             continue
-        iprops, ivalues = parse_rows(tables[table])
+        iprops, ivalues = parse_rows(tables[table], defines)
         req = re.findall(r'SETTINGS_(?:STR|STR_ENUM|INT)_REQ\s*\(\s*"([^"]+)"', tables[table])
         props[key] = {"type": "array", "maxItems": max_items or 16,
                       "items": {"type": "object", "properties": iprops, "required": req},

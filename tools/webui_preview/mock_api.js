@@ -52,6 +52,8 @@
   /* the "gps_off" USB scene is a receiver ignored because the USB GPS receiver switch
      is off (usb_acm_cli v2, issue #978: `gps` default true, `console` default false) */
   if ((window.__mockPreset || {}).usb === "gps_off") ov("usb_acm_cli", { gps: false });
+  /* a probe's order of the GPS sources (usb_acm_cli.gps_sources, 2026-12-11) */
+  if ((window.__mockPreset || {}).gpsSources !== undefined) ov("usb_acm_cli", { gps_sources: window.__mockPreset.gpsSources });
   /* the carrier settings the wizard relays to the dongle (Quick Setup's USB step) */
   ov("espnetlink", { apn: "", apn_user: "", apn_password: "" });
   ov("event_manager", {
@@ -102,8 +104,10 @@
      "espnetlink_home" (paired, WiCAN on the home WiFi: the dongle standing by),
      "eth" (an ASIX adapter with an address), "eth_nolink" (the adapter, no cable),
      "gps" (a u-blox receiver read by the console, with a fix), "gps_nofix" (the
-     receiver identified, the console off: read after the restart), "unknown" (a
-     memory stick). `device` on /api/usb is the enumerated device whatever its class
+     receiver identified, the console off: read after the restart), "gps_car" (the
+     receiver read, the fix served is the car's own: `car` before `usb` in
+     gps_sources), "car" (nothing on the connector, the car's fix), "unknown" (a
+     memory stick). A valid /api/gps names its source since 2026-12-02. `device` on /api/usb is the enumerated device whatever its class
      (the shape the GPS part needs from the firmware) */
   const usbScene = () => {
     const k = state.usb;
@@ -121,7 +125,9 @@
        them before its restart) */
     const health = { valid: true, lte_connected: true, attached: true, rssi_dbm: -67, operator: "ALDI Mobile", network_type: "eMTC", ip: "10.86.12.44", sim: "ready", stage: "connected", gps_fix: false, usb_data: true, age_s: 2 };
     const paired = { ...nl0, ...fw, paired: true, ssid: "ESPNetLink_894A5D", usb: { attached: false, pair_state: "done", cuts: 1, vbus_cycles: 0, errors: 0 } };
-    const fix = { valid: true, latitude: -25.344400, longitude: 131.036900, accuracy: 4, altitude: 88.8, speed: 0.3, heading: 270.5, satellites: 9, age_ms: 800 };
+    /* the car's own fix (car_gps): no satellites, the accuracy from its dilution of precision */
+    const carFix = { valid: true, source: "car", latitude: 48.858370, longitude: 2.294481, accuracy: 6, altitude: 35, speed: 15.83, heading: 123.4, satellites: 0, age_ms: 700 };
+    const fix = { valid: true, source: "usb", latitude: -25.344400, longitude: 131.036900, accuracy: 4, altitude: 88.8, speed: 0.3, heading: 270.5, satellites: 9, age_ms: 800 };
     const nofix = { valid: false };
     const ublox = { vid: "1546", pid: "01a7", class: "cdc", product: "u-blox 7 - GPS/GNSS Receiver" };
     /* /api/usb/acm since 2026-10-07: `reading` (the console enabled and its RX task on the
@@ -174,6 +180,8 @@
       case "eth_nolink": return { usb: { ...usb0, device_present: true, driver: "asix", attaches: 1, device: { vid: "0b95", pid: "772b", class: "vendor", product: "AX88772B" } }, nl: nl0, acm: off, gps: nofix };
       case "gps": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 412, gps: true, console: false }, gps: fix };
       /* the receiver read by default (issue #978), no fix yet */
+      case "gps_car": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 412, gps: true, console: false }, gps: carFix };
+      case "car": return { usb: usb0, nl: nl0, acm: off, gps: carFix };
       case "gps_nofix": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: true, mode: "nmea", nmea_sentences: 23, gps: true, console: false }, gps: nofix };
       /* the receiver bound but ignored: the USB GPS receiver switch is off */
       case "gps_off": return { usb: { ...usb0, device_present: true, attaches: 1, device: ublox }, nl: nl0, acm: { connected: true, reading: false, mode: "console", nmea_sentences: 0, gps: false, console: false }, gps: nofix };
