@@ -74,8 +74,23 @@ them and answers the standard PID; the unit's own protocol on it is the
   was; the page opens Custom PIDs with the cursor in that filter's ID
   field, the line under the list names the filter, the toast names the
   tab, nothing reads "Rejected"; the row is removed again, so the table
-  stays as the legs before left it. No page error. Screenshots in the
-  run's folder.
+  stays as the legs before left it. Since 2026-12-11 (p8 and p9, the line
+  with Class, Min and Max of a parameter,
+  [probe_param_class.md](probe_param_class.md)): the parameter row of the
+  filter added before ends in an arrow, closed and not marked, with
+  nothing of the line in the page; opened, the line has the three fields,
+  empty; Class "Speed", Min 0 and Max 250 typed in and applied are on the
+  unit as `speed`, 0 and 250 (numbers), the rest of the parameter as it
+  was, and the unit goes on reading 60; with Max 50 the unit takes no
+  reading of the filter in 12 s (none at all: one asked before the table
+  changed is not stored either) while the vehicle's filter on the same
+  frame reads 60; with Max emptied the key is gone from the unit's table,
+  the class and Min stay and the value is back. On Standard PIDs the
+  standard PID's parameter has the line too: with Min 100000 the unit sets
+  the value to the limit (a standard PID is not dropped), with Min emptied
+  the parameter is on the unit as it was and the first value the unit
+  shows is the car's own.
+  No page error. Screenshots in the run's folder.
 - **f4** the switches, a planned restart each: `specific_enabled` off =
   the vehicle's filters rest (the page's one too) while the custom filters
   and the PID go on, and Test still reads a resting filter's frame;
@@ -108,6 +123,58 @@ row of the unit's own tables decides what the chip is on.
   such a bus is not measured here.
 
 ## Records
+
+**2026-12-11 13:32, `.\test.ps1 canfilters -DeviceId 14c19f457fd9`: `CAN
+FILTERS PASS`, 84 checks, four planned restarts, 172 s** (report
+`test-reports/2026-12-11_1332_canfilters.md`), on the build in which a
+reading is stored only in the tables it was asked from (image 4,533,136
+bytes, sha256 `a564c45d50fe...`, [tablechange.md](tablechange.md)), with
+p8 and p9 strict: with Max 50 the filter's parameter showed no reading at
+all in 12 s (the run of 12:53 allowed one that had been asked before the
+table changed), and with Min emptied the first value `EngineRPM` showed
+was 800, after 1 s (100000 first in the run of 12:53).
+
+**2026-12-11 12:53, `.\test.ps1 canfilters -DeviceId 14c19f457fd9`: `CAN
+FILTERS PASS`, 84 checks, four planned restarts, 171 s** (report
+`test-reports/2026-12-11_1253_canfilters.md`), on the build with the line
+for Class, Min and Max of a parameter (image 4,532,656 bytes, sha256
+`e625738ef14c...`, put on the unit with `upload_confirm_bench.py --no-cut
+--no-sleep`: `UPLOAD CONFIRM PASS`, 4 checks, slot `ota_1`). The 19 new
+checks are p8's and p9's. p8: the filter's parameter on the unit as
+`{"name":"NewFilter","expression":"[B4:B5]/98","unit":"km/h","class":"speed","min":0,"max":250}`,
+60 read 1 s after Apply; with Max 50 no reading in 12 s, the vehicle's
+filter on the same frame at 60; with Max emptied
+`{..."class":"speed","min":0}` and 60 again. p9: `EngineRPM` with Min
+100000 read 100000; with Min emptied the parameter as before and 800 after
+2 s.
+
+**2026-12-11 12:45, the first run with the new legs: `CAN FILTERS FAIL`, 2
+of 84** (the last check of p9 and with it the page leg's verdict; report
+`test-reports/2026-12-11_1245_canfilters.md`). The check read `EngineRPM`
+once, right after the table without Min was applied, and found 100000. The
+page and the table were right (the unit's table had no `min`). What it
+met is the poller's: a reading that was asked from the table before lands
+after the tables were replaced. The poller copies the row it asks and its
+parameters, asks outside the lock, and stores the value at the row's old
+position when the reply is in (`autopid_poller.c`, `ap_runner_publish()`);
+a table that comes in between clears the stored values first
+(`autopid_reload_config()`), and the late reading is stored behind it,
+judged by the old row's limits. Here the position was the same parameter,
+so the old limit stood for one more reading (the run of 12:53 saw it too:
+100000 first, 800 two seconds later). By hand the same day, 20 table
+changes from a table with one standard PID (Min 100000, a 100 ms cycle) to
+a table with no PID and one CAN filter on an ID nobody sends (0x6F1): **in
+17 of 20 the filter's parameter read 100000**, from 0.03 to 0.68 s after
+the table was taken, with one time stamp, and kept it for the 3 s watched
+(nothing reads that filter, so nothing replaces it). The firmware of that
+run was as it had been, and the two checks that can meet the reading let
+it stand for the run of 12:53: p8 let one reading stand that was there at
+the first look and whose time stamp never moved, p9 waited for the car's
+own value (25 s at most) and printed the first value it saw. Fixed the
+same day as a change of its own (a reading is stored only in the tables it
+was asked from; the stage `tablechange`, [tablechange.md](tablechange.md),
+has those steps as its t1), and the two checks are strict since the run of
+13:32.
 
 **2026-12-11 09:03, `CAN FILTERS PASS`: 65 checks, 4 planned restarts, 145 s** (`test-reports/2026-12-11_0903_canfilters.md`), on the tree with components pull requests 19, 20 and 22 (overkillthemighty) merged, our part on top and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted, every new setting at its default (image 4,531,280 bytes). With `filters_via_can` off, as here, a filter is read in the OBD chip's windows as before; the setting itself is judged by `.\test.ps1 grouprules`.
 
@@ -247,3 +314,10 @@ complete run (before the 29-bit legs existed).
   the start instead of counting from zero.
 - `test.ps1` holds port 18081 for its tunnel: a second session's tunnel on
   that port makes the stage stop at once.
+- On a build older than 2026-12-11 a value read right after a table was
+  applied may be a reading asked from the table before (the record of
+  12:45 that day): there, wait for the next reading before judging what the
+  new table does. Since the fix ([tablechange.md](tablechange.md)) such a
+  reading is not stored, and p8 and p9 judge the first thing the unit
+  shows. For a parameter that is to stay empty look at the time stamp
+  (`ts_us` of `GET /api/autopid`) too, not at the value alone.

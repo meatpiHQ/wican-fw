@@ -107,6 +107,14 @@ a table, and leg J expected the page to send one.
 
 ## Records
 
+**2026-12-11: `CAN FILTERS PROBE PASS`, 86 of 86, on the plain page and on
+the minified one**, on the page with the line for Class, Min and Max of a
+parameter (a CAN filter's parameter row ends in an arrow that opens it).
+The checks are the same 86: leg F still finds a stored filter's mux
+fields, class and range going back byte for byte, because a field nobody
+touched is not rewritten. The line itself is
+[probe_param_class.md](probe_param_class.md).
+
 **2026-11-23: `CAN FILTERS PROBE PASS`, 86 of 86, on the plain page and on
 the minified one**, with Apply stopped at a CAN filter that has no ID (legs
 J reworked, L to O new) and the mock refusing such a table as the firmware

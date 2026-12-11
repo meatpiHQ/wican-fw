@@ -48,7 +48,10 @@ Legs:
       Apply Configuration (the unit's table and its reading), a filter
       added on Vehicle Specific that arrives tagged `profile`, and (since
       2026-11-23) Apply on Standard PIDs with a filter that has no ID:
-      nothing reaches the unit, the page opens the filter's row
+      nothing reaches the unit, the page opens the filter's row; since
+      2026-12-11 the line with Class, Min and Max of a parameter: typed
+      on the added filter they are on the unit as numbers, a reading
+      above Max is dropped, and a standard PID is set to its limit
   f4  the switches: `specific_enabled` off = the vehicle's filters rest
       (the page's one too), the custom ones and the PID go on;
       `custom_enabled` off = the opposite; Test still reads a resting

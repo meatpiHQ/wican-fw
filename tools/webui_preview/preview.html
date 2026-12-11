@@ -4801,12 +4801,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
 .pidrow .det .fields{display:grid;grid-template-columns:minmax(120px,1fr) 110px minmax(180px,2fr);gap:8px 12px;margin-bottom:12px}
 .pidrow .det .fields label,.pidrow .det .dlabel{display:block;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3);margin-bottom:4px}
 .pidrow .det .dlabel{margin-bottom:2px}
-.prm{display:grid;grid-template-columns:36px minmax(110px,1fr) minmax(150px,1.6fr) 72px 92px 34px;gap:8px;align-items:center;padding:3px 0;min-width:0}
+.prm{display:grid;grid-template-columns:36px minmax(110px,1fr) minmax(150px,1.6fr) 72px 92px 30px 34px;gap:8px;align-items:center;padding:3px 0;min-width:0}
 .prm>*{min-width:0}
 .prm.off input,.prm.off .lv{opacity:.55}
 .prm-head{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-3);padding:4px 0 2px}
 .prm .r,.prm .lv{text-align:right}
 .prm .lv{font-family:var(--mono);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Class, Min and Max of a parameter (2026-12-11): the arrow at the end of its row,
+   in the primary colour when one of the three is set, and the line it opens */
+.prm .more{justify-content:center;padding:0;height:32px;font-size:15px}
+.prm .more.set{color:var(--primary)}
+.prm-more{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:1px 0 9px 44px}
+.prm-more .pf{display:inline-flex;align-items:center;gap:8px} /* a label never leaves its field when the line wraps */
+.prm-more label{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)}
+.prm-more input{width:92px}
+.prm-more input.pcls{width:150px}
+.prm.off+.prm-more input{opacity:.55}
 .pidl-err{color:var(--danger);margin-top:4px}
 @media(max-width:860px){
   .pidl-head{display:none}
@@ -4815,7 +4825,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
   .pidrow>.main>.switch,.pidrow>.main>.acts{flex:none}
   .pidrow>.main>.acts{margin-left:auto}
   .pidrow .det .fields{grid-template-columns:1fr 1fr}
-  .prm{grid-template-columns:36px minmax(90px,1fr) minmax(120px,1.4fr) 64px 80px 34px}
+  .prm{grid-template-columns:36px minmax(90px,1fr) minmax(120px,1.4fr) 64px 80px 30px 34px}
 }
 
 /* ================= 5. RESPONSIVE (design 860/480) ================= */
@@ -8534,6 +8544,64 @@ PAGES.automate=async(view,sub)=>{
     function markDirty(v=true){cfgDirty=v;for(const f of dirtyWatch)f(v);}
     const applyWatch=new Set();
     function setApplyMsg(t){for(const f of applyWatch)f(t);}
+    /* ---- Class, Min and Max of a parameter (2026-12-11, Ali chose the mock-up's
+       "second line on demand") ----
+       Every parameter row of the PID lists and of the CAN filters lists ends in a
+       small arrow that opens a line with the three fields. The firmware reads them
+       for every row (autopid_config.c, parse_params): `class` is the sensor's
+       device class in Home Assistant and the dashboard tile's icon, `min` and `max`
+       bound the decoded value (a standard PID's value is set to the limit, any
+       other value outside is dropped) and give the tile's bar its range. A field
+       nobody touched goes back as stored (a profile's "0" stays "0"); an edited
+       limit is stored as a number, an edited class in lower case, and an emptied
+       field drops its key. The line is built when it is first opened. */
+    const PRM_CLASSES=["battery","temperature","voltage","current","power","energy","distance","speed","pressure","frequency","duration","humidity","volume","weight"];
+    const PRM_INFO={
+      other:"Class tells Home Assistant what kind of value this is (battery, temperature, voltage and so on): the sensor gets the right icon there, and the dashboard tile takes its icon from it too. Pick one from the list or leave the field empty. Min and Max are the lowest and the highest value that makes sense. A decoded value outside them is dropped, so a frame of FF bytes does not show as a reading, and the dashboard tile's bar runs from Min to Max. Leave them empty for no limit.",
+      std:"Class tells Home Assistant what kind of value this is (battery, temperature, voltage and so on): the sensor gets the right icon there, and the dashboard tile takes its icon from it too. Min and Max are the lowest and the highest value that makes sense. For a standard PID a decoded value outside them is set to the limit, and the dashboard tile's bar runs from Min to Max. The three come from the SAE table with the scan. Leave a field empty for no class or no limit."};
+    const prmOpen=new WeakSet(); /* the parameters whose line is open */
+    const prmNum=x=>{if(x===""||x==null)return null;const n=Number(x);return Number.isFinite(n)?n:null;};
+    const prmCls=pr=>typeof pr.class==="string"&&pr.class!=="none"?pr.class:"";
+    function prmMore(pr,std){
+      if(!document.getElementById("prm-classes"))
+        document.body.append(h("datalist",{id:"prm-classes"},...PRM_CLASSES.map(c=>h("option",{value:c}))));
+      const line=h("div",{class:"prm-more",style:"display:none"});
+      const btn=h("button",{class:"btn sm gh more",type:"button","aria-expanded":"false"},"▸");
+      let minIn=null,maxIn=null;
+      const paint=()=>{
+        const lo=prmNum(pr.min),hi=prmNum(pr.max),c=prmCls(pr),isOpen=prmOpen.has(pr);
+        const have=[c?"Class "+c:"",lo!=null?"Min "+lo:"",hi!=null?"Max "+hi:""].filter(Boolean).join(", ");
+        btn.classList.toggle("set",!!have);
+        btn.textContent=isOpen?"▾":"▸";
+        btn.setAttribute("aria-expanded",isOpen?"true":"false");
+        btn.title=(isOpen?"Hide":"Show")+" Class, Min and Max of this parameter"+(have?": "+have:"");
+        const bad=lo!=null&&hi!=null&&lo>hi;
+        for(const el of[minIn,maxIn])if(el){el.classList.toggle("bad",bad);
+          el.title=bad?"Min is above Max: every value would be outside":el.dataset.tip;}};
+      const limit=(key,label,tip)=>{
+        const id="pm"+(++prmMore.seq);
+        const el=h("input",{id,class:"mono p"+key,type:"number",step:"any",value:pr[key]==null?"":pr[key],placeholder:"no limit","data-tip":tip,
+          onchange:e=>{const t=e.target.value.trim(),n=Number(t);
+            if(t==="")delete pr[key];else if(Number.isFinite(n))pr[key]=n;
+            markDirty();paint();}});
+        return[h("span",{class:"pf"},h("label",{for:id},label),el),el];};
+      const build=()=>{
+        const id="pm"+(++prmMore.seq);
+        const cls=h("input",{id,class:"pcls",list:"prm-classes",value:typeof pr.class==="string"?pr.class:"",placeholder:"none",
+          title:"What kind of value this is, for Home Assistant and the dashboard tile's icon. Pick from the list, or leave it empty.",
+          onchange:e=>{const v=e.target.value.trim().toLowerCase();e.target.value=v;
+            if(v)pr.class=v;else delete pr.class;markDirty();paint();}});
+        const lo=limit("min","Min","The lowest value that makes sense. Empty = no limit."),
+          hi=limit("max","Max","The highest value that makes sense. Empty = no limit.");
+        minIn=lo[1];maxIn=hi[1];
+        line.append(h("span",{class:"pf"},h("label",{for:id},"Class"),cls),lo[0],hi[0],
+          infoBtn("About Class, Min and Max","Class, Min and Max",PRM_INFO[std?"std":"other"]));};
+      const show=()=>{if(prmOpen.has(pr)&&!line.firstChild)build();line.style.display=prmOpen.has(pr)?"":"none";paint();};
+      btn.onclick=()=>{if(prmOpen.has(pr))prmOpen.delete(pr);else prmOpen.add(pr);show();};
+      show();
+      return{btn,line};
+    }
+    prmMore.seq=0;
     function pidTable(type,emptyMsg){
       const hasRx=type!=="specific";
       const lock=type==="std"; /* SAE names/commands come from the scan */
@@ -8653,10 +8721,11 @@ PAGES.automate=async(view,sub)=>{
                 ...BUS_SPEEDS.filter(k=>k!==BUS_OWN[pd.bus]).map(k=>h("option",{value:String(k),selected:Number(pd.bus_kbps)===k},k+" kbit/s"))))]:[])]:[]),
             isPgn(pd)?fld("J1939",h("span",{class:"help",style:"display:block;padding-top:6px"},pgnLabel(pd)+". No init, no reply header: the listener keeps the newest message of every group, this row decodes it (B0 = the first data byte)."))
               :fld("PID init (optional AT chain)",h("input",{class:"mono",value:pd.init||"",placeholder:"ATSP6;ATSH7E4;",title:"Sent before this PID's request whenever the poller switches to it. ATH0, ATS0 and ATE1 are ignored: the poller reads replies with headers and spaces on. No protocol preset or link word (STP, VTP, ATLNK): choose the Bus instead.",onchange:e=>{const was=storeWord(pd.init);pd.init=e.target.value;markDirty();if(was!==storeWord(pd.init))rebuild(true);}})));
-          const prmHead=h("div",{class:"prm prm-head"},h("span",{}),h("span",{},"Parameter"),h("span",{},"Expression"),h("span",{},"Unit"),h("span",{class:"r"},"Live"),h("span",{}));
-          const prmRows=pd.parameters.map(pr=>{
+          const prmHead=h("div",{class:"prm prm-head"},h("span",{}),h("span",{},"Parameter"),h("span",{},"Expression"),h("span",{},"Unit"),h("span",{class:"r"},"Live"),h("span",{}),h("span",{}));
+          const prmRows=pd.parameters.flatMap(pr=>{
             const pon=pr.enabled!==false;
             const prow=h("div",{class:"prm"+(pon?"":" off")});
+            const more=prmMore(pr,type==="std"&&!isPgn(pd));
             const psw=switchCtl(pon,v=>{pr.enabled=v;prow.classList.toggle("off",!v);markDirty();},{sm:true,noText:true,title:"Include this parameter"});
             const expr=h("input",{class:"mono"+((pr.expression||"").trim()?"":" bad"),value:pr.expression||"",placeholder:"(B3*256+B4)/4",
               title:"Decode expression over the reply bytes as the ELM327 prints them with headers on: B0 is the first byte after the CAN id (the ISO-TP length byte), so the RPM reply 04 41 0C 1A F8 reads [B3:B4]/4, and a long reply counts its 21, 22, ... framing bytes too, as the vehicle profiles do. B14:5 selects a bit.",
@@ -8666,8 +8735,9 @@ PAGES.automate=async(view,sub)=>{
               expr,
               h("input",{class:"mono",value:pr.unit||"",placeholder:"rpm",title:"Unit shown on the dashboard / sent to Home Assistant",onchange:e=>{pr.unit=e.target.value;markDirty();refreshLive();}}),
               liveCell(h("span",{class:"lv"}),el=>{const v=fmtLive(pr.name,pr.unit);el.textContent=v||"no data";el.classList.toggle("none",!v);}),
+              more.btn,
               pd.parameters.length>1?h("button",{class:"btn sm gh danger",type:"button",title:"Remove this parameter",onclick:()=>{pd.parameters.splice(pd.parameters.indexOf(pr),1);markDirty();rebuild(true);}},ic("trash")):h("span",{}));
-            return prow;});
+            return[prow,more.line];});
           row.append(h("div",{class:"det"},fields,
             ...(stored?[h("div",{class:"help pidl-err",style:"margin:8px 0 2px"},stored+" is stored by the OBD chip every time it is sent, and a PID's init is sent again at every poll round, so WiCAN does not send it and keeps this PID switched off. Take "+stored+" out of the "+(storeWord(pd.cmd)?"request":"PID init")+(busRow(pd)?", choose the Bus this PID is on (MS CAN, single-wire CAN or CH CAN), then switch it on.":" and switch the PID on again."))]:[]),
             ...(busOf(pd)!=="obd"?[h("div",{class:"help",style:"margin:8px 0 2px"},"Rows on another bus are asked together, one bus after the other, so a round changes bus once per bus and not once per row. The choice is kept with the row on this device: nothing is stored in the OBD chip. The PID init of such a row must not pick a protocol (no ATSP, ATTP, STP or VTP).")]:[]),
@@ -8702,8 +8772,9 @@ PAGES.automate=async(view,sub)=>{
        Specific: the next profile replaces it, as it replaces the vehicle-specific
        PIDs); every other filter is a custom one. The firmware gates each kind by its
        tab's switch. `name` is this page's label for the row, the firmware has none.
-       What a row carries beyond the fields here (a DBC signal's mux_expr / mux_val,
-       class, min, max) stays as stored. */
+       What a row carries beyond the fields here (a DBC signal's mux_expr / mux_val)
+       stays as stored; class, min and max have their line since 2026-12-11
+       (prmMore above). */
     const fltKind=f=>f&&f.profile===true?"specific":"custom";
     const fltHex=id=>{const n=Number(id)||0;return n?"0x"+n.toString(16).toUpperCase().padStart(n>0x7FF?8:3,"0"):"";};
     /* the ID as the 4.x firmware's page read it: 0x284 is hex, a plain number is
@@ -8778,10 +8849,11 @@ PAGES.automate=async(view,sub)=>{
               onchange:e=>{const k=Number(e.target.value)||0;if(k)f.bus_kbps=k;else delete f.bus_kbps;markDirty();}},
               h("option",{value:"0",selected:!Number(f.bus_kbps)},"Usual ("+BUS_OWN[fbus]+" kbit/s)"),
               ...BUS_SPEEDS.filter(k=>k!==BUS_OWN[fbus]).map(k=>h("option",{value:String(k),selected:Number(f.bus_kbps)===k},k+" kbit/s"))))]:[]));
-          const prmHead=h("div",{class:"prm prm-head"},h("span",{}),h("span",{},"Parameter"),h("span",{},"Expression"),h("span",{},"Unit"),h("span",{class:"r"},"Live"),h("span",{}));
-          const prmRows=prms.map(pr=>{
+          const prmHead=h("div",{class:"prm prm-head"},h("span",{}),h("span",{},"Parameter"),h("span",{},"Expression"),h("span",{},"Unit"),h("span",{class:"r"},"Live"),h("span",{}),h("span",{}));
+          const prmRows=prms.flatMap(pr=>{
             const pon=pr.enabled!==false;
             const prow=h("div",{class:"prm"+(pon?"":" off")});
+            const more=prmMore(pr,false);
             const psw=switchCtl(pon,v=>{pr.enabled=v;prow.classList.toggle("off",!v);markDirty();},{sm:true,noText:true,title:"Include this parameter"});
             const expr=h("input",{class:"mono"+((pr.expression||"").trim()?"":" bad"),value:pr.expression||"",placeholder:"[B4:B5]/98",
               title:"Decode expression over the frame's data bytes: B0 is the first data byte, [B4:B5] joins two bytes, B0:3 selects a bit."+
@@ -8792,8 +8864,9 @@ PAGES.automate=async(view,sub)=>{
               expr,
               h("input",{class:"mono",value:pr.unit||"",placeholder:"km/h",title:"Unit shown on the dashboard / sent to Home Assistant",onchange:e=>{pr.unit=e.target.value;markDirty();refreshLive();}}),
               liveCell(h("span",{class:"lv"}),el=>{const v=fmtLive(pr.name,pr.unit);el.textContent=v||"no data";el.classList.toggle("none",!v);}),
+              more.btn,
               n>1?h("button",{class:"btn sm gh danger",type:"button",title:"Remove this parameter",onclick:()=>{prms.splice(prms.indexOf(pr),1);markDirty();rebuild();}},ic("trash")):h("span",{}));
-            return prow;});
+            return[prow,more.line];});
           row.append(h("div",{class:"det"},fields,
             h("div",{class:"dlabel"},"Parameters decoded from the frame"),
             prmHead,...prmRows,
