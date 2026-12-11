@@ -99,6 +99,19 @@ CVE-2026-50812:
   justification: vulnerable_code_not_present
   not_linked: [sqlite3changeset, sqlite3session]
 
+CVE-2026-145576:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The zipfile extension is not compiled. The fault is also fixed in 3.53.2, the firmware builds 3.54.1.
+  justification: vulnerable_code_not_present
+  not_linked: [zipfile, sqlite3_zipfile]
+
+CVE-2026-145577:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: Fixed in SQLite 3.54.0. The firmware builds 3.54.1.
+  justification: vulnerable_code_not_present
+
 # ---- ESP-IDF 6.1 and the components it ships ----------------------------------------
 
 CVE-2026-113780:
@@ -107,6 +120,22 @@ CVE-2026-113780:
   reason: The trusted execution environment (ESP-TEE) exists on the chips ESP32-C5, C6, C61 and H2. The firmware runs on an ESP32-S3 and builds no TEE.
   justification: vulnerable_code_not_present
   not_linked: [esp_tee]
+
+CVE-2026-144469:
+  cpes:
+    - cpe: cpe:2.3:a:espressif:esp-idf:*:*:*:*:*:*:*:*
+  reason: The secure storage of the trusted execution environment (ESP-TEE), which exists on the chips ESP32-C5, C6, C61 and H2. The firmware runs on an ESP32-S3 and builds no TEE.
+  justification: vulnerable_code_not_present
+  not_linked: [esp_tee, tee_sec_storage]
+
+CVE-2026-144470:
+  cpes:
+    - cpe: cpe:2.3:a:espressif:esp-idf:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:arm:mbed_tls:*:*:*:*:*:*:*:*
+    - cpe: cpe:2.3:a:trustedfirmware:mbed_tls:*:*:*:*:*:*:*:*
+  reason: The provisioning library (protocomm, Security1) is not in the firmware. Nothing uses Wi-Fi provisioning or esp_local_ctrl. ESP-IDF 6.1 also checks the field the entry names (security1.c, handle_session_command1).
+  justification: vulnerable_code_not_present
+  not_linked: [protocomm_]
 
 CVE-2026-64860:
   cpes:
@@ -140,6 +169,25 @@ CVE-2026-112062:
   justification: vulnerable_code_not_present
   not_linked: [mdns_resp_, mdns_handle_response]
 
+CVE-2026-148995:
+  cpes:
+    - cpe: cpe:2.3:a:lwip_project:lwip:*:*:*:*:*:*:*:*
+  reason: lwIP's own MQTT client (src/apps/mqtt) is not built. The firmware uses the separate espressif/mqtt component.
+  justification: vulnerable_code_not_present
+  not_linked: [mqtt_client_connect, mqtt_tcp_, mqtt_cyclic_timer]
+
+CVE-2026-147166:
+  cpes:
+    - cpe: cpe:2.3:a:lwip_project:lwip:*:*:*:*:*:*:*:*
+  reason: Espressif's lwIP cuts an out-of-order segment down to what is left of the receive window before it merges it (tcp_receive in tcp_in.c, the ESP_LWIP block ahead of the assert the entry names). The window can therefore not wrap and the assert cannot fire. Read in the lwIP of ESP-IDF 6.1; read it again after an ESP-IDF update.
+  justification: inline_mitigations_already_exist
+
+CVE-2026-133944:
+  watch: Affects the firmware as built. dns_compare_name() in Espressif's lwIP does not bound the stored name either. Needs somebody who answers the unit's own DNS query (its resolver, or a device on the path that sees the query). On this chip a read past the table does not fault, so there is no crash. What is left is a slow yes or no about bytes of nearby static memory, and an answer taken for a name with extra labels. Goes away with the ESP-IDF update that carries the lwIP fix.
+
+CVE-2026-147165:
+  watch: Affects the firmware as built. The unit checks its DHCP address for a conflict (CONFIG_LWIP_DHCP_DOES_ARP_CHECK, done by lwIP's ACD), and a renewed lease with another address does not start that check again. Needs a device on the same network that answers the unit's renewal as a DHCP server and then forges two ARP replies. The unit then gives its address up and asks for one again. No memory fault. Goes away with the ESP-IDF update that carries the lwIP fix.
+
 CVE-2026-73064:
   cpes:
     - cpe: cpe:2.3:a:arm:mbed_tls:*:*:*:*:*:*:*:*
@@ -161,9 +209,21 @@ CVE-2026-137307:
 CVE-2026-78807:
   watch: Not judged yet. The entry names the PMKSA selection in wpa.c and gives no more; the supplicant is Espressif's port. Waits for Espressif's assessment or the database's analysis.
 
+CVE-2026-149800:
+  cpes:
+    - cpe: cpe:2.3:a:w1.fi:wpa_supplicant:*:*:*:*:*:*:*:*
+  reason: Needs a supplicant built with DPP. The firmware's Wi-Fi is built without it (CONFIG_ESP_WIFI_DPP_SUPPORT is off) and the image holds no DPP code.
+  justification: vulnerable_code_not_present
+  not_linked: [dpp_, esp_dpp, esp_supp_dpp, hostapd_dpp]
+
 # ---- entries of other products, found by the keyword "esp32" ----------------------
 
 CVE-2026-105416: Zephyr's UART driver for the ESP32 (drivers/serial/uart_esp32.c), not ESP-IDF's.
+
+# ---- entries of other products, found by the keywords "mbedtls" and "tf-psa-crypto" ----
+
+CVE-2026-63659: Another product (lib60870, its own certificate compare on top of Mbed TLS 2.x).
+CVE-2026-107468: Zephyr's TCP stack (subsys/net/ip/tcp.c, how it calls psa_hash_compute), not Mbed TLS and not ESP-IDF.
 
 # ---- entries of other products, found by the keyword "sqlite" ---------------------
 
@@ -199,3 +259,16 @@ CVE-2026-54620: Another product (the sqlite3 bindings for Ruby).
 CVE-2026-47362: Another product (the Datadog app for Android).
 CVE-2026-126074: Another product (Active Storage of Ruby on Rails).
 CVE-2026-51936: Another product (SQLCipher).
+CVE-2026-77631: Another product (SQLite MCP Server).
+CVE-2026-77576: Another product (pygeoapi).
+CVE-2026-149836: Another product (DSI).
+CVE-2026-120704: Another product (GeoServer).
+CVE-2026-85991: Another product (deja-vu).
+CVE-2026-144335: Another product (filelock for Python).
+CVE-2026-144395: Another product (filelock for Python).
+CVE-2026-144352: Another product (filelock for Python).
+CVE-2026-144385: Another product (filelock for Python).
+CVE-2026-144336: Another product (filelock for Python).
+CVE-2026-144338: Another product (filelock for Python).
+CVE-2026-144353: Another product (filelock for Python).
+CVE-2026-144341: Another product (filelock for Python).
