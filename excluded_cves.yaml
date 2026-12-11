@@ -144,9 +144,9 @@ CVE-2026-73064:
   cpes:
     - cpe: cpe:2.3:a:arm:mbed_tls:*:*:*:*:*:*:*:*
     - cpe: cpe:2.3:a:trustedfirmware:mbed_tls:*:*:*:*:*:*:*:*
-  reason: Affects TLS 1.3 servers only. The firmware is a TLS client only, nothing in it opens a TLS server session.
+  reason: Affects a TLS 1.3 server only when it issues session tickets, which needs a ticket callback (the Mbed TLS advisory of 2026-07-07). The firmware's https server is a TLS 1.3 server since 6.0.0-beta.18, but it issues no tickets. CONFIG_ESP_TLS_SERVER_SESSION_TICKETS is off and nothing in the image sets a ticket callback, so the function with the fault is never reached.
   justification: vulnerable_code_not_in_execute_path
-  not_linked: [esp_tls_server_session, httpd_ssl_]
+  not_linked: [mbedtls_ssl_conf_session_tickets_cb]
 
 CVE-2026-25832:
   watch: Affects the firmware as built, Mbed TLS 4.1.0 with the TLS 1.3 client (fixed in 4.1.2). Low severity (3.7). Goes away with the ESP-IDF update that carries Mbed TLS 4.1.2 or newer.
