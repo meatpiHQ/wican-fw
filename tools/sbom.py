@@ -193,6 +193,8 @@ def main():
     ap.add_argument("--no-sync", action="store_true", help="use the database as this PC holds it")
     ap.add_argument("--strict", action="store_true",
                     help="a keyword match without a reason fails the run too")
+    ap.add_argument("--exclusions", help="the reasons file (default excluded_cves.yaml in the repo root); "
+                    "a build of another product keeps its own, e.g. the original WiCAN's")
     args = ap.parse_args()
 
     # everything below needs the tool's own environment (PyYAML among it)
@@ -202,6 +204,10 @@ def main():
         except (subprocess.CalledProcessError, OSError) as e:
             die(f"the tool's environment could not be made: {e}")
         sys.exit(subprocess.call([VENV_PY, os.path.abspath(__file__)] + sys.argv[1:]))
+
+    if args.exclusions:
+        global EXCLUSIONS
+        EXCLUSIONS = os.path.abspath(args.exclusions)
 
     bdir = args.build if os.path.isabs(args.build) else os.path.join(ROOT, args.build)
     desc_path = os.path.join(bdir, "project_description.json")
