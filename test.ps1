@@ -173,7 +173,8 @@ function Get-CompDir { param([string]$RelPath)
 
 $targets = @('settings_manager', 'filesystem', 'http_server_manager', 'wifi_manager',
               'log_manager', 'dev_status_manager', 'restart_tracker', 'obd_chip',
-              'api_http', 'socket_manager', 'bridge_manager', 'ble_manager')
+              'api_http', 'socket_manager', 'bridge_manager', 'ble_manager',
+              'imu_manager')
 
 # ---------------------------------------------------------------- reporting
 $script:stages = @()

@@ -412,6 +412,12 @@ void app_main(void)
 
     bool fs_ok = main_boot_start("filesystem", filesystem_start);
     bool sd_ok = main_boot_start("external_storage", external_storage_start);
+    /* the shared I2C bus before the three chips on it (2026-12-14): a chip
+       the last reset cut off in a transfer is freed, a line held low is
+       named once and latched as `i2c_bus_stuck`. The chips' starts below
+       then fail degraded, each within its time limit: until this day the
+       IMU's had none and a line held low stopped the boot there */
+    main_boot_start("i2c_bus", i2c_bus_start);
     /* LED first among the peripherals: boot state is visible early */
     bool led_ok = main_boot_start("led_manager", led_manager_start);
     bool rtc_ok = main_boot_start("rtc_manager", rtc_manager_start);
