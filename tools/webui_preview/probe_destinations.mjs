@@ -3,7 +3,10 @@
    column with a fixed vocabulary, the row's facts as a muted line under its
    topic or URL, Options as a named button, the options panel starting with
    Active on (a dropdown with check boxes over the station networks) and
-   ending with the delivery counters, the Links row with its banner). Run
+   ending with the delivery counters, the Links row with its banner; since
+   2026-12-14 the two "when to send" switches of every type, the row's facts
+   naming them, the status wording Waiting for the car and the two counters:
+   a second page with the first row's rules on and a silent car). Run
    after `python make_preview.py`. Prints `PROBE PASS`. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -98,12 +101,28 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   d().body.click(); await sleep(30);
   check("a click elsewhere closes the list", !dd.classList.contains("open"));
 
+  /* when to send (2026-12-14): two switches on every type, both off on a table stored before that day */
+  const sw = (re, root = panel()) => { const f = [...root.querySelectorAll(".frow")].find((r) => re.test((r.querySelector("label") || {}).textContent || "")); return f ? f.querySelector("input[type=checkbox]") : null; };
+  check("https options: the two rules, above Delivery, both off", !!sw(/^Only while the car answers$/) && !!sw(/^Only when a value changed$/) && !sw(/^Only while the car answers$/).checked && !sw(/^Only when a value changed$/).checked
+    && t2.indexOf("Only while the car answers") < t2.indexOf("Delivery") && t2.indexOf("Only when a value changed") < t2.indexOf("Delivery"));
+  check("the rules say what they do (30 s after the last answer; the timestamp is no change)", /rests 30 s after the car's last answer/.test(t2) && /timestamp does not count as a change/.test(t2));
+  check("Delivery names the two new counters", /Skipped, car silent\s*0/.test(t2.replace(/\s+/g, " ")) && /Skipped, no change\s*0/.test(t2.replace(/\s+/g, " ")));
+  check("facts: no rule named while both are off", !/while the car answers/.test(subOf("cloud")) && !/on change/.test(subOf("cloud")), subOf("cloud"));
+  tick(sw(/^Only when a value changed$/), true); await sleep(30);
+  check("switching on 'Only when a value changed' is named in the row's facts", /on change/.test(subOf("cloud")) && !/while the car answers/.test(subOf("cloud")), subOf("cloud"));
+  tick(sw(/^Only while the car answers$/), true); await sleep(30);
+  check("switching on 'Only while the car answers' is named too", /while the car answers/.test(subOf("cloud")) && /on change/.test(subOf("cloud")), subOf("cloud"));
+  check("the staged rules do not change the status (the device runs the saved table)", /^Failing · retry in 10 s$/.test(statusOf("cloud")), statusOf("cloud"));
+  tick(sw(/^Only while the car answers$/), false); tick(sw(/^Only when a value changed$/), false); await sleep(30);
+  check("switching both off again clears the facts", !/while the car answers/.test(subOf("cloud")) && !/on change/.test(subOf("cloud")), subOf("cloud"));
+
   /* the ABRP row's options: token + api key + car model, no Authentication dropdown */
   options()[1].click(); await sleep(100);   /* close cloud */
   options()[2].click(); await sleep(150);
   const t3 = panel().textContent;
   check("abrp options: user token, API key, placement, car model, Active on", /ABRP user token/.test(t3) && /ABRP API key/.test(t3) && /API key placement/.test(t3) && /Car model/.test(t3) && /Active on/.test(t3) && !/Authentication/.test(t3));
   check("abrp car_model prefilled from the mock", [...panel().querySelectorAll("input")].some((i) => i.value === "hyundai:ioniq5:22:77"));
+  check("abrp options carry the two rules as well", !!sw(/^Only while the car answers$/) && !!sw(/^Only when a value changed$/));
   await sleep(250);
   const t3b = panel().textContent;
   check("abrp options: the ABRP fields line names the missing planning fields and the parameter to name",
@@ -121,6 +140,7 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   options()[2].click(); await sleep(100);   /* close abrp's panel: the new row's is the one to read */
   btn(/Add destination/).click(); await sleep(150);
   check("Add destination adds a 4th row named dest2 with ~/autopid, expanded", rowsOf().length === 4 && rowsOf().some((i) => i.value === "~/autopid" && i.dataset.destUrl === "dest2") && /Retained/.test(panel().textContent));
+  check("a new row has both rules off (the mqtt panel carries them too)", !!sw(/^Only while the car answers$/) && !sw(/^Only while the car answers$/).checked && !sw(/^Only when a value changed$/).checked && !/while the car answers|on change/.test(subOf("dest2")));
   check("the new row reads Not applied yet", /^Not applied yet$/.test(statusOf("dest2")), statusOf("dest2"));
   const newTest = card().querySelector('button[data-dest-test="dest2"]');
   check("the new row's Test is disabled until the restart", newTest && newTest.disabled && /after the restart/.test(newTest.title));
@@ -144,6 +164,35 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   /* the legacy import converts dest1 rule into a row and removes the banner */
   btn(/Import and remove/).click(); await sleep(150);
   check("import adds the timer-rule destination and drops the banner", rowsOf().length === 4 && !/timer rules/.test(card().textContent));
+
+  /* a second page: the first row's saved rules are on and the car is silent */
+  const dom2 = new JSDOM(html, {
+    runScripts: "dangerously", url: "http://wican.local/#/automate/destinations",
+    pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w2) {
+      w2.__mockPreset = { destRules: { only_car_online: true, only_on_change: true }, carOnline: false };
+      w2.matchMedia = () => ({ matches: false, addListener() {}, addEventListener() {} });
+      w2.scrollTo = () => {}; w2.HTMLCanvasElement.prototype.getContext = () => null;
+    },
+  });
+  await sleep(1200);
+  const c2 = [...dom2.window.document.querySelectorAll(".section")].find((x) => /Data Destinations/.test((x.querySelector("h3") || {}).textContent || ""));
+  check("silent car page: the card renders", !!c2);
+  if (c2) {
+    const st2 = (n) => ((c2.querySelector('[data-dest-status="' + n + '"]') || {}).textContent || "").trim();
+    const sub2 = (n) => { const i = c2.querySelector('[data-dest-url="' + n + '"]'); return i ? ((i.parentNode.querySelector(".dest-sub") || {}).textContent || "") : ""; };
+    check("silent car: dest1 (only while the car answers) reads Waiting for the car, a warn chip", /^Waiting for the car$/.test(st2("dest1")) && c2.querySelector('[data-dest-status="dest1"] .chip.warn') !== null, st2("dest1"));
+    check("silent car: the chip's bubble says why and that nothing fails", /nothing has answered for 30 s/.test((c2.querySelector('[data-dest-status="dest1"] .chip') || {}).title || ""));
+    check("silent car: a row without the rule keeps its own status", /^Failing · retry in 10 s$/.test(st2("cloud")) && /^Waiting for Garage$/.test(st2("abrp")), [st2("cloud"), st2("abrp")]);
+    check("silent car: dest1's facts name both rules", /retained/.test(sub2("dest1")) && /while the car answers/.test(sub2("dest1")) && /on change/.test(sub2("dest1")), sub2("dest1"));
+    [...c2.querySelectorAll("button")].filter((b) => /^Options/.test(b.textContent.trim()))[0].click(); await sleep(150);
+    const p2 = c2.querySelector(".dest-panel");
+    const t4 = p2 ? p2.textContent.replace(/\s+/g, " ") : "";
+    const sw2 = (re) => { const f = [...p2.querySelectorAll(".frow")].find((r) => re.test((r.querySelector("label") || {}).textContent || "")); return f ? f.querySelector("input[type=checkbox]") : null; };
+    check("silent car: both switches read on, the counters read 268 and 41", !!p2 && sw2(/^Only while the car answers$/).checked && sw2(/^Only when a value changed$/).checked && /Skipped, car silent\s*268/.test(t4) && /Skipped, no change\s*41/.test(t4), t4.slice(t4.indexOf("Skipped, car"), t4.indexOf("Skipped, car") + 60));
+    check("silent car: no long dash in the card", !c2.textContent.includes("\u2014"));
+  }
+  dom2.window.close();
 
   if (errs.length) { console.log("JS errors:"); errs.forEach((e) => console.log("  " + e)); process.exitCode = 1; }
   else console.log("no JS errors");

@@ -34,13 +34,23 @@ networks):
   the 5 s floor on the period);
 - Add destination (a new row expanded, `Not applied yet`, its Test disabled
   until the restart), the type switch to ABRP, Test on a saved row, delete,
-  the legacy timer-rule import.
+  the legacy timer-rule import;
+- when to send (2026-12-14): the two switches `Only while the car answers`
+  and `Only when a value changed` in the options of every type, both off on
+  the mock's rows and on a new row, each with its help line, a change
+  staged; and a second page with the mock's first row carrying both rules
+  and a silent car (`__mockPreset.destRules`, `carOnline: false`): the chip
+  `Waiting for the car` with its bubble, the other rows' chips unchanged,
+  the facts line naming the rules, both switches on, the Delivery block's
+  `Skipped, car silent` 268 and `Skipped, no change` 41.
 
 ## Records
 
 - 2026-09-19: the first probe, 24 checks.
 - 2026-11-08: the reworked table, `PROBE PASS` (47 checks) plain and with
   `--min` (`test-reports/logs/chip_prompt_2026-11-08/probes_all.log`).
+- 2026-12-14: the two "when to send" switches, `PROBE PASS` (64 checks)
+  plain and with `--min`.
 
 ## Traps
 
@@ -49,3 +59,5 @@ networks):
   options before reading another row's.
 - A probe that presets `__mockPreset.wifi` changes the mock's wifi_manager
   values for that boot only.
+- The second page of the probe is a second JSDOM window with its own
+  preset: the first page's rows are not changed by it.

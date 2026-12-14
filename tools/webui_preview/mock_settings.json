@@ -559,6 +559,12 @@
        },
        "networks": {
         "type": "string"
+       },
+       "only_car_online": {
+        "type": "boolean"
+       },
+       "only_on_change": {
+        "type": "boolean"
        }
       },
       "required": [
@@ -581,7 +587,9 @@
       "car_model": "",
       "retain": true,
       "full_first": true,
-      "networks": ""
+      "networks": "",
+      "only_car_online": false,
+      "only_on_change": false
      }
     },
     "cli": {
