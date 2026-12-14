@@ -36,6 +36,9 @@ Roles (the bench fixtures; TESTING.md "physical-setup matrix"):
                    not part of the ECU sim v2 bench
   psu              a legacy OWON P4305 (FTDI 'USB Serial Port'; `--probe-psu` confirms it by *IDN?);
                    absent on the ECU sim v2 bench
+  imu_shaker       the IMU shaker's console (a XIAO ESP32-S3 driving an LRA motor fixed to the
+                   WiCAN; lib/imu_shaker.py). The same USB ids as ECU sim v2's debug console:
+                   told apart by its USB serial number alone, never by opening a port
 
 Exit 0 when the WiCAN console was found, 1 otherwise (usable as a health check).
 """
@@ -54,7 +57,7 @@ HERE = Path(__file__).resolve().parent
 RECORD = HERE / "bench_ports.json"
 
 ROLE_ORDER = ["wican_console", "dongle_uart", "ecu_sim_console", "ch342_console", "ch342_obd",
-              "sim_v1_cdc", "psu"]
+              "sim_v1_cdc", "psu", "imu_shaker"]
 ROLE_NOTE = {
     "wican_console": "2,000,000 baud console, esptool 460800; OPENING IT RESETS THE DUT",
     "dongle_uart": "dongle UART0 (115200), as wired on 2026-10-12",
@@ -63,6 +66,7 @@ ROLE_NOTE = {
     "psu": "a legacy OWON P4305, SCPI 115200",
     "ch342_console": "DUT USB-C cabled to the PC: console (opening it resets the DUT)",
     "ch342_obd": "DUT USB-C cabled to the PC: usb_obd ELM port",
+    "imu_shaker": "the IMU shaker's command line (lib/imu_shaker.py), found by its USB serial number",
 }
 ABSENT_NOTE = {
     "ch342_console": "the DUT's USB-C is not cabled to the PC (host role: dongle / USB-Ethernet)",
@@ -72,6 +76,8 @@ ABSENT_NOTE = {
     "sim_v1_cdc": "no 'MeatPi USB-CAN Device' enumerated (the first-generation box is off the PC)",
     "wican_console": "no quad-UART channel B enumerated: is the adapter plugged in?",
     "dongle_uart": "no quad-UART channel A enumerated",
+    "imu_shaker": "no 303A:1001 port with the shaker's USB serial number (only the motion sensor's "
+                  "benches need it; another board: WICAN_SHAKER_SERIAL)",
 }
 # quad-UART channel letter from the USB interface number in pyserial's LOCATION (…:x.<iface>)
 CH344_IFACE = {"0": "A", "2": "B", "4": "C", "6": "D"}
@@ -146,8 +152,20 @@ def _channel(p: dict) -> str | None:
     return CH344_IFACE.get(m.group(1)) if m else None
 
 
+def _shaker_serial() -> str:
+    """The IMU shaker's USB serial number as lib/imu_shaker.py names it (the
+    environment, else the bench's board), hex digits only; '' when unknown."""
+    try:
+        sys.path.insert(0, str(HERE / "lib"))
+        import imu_shaker  # noqa: E402
+        return imu_shaker.wanted_serial()
+    except Exception:  # noqa: BLE001  (the detector must never fail over an optional fixture)
+        return ""
+
+
 def classify(ports: list[dict]) -> dict:
     roles: dict[str, dict] = {}
+    shaker = _shaker_serial()
     candidates: dict[str, list] = {"psu": [], "ecu_sim_console": []}
     spare, unclassified, ignored = [], [], []
     for p in sorted(ports, key=lambda x: (len(x["port"]), x["port"])):
@@ -174,6 +192,11 @@ def classify(ports: list[dict]) -> dict:
             roles["sim_v1_cdc"] = _rec(p, "MeatPi USB-CAN Device")
             continue
         if vid == VID_SIM_V2_CONSOLE and pid == PID_SIM_V2_CONSOLE:
+            # the IMU shaker has the same USB ids: its serial number tells it apart
+            if shaker and re.sub(r"[^0-9A-Fa-f]", "", p.get("serial", "")).upper() == shaker:
+                roles["imu_shaker"] = dict(_rec(p, "IMU shaker, by serial"),
+                                           serial=p.get("serial", ""))
+                continue
             rec = _rec(p, "ECU sim v2 debug console")
             rec["serial"] = p.get("serial", "")
             candidates["ecu_sim_console"].append(rec)

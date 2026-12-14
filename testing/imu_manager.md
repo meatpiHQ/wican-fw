@@ -39,9 +39,12 @@ steps, the markers and the E lines to expect are in the app's README. A
 check that does not hold prints `TEST FAILED: steps 0x<mask>` in the place
 of `TEST DONE`, so the stage says FAIL.
 
-The host suite beside it (`.\test.ps1 host imu_manager`, 15 tests) covers
-the rule for a chip that stops answering: lost after five failed polls in a
-row, asked once per 30 s while lost, back at the first answer.
+The host suite beside it (`.\test.ps1 host imu_manager`, 31 tests since
+2026-12-15, 15 of them the motion sensor's) covers the rule for a chip that
+stops answering: lost after five failed polls in a row, asked once per 30 s
+while lost, back at the first answer. The other 16 are the pure logic of the
+IMU shaker's firmware, the bench instrument that shakes the unit on command:
+[imu_shaker_check.md](imu_shaker_check.md), [imushake.md](imushake.md).
 
 ## Records
 
@@ -137,6 +140,11 @@ line held (0 of 22 and 0 of 17 requests, about 25 mA).
 Logs of these runs: `internal/No-Wakeup-issue/bench/logs/fix_composed_*.log`
 (the console capture among them); the record of the report:
 `internal/No-Wakeup-issue/README.md`.
+
+**2026-12-15 09:28, the host suite with the shaker's 16 cases, on rpi001:
+`31 Tests 0 Failures 0 Ignored`.** `.\test.ps1 host imu_manager`,
+`test-reports/2026-12-15_0928_host_imu_manager.md`. The same sources had
+passed with gcc in WSL (ASan and UBSan) at 01:40 that night.
 
 ## Putting the unit back
 

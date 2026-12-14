@@ -1,0 +1,12 @@
+label = "IMU shaker"
+desc = "A Seeed XIAO ESP32-S3 driving an LRA motor (DFRobot DRI0056, TM6605) fixed to the WiCAN: shakes the unit on command for the motion sensor's benches"
+optional = true
+doc = "Firmware, wiring and commands: components/imu_manager/shaker/README.md in the MeatPi components repo. The PC side is lib/imu_shaker.py. Its console is the ESP32-S3's USB Serial/JTAG port (303A:1001), the SAME USB ids as ECU sim v2's debug port, so it is told apart by its USB serial number only (the board's MAC) and no port is ever opened to find out what it is. `serial = auto` takes WICAN_SHAKER_SERIAL or the bench's board named in lib/imu_shaker.py; `port` names a COM port outright. The probe asks `id` and `status` (no vibration); a port held by a running bench counts as present."
+
+[config]
+port = "auto"
+serial = "auto"
+
+[health]
+cmd = "${python} \"${dir}/probe.py\" --port ${port} --serial ${serial}"
+timeout_s = 15

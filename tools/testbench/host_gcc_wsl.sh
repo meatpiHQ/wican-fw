@@ -89,8 +89,14 @@ case "${1:-}" in
         ES="$COMP/external_storage"
         SRCS="$ES/host_test/main/test_main.c $ES/es_detect.c $ES/es_probe.c"
         INC="-I$ES -I$ES/include" ;;
+    imu_manager)
+        # the motion sensor's pure layers and the shaker firmware's
+        # (2026-12-15: the shaker written while the bench was held)
+        IM="$COMP/imu_manager"
+        SRCS="$IM/host_test/main/test_main.c $IM/host_test/main/test_shaker.c $IM/imu_manager_policy.c $IM/imu_manager_migrate.c $IM/shaker/main/shaker_cmd.c $IM/shaker/main/shaker_prog.c $IM/shaker/main/tm6605_effects.c $CJSON/cJSON.c"
+        INC="-I$IM -I$IM/include -I$IM/shaker/main -I$CJSON" ;;
     *)
-        echo "usage: $0 <vpn_manager|config_backup|restart_tracker|fw_update|partition_migrate|ota_manager|http_client_manager|espnetlink_link|external_storage>"; exit 2 ;;
+        echo "usage: $0 <vpn_manager|config_backup|restart_tracker|fw_update|partition_migrate|ota_manager|http_client_manager|espnetlink_link|external_storage|imu_manager>"; exit 2 ;;
 esac
 
 gcc -std=gnu11 -DUNITY_INCLUDE_DOUBLE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -O1 -g \
