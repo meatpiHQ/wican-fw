@@ -57,6 +57,7 @@ RING_J2534 = "j2534_server"
 RING_REFUSED_J2534 = "write refused: the CAN node may not talk yet"
 RING_REFUSED_CORE = "can_core: transmit refused: the node may not talk"
 RING_ADOPTED = "bitrate stated by the tester"
+BOOT_MARK = "---- boot ----"
 
 fails = []
 passes = []
@@ -104,9 +105,12 @@ class Dut:
         s.pop("pending_reboot", None)
         return s
 
-    def ring_count(self, needle):
+    def ring_count(self, needle, this_boot=False):
+        """@p this_boot: only behind the last boot mark. The ring keeps 16 KB
+        over a restart, and a line from before it drops out at any moment."""
         try:
-            return self.api("/api/logs/ring", raw=True).count(needle)
+            ring = self.api("/api/logs/ring", raw=True)
+            return (ring.rsplit(BOOT_MARK, 1)[-1] if this_boot else ring).count(needle)
         except Exception:
             return -1
 
@@ -403,13 +407,14 @@ def legs(dut, pcan, jh, jp, sh, sp):
     time.sleep(2)
     c4 = dut.can("state", "adopted", "listen_only")
     check("S1 detecting again after the restart", c4.get("state") == "detecting" and not c4.get("adopted"), c4)
-    ring_a1 = dut.ring_count(RING_ADOPTED)
+    ring_a1 = dut.ring_count(RING_ADOPTED, this_boot=True)
     pcan.clear()
     got = slcan_probe(sh, sp)
     c5 = dut.can("state", "adopted", "listen_only", "baud_kbps")
     check("S2 S6 was taken: running at 500, adopted, not listen-only", c5.get("state") == "running" and c5.get("adopted") is True and c5.get("listen_only") is False and c5.get("baud_kbps") == 500, c5)
     check("S3 the slcan client's t7DF reached the bus and the answer came back", pcan.saw(0x7DF, "0201", within=0.5) and b"t7E8" in got, {"bus": {hex(k): v[:1] for k, v in pcan.seen.items()}, "got": got[:40]})
-    check("S4 the ring says the bitrate was stated", dut.ring_count(RING_ADOPTED) > ring_a1, (ring_a1, dut.ring_count(RING_ADOPTED)))
+    check("S4 the ring says the bitrate was stated", dut.ring_count(RING_ADOPTED, this_boot=True) > ring_a1,
+          (ring_a1, dut.ring_count(RING_ADOPTED, this_boot=True)))
     return restarts
 
 
