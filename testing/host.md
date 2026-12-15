@@ -10,6 +10,19 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-15 13:25, `.\test.ps1 host data_logger`: PASS, 64 tests (5 new)**
+(`test-reports/2026-12-15_1325_host_data_logger.md`), the export route's file list (a user's Store and
+forward that stopped after a few days; the device half is the stage `logexport`). New, all in
+`test_export.c`: the files a request lists start at the request (a cursor's file, a moment in time's
+file, the oldest when nothing is asked) and the list says when the card holds newer ones; the list is
+the same whatever order the folder hands the files over in; a walk over 500 files with 64 a request
+reaches every file once, in 8 requests; the edges (exactly as many files as the list holds, one more,
+an empty card, a moment in time with a full list behind its file, a list without room); one answered
+request as the JSON of `export.recent[]`, with its longest form (239 characters)
+fitting `DL_EXPORT_READ_JSON_MAX`. The first run of the day (13:17, 1 failure) was that last case
+against a buffer of 200 bytes: the longest entry did not fit what the callers gave it, and they now
+share the constant.
+
 **2026-12-11 09:21 to 09:25, six suites on the sources that go into the commits: components pull requests 19, 20 and 22 (overkillthemighty) merged with our part on top, and the two parts built from pull request 21 (the while rules on a group, the car's-bus filters read by the CAN interface; the pull request itself is not merged), uncommitted: all PASS.**
 `host event_manager`: 47 tests (`test-reports/2026-12-11_0922_host_event_manager.md`; 40 before, 4 from pull request 21's `test_hold.c`, 3 new of ours: the rule of GitHub issue #1048 with its own trigger `autopid.param` let go for an old value and taken up again when the value is back as it was, not taken up after an undo its value asked for, and one event's "no" that a good live value outlives). With the pull request's own two lines put back in `event_manager_eval.c` (on the Pi's copy only, 03:45 that night) those three failed: red before, green after.
 `host autopid`: 247 tests (`test-reports/2026-12-11_0921_host_autopid.md`; 221 before, 15 of pull request 22 (`test_dtc_db_find.c`, `test_dtc_db_split.c`, `test_dtc_db_lb.c`), 4 from pull request 21 (the three cases of `test_hs.c`: which filters the CAN interface feeds, nothing to feed, when a frame is evaluated; and the holds on a group), 1 new of ours on that part (`test_chip_quiet`: when the chip has nothing to ask, and whether that is for a group that is off), 6 new of ours in `test_dtc_db_names.c`: a database's name, a folder entry taken, left or too large, the 5 characters a code is keyed on, eight card names pushing a flash name out of the listing, how long looked-up descriptions hold, a query value decoded). The listing test first failed against the pull request's way of taking a card's entries out of a half-done listing: a flash database fell out with them. The listing is now put back as it stood with the flash folder alone.

@@ -36,7 +36,11 @@ Legs (every check prints PASS/FAIL):
       the rows, the hours, the cursor, no errors), the recorder holds the
       seeded hour's mean/min/max exactly, the device's export counters moved,
       and the live rows of the hour in progress are deferred with a follow-up
-      booked
+      booked. Since 2026-12-15, when the two sides keep them: the
+      integration's record of its runs names this pull (the trigger, what
+      was asked, where the device ended), and the unit's list of the
+      requests it answered (export.recent) shows the same pull from the
+      Home Assistant's address; b4 holds the record to the trigger `button`
   b4  idempotent: the Catch up history button runs the pull again; the
       cursor made it cheap (only the deferred rows are read again), nothing
       is imported twice, the statistics do not change
@@ -798,9 +802,37 @@ def main():
                       json.dumps({k: hs.get(k) for k in ("rows_deferred", "followup_in", "followup_due")}))
                 metric("b3_rows_fetched", hs.get("rows_fetched"))
                 metric("b3_pages", hs.get("pages"))
+                # the integration's own record of its runs (history_log.py,
+                # 2026-12-15): the run just judged is its last entry, with
+                # why it ran and the places of the pull. An integration
+                # without the record is told, not judged.
+                runs = hs.get("runs")
+                if runs is None:
+                    log("b3: the integration under test keeps no record of its runs (history_sync.runs): not checked")
+                else:
+                    kept = runs[-1] if runs else {}
+                    check("[b3] the integration's record names this pull: asked for by the push that ended the silence, what was asked, where the device ended",
+                          kept.get("trigger") in ("push_after_silence", "after_rate_limit") and kept.get("outcome") == "imported"
+                          and kept.get("rows") == hs.get("rows_fetched") and bool(kept.get("asked"))
+                          and ":" in str(kept.get("device_ended_at")) and kept.get("device_ended_at") == hs.get("end_cursor"),
+                          json.dumps({k: kept.get(k) for k in ("at", "trigger", "outcome", "asked", "device_ended_at", "next_start", "rows")}))
+                    found["record_end"] = kept.get("device_ended_at")
             lg_after = dut.get("/api/logger").get("export", {})
             check("[b3] the device counted the reads", lg_after.get("reads", 0) > lg_before.get("reads", 0) and lg_after.get("rows", 0) >= 1200,
-                  json.dumps(lg_after))
+                  json.dumps({k: v for k, v in lg_after.items() if k != "recent"}))
+            # the same pull seen from the unit (export.recent, 2026-12-15): its
+            # last answered export request came from the Home Assistant's
+            # address and ended where the integration's record says it did
+            recent = lg_after.get("recent")
+            if recent is None:
+                log("b3: this firmware keeps no list of the requests it answered (export.recent): not checked")
+            elif found.get("record_end"):
+                asked = [r for r in recent if r.get("route") == "export"]
+                ha_addr = urllib.parse.urlparse(reg.get("url") or "").hostname
+                check("[b3] the unit's list of its readers shows the same pull: from the Home Assistant's address, ended at the record's place, nothing more",
+                      bool(asked) and asked[-1].get("cursor") == found["record_end"] and asked[-1].get("more") is False
+                      and asked[-1].get("gone") is False and asked[-1].get("peer") == ha_addr,
+                      f"the record ends at {found['record_end']}, the Home Assistant is {ha_addr}; the unit: {json.dumps(asked[-2:])}")
             # the statistics in the recorder
             stats = ha.statistics(found["entity"], min(exp2) - 3600) if exp2 else {}
             for h, (mean, mn, mx) in sorted(exp2.items()):
@@ -819,6 +851,10 @@ def main():
             check("[b4] the Catch up history button pressed", code == 200, f"{btn} {code}")
             hs = wait_sync(ha, entry_id, fin_before, 120, "b4")
             check("[b4] the second pull ran", hs is not None)
+            if hs and hs.get("runs"):
+                kept = hs["runs"][-1]
+                check("[b4] the integration's record names the button as the reason of this run", kept.get("trigger") == "button",
+                      json.dumps({k: kept.get(k) for k in ("at", "trigger", "outcome", "rows")}))
             rc, marks4 = pi(args.pi, f"cat {args.ha_config}/.storage/wican.history_{entry_id} 2>/dev/null")
             log(f"b4: marks stored {' '.join(marks4.split())[:160]}; device export {json.dumps(dut.get('/api/logger').get('export'))}")
             if hs:

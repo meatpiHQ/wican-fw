@@ -38,6 +38,18 @@ unexpected reset, no E line from ha_webhooks, data_logger, sleep_manager or
 autopid. The HA entry for the bench unit stays (reloaded in b6), and the
 installed integration is back when the run brought its own.
 
+**The pull seen from both sides (2026-12-15).** When the integration under
+test keeps a record of its runs (`history_log.py`: `history_sync.runs` in
+the diagnostics), b3 holds the record's last entry to the pull it just
+judged: the trigger (`push_after_silence`, or `after_rate_limit` when the
+return fell inside the rate limit), the outcome `imported`, the rows, what
+was asked, and where the device's answer ended; b4 holds it to the trigger
+`button`. When the firmware keeps the list of the requests it answered
+(`/api/logger` `export.recent[]`), b3 holds the last export request of that
+list to the record: it came from the Home Assistant's address, it ended at
+the same cursor, with nothing more. An integration or a firmware without
+them is told in the run's log and not judged.
+
 **What a run must not inherit, and must not leave (2026-12-06).** Two
 things the `hapassword` stage showed the night before
 ([hapassword.md](hapassword.md)) hold for this bench as well, and it got
@@ -294,6 +306,34 @@ loaded. A run that died leaves its copy in place and the installed one as
 `wican.installed`; the next run of this bench, of `hadrive` or of
 `hapassword` on that Home Assistant puts it back first.
 
+**The bench HA keeps the unit's certificate, and a unit that shows another
+one is refused (2026-12-15).** An integration with `device_tls.py` keeps
+the fingerprint of the certificate the unit showed when the entry was made
+(`tls_fingerprint` in `.storage/core.config_entries`). When the unit has
+made a new certificate since (a full factory reset does), the integration
+logs `10.42.1.41 shows another certificate than the one kept for it` and
+does not use the unit's API. The stage then fails in a way that names none
+of this: b0's webhook check shows the unit's own push settings, b3 and b4
+see no pull, `wican.save_gpx` answers 500, and b5 ends in `GET /api/sleep:
+... forcibly closed` (no read pushed the countdown out, the unit fell
+asleep). Seen 2026-12-15 13:54 (`test-reports/2026-12-15_1354_habackfill.md`,
+7 failed): the entry held the fingerprint of 2026-12-05 (`26e6ec58...`), the
+unit showed `89:D6:E3:5A...`; when and why the unit's certificate changed
+was not looked up. The cure, with the Home Assistant stopped: write the
+unit's fingerprint (`GET /api/auth/state`, `https.fingerprint`, as 64 hex
+digits without the colons) into the entry's `tls_fingerprint`, the way
+`ha_device_tls_bench.py` edits it for its p4; or confirm the certificate in
+the integration's dialog. Done by hand that day (the file as it was:
+`rpi001:~/core.config_entries.before_fingerprint_2026-12-15`). It says
+nothing about the firmware or the integration under test.
+
+**A card without a `/sd/logs` folder gets one, with the clock journal in
+it, and keeps both (seen 2026-12-15).** `has_journal()` answers "not known"
+when the folder cannot be listed, and b6 removes the journal only when the
+card is known to have had none. After a run on such a card:
+`DELETE /api/fs/file?path=/sd/logs/clock.jsonl`, then the same for
+`/sd/logs` (done by hand that day). Not fixed in the bench.
+
 Until 2026-12-06 a run left the bench HA's webhook registered on the
 unit: the bench took the push settings "as found" after its b0 had
 reloaded the entry, which registers the webhook, and b6 reloaded the
@@ -359,3 +399,5 @@ it has to be the bench AP's address for a station-side run.
 **Trap added by these runs.** The bench's as-found decides what `[b3]` sees: a unit that arrives with the logger off gives the entry's first run nothing to defer, so no follow-up is pending and the gap end is booked. A unit that has store and forward on, the configuration a user runs, shows the dropped pull. A leg that arrives with it on is owed. A second run on the same card needs the first run's log file gone (the GPS track leg counts every point of the last six hours).
 
 **2026-11-19, Home Assistant 2026.11.2 and the integration release `v2.0.0-beta1` (jay-oswald/ha-wican `36cabd5`, the merge of `1209458`), against `v6.0.0p-beta.11-38-g8abdb5b`, unit `14c19f457fd9` straight from Quick Setup (the preparation of beta.12)** (`test-reports/logs/beta12_prep_2026-11-19/habackfill_run1.log`, `habackfill_run2.log`). The fresh install on rpi001 upgraded to 2026.11.2 (the newest on PyPI that day), a new config folder, the unit taken from the discovery card. `run_habackfill_fresh.py`: **HA BACKFILL PASS, 53 checks**, the unit arriving with the logger off: the pull ran 72 s after the pushes returned (2 pages, 1555 rows, the seeded hour imported from its 1200 rows, 355 live rows deferred), the button imported nothing twice, the GPS track and the service, the sleep leg read 4 pages (4019 rows) with the countdown held; no E line, no unexpected reset, two planned restarts. Run 1 stopped at once on the bench: it looked for its entry by a title equal to the address, an entry taken from the discovery card is titled `wican_<id>.local`, so it tried to add the unit again and the flow answered `already_configured`; the bench takes either title now. Home Assistant's log over the session: no error; one deprecation warning of 2026.11 from the integration (`DeviceEntry.config_entries`, when `wican.save_gpx` ran) and six "invalid authentication" warnings that are the bench's own `GET /api/` without a token. Not covered here: the unit arriving with store and forward already on (the dropped pull of 2026-11-16 is the integration's, and `v2.0.0-beta1` is the same code).
+
+**2026-12-15, the bench Home Assistant with the integration under test (`meatpi-multi-device` at `71f3b36` plus the uncommitted record of the catch-up, `history_log.py`), against `v6.0.0p-beta.18-3-ge797b4e-dirty` (the export route lists its files by name, `export.recent[]`), unit `14c19f457fd9`.** 13:54 `HA BACKFILL FAIL`, 7 failed (`test-reports/2026-12-15_1354_habackfill.md`): the kept certificate, see the trap above; nothing was pulled, so it says nothing about either change. 14:22 `HA BACKFILL PASS` (588 s, `test-reports/2026-12-15_1422_habackfill.md`) once the entry held the unit's fingerprint: the pull of b3 in 2 pages, 1387 rows, the seeded hour exact. The integration's record as the stopped Home Assistant had kept it on disk (`.storage/wican.history_log_<entry_id>`, read by hand, then removed): five runs, `device_reached` twice with the outcome `failed` and the error "the device's parameter log is not JSON lines or CSV" (the unit as found logs to sqlite, b1 had not staged jsonl yet), `push_after_silence` `imported` with 1387 rows, `button` `waiting_for_the_hour_to_end`, `button` `imported` with 4888 rows (b5), and `not_run`: `rate_limited` 2. 14:33 `HA BACKFILL PASS` (585 s, 63 checks, `test-reports/2026-12-15_1433_habackfill.md`) with the three checks of "The pull seen from both sides" added between the two runs: the record's last entry `{"trigger": "push_after_silence", "outcome": "imported", "asked": "1794713849", "device_ended_at": "1797305634:85421", "rows": 1382}`, the unit's last export request from 10.42.1.1 ended at that cursor with `more: false`, and the button's run is named `button`. The card was left with `/sd/logs/clock.jsonl` (the trap above) and put back by hand.
