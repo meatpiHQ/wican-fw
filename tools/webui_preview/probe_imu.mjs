@@ -8,8 +8,9 @@
    choices show; switched on but not restarted the button is off and the line
    says why; the live values are the device's, about once a second, three axes
    in columns, "-" for a sensor that does not answer, and they stay what they
-   were when one request fails; the widest values there are fit a phone; the row
-   "Level and direction" reads like the page's other rows with a button: plain text
+   were when one request fails; the widest values there are fit a phone; on a
+   phone the name of every setting stands above its control; the row "Level
+   and direction" reads like the page's other rows with a button: plain text
    at the left, a small button whose right edge is the row's, no status pill,
    on a desktop and on a phone, and nothing makes the page wider; the choices
    sit behind "Show advanced" with their units; looking and the dialog stage no
@@ -156,6 +157,12 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]]) {
   await page.locator('#view .frow[data-key="livevalues"] .ibtn').click();
   check(name + ": the bubble says which way the axes point", /X points right, Y away from you into the OBD port, Z up/.test(await page.locator(".ibubble").textContent()));
   await page.keyboard.press("Escape");
+  if (width < 500) {
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#view .frow")].filter((x) => x.offsetParent && x.querySelector(":scope > label") && x.querySelector(":scope > .ctl")).map((x) => {
+      const l = x.querySelector(":scope > label").getBoundingClientRect(), c = x.querySelector(":scope > .ctl").getBoundingClientRect();
+      return [x.dataset.key, l.bottom <= c.top + 0.5 && Math.abs(l.left - c.left) < 1]; }));
+    check("phone: the name of every setting stands above its control", rows.length >= 5 && rows.every((x) => x[1]), rows);
+  }
   await page.context().close();
 }
 

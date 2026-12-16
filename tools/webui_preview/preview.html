@@ -4945,6 +4945,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
   .page{padding:18px 14px 48px}
   .tiles{grid-template-columns:repeat(2,1fr)}
   .frow{grid-template-columns:1fr;gap:5px 0}
+  .frow .help{grid-column:1}   /* in column 2 it makes one, and the label is squeezed beside it */
+  .dest-panel .frow .help{grid-column:2}   /* keeps its two columns here */
   .frow>label{margin-top:10px}
 }
 @media(max-width:480px){
