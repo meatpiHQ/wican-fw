@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PC wrapper: sync tools/testbench/ble to rpi001 and run one Pi-side BLE
+"""PC wrapper: sync tools/testbench/ble, and the shared modules of
+tools/testbench/lib beside it, to rpi001 and run one Pi-side BLE
 bench under sudo with the user's bleak on PYTHONPATH, streaming its output.
 
   python tools/testbench/ble/ble_pi_run.py ble_http_pi.py --dut 10.42.1.194
@@ -22,9 +23,11 @@ def main():
         return 2
     script, args = sys.argv[1], sys.argv[2:]
     subprocess.run(["ssh", "-o", "BatchMode=yes", BENCH,
-                    "mkdir -p ~/wican/tools/testbench/ble"], check=True)
-    files = [os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith(".py")]
-    subprocess.run(["scp", "-q"] + files + [f"{BENCH}:~/wican/tools/testbench/ble/"], check=True)
+                    "mkdir -p ~/wican/tools/testbench/ble ~/wican/tools/testbench/lib"], check=True)
+    for name in ("ble", "lib"):
+        src = os.path.join(os.path.dirname(HERE), name)
+        files = [os.path.join(src, f) for f in os.listdir(src) if f.endswith(".py")]
+        subprocess.run(["scp", "-q"] + files + [f"{BENCH}:~/wican/tools/testbench/{name}/"], check=True)
     cmd = (f"cd ~/wican/tools/testbench/ble && sudo env PYTHONPATH={PP} "
            f"python3 -u {script} " + " ".join(args))
     p = subprocess.Popen(["ssh", "-o", "BatchMode=yes", BENCH, cmd],

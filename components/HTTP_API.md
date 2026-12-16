@@ -25,7 +25,7 @@
 > | battery voltage | `battery_monitor/README.md` (single route) |
 > | RTC time (read/set) | `rtc_manager/README.md` |
 > | certificate sets (list/upload/delete) | `cert_manager/README.md` |
-> | IMU activity/accel/temp | `imu_manager/README.md` (single route) |
+> | IMU: activity, acceleration, gyro, level and direction | 6e below; the stream `/ws/imu`: `imu_manager/IMU_STREAM_PROTOCOL.md` |
 > | WebSocket channels (`/ws/*`) | `websocket_manager/README.md` |
 >
 > Change protocol (**mandatory**: Standard rev 2.3 §6): a change to any
@@ -442,7 +442,50 @@ starts without a clock (the bench's drained-caps unit on demand).
 
 | Route | Method | Behavior |
 |---|---|---|
-| `/api/imu` | GET | `{"activity":"stationary\|active\|unknown","accel":{"x":0.01,"y":0.02,"z":1.00},"temp":34.5}`: accel in g (expect ≈1 g on one axis at rest: gravity), die temp °C; `null` fields when the chip is unreadable |
+| `/api/imu` | GET | With live data off (the default): `{"activity":"stationary\|active\|unknown","accel":{"x":0.010,"y":0.020,"z":1.000},"temp":34.5,"live":false,"bump":null}`: accel in g (expect ≈1 g on one axis at rest: gravity), die temp °C; `null` fields when the chip is unreadable. `live` and `bump` since 2026-12-16. With live data on: the keys below |
+| `/api/imu/level` | POST | `{"action":"measure"\|"cancel"\|"clear"}` (2026-12-16) -> the `GET /api/imu` answer. Sets up level and direction: `measure` = the car stands on level ground, then it is driven; `cancel` = stop measuring, what was set up before stays; `clear` = forget it. 400 for another action; 409 `the live data is off (setting live)` or `the motion sensor does not answer` |
+
+**The live data** (2026-12-16; the settings `live` (false), `live_rate`,
+`gyro_range`, `accel_range` of `imu_manager`, reboot-to-apply). With it on
+the answer is the newest sample, all of it read at one moment:
+
+```json
+{"activity":"stationary","accel":{"x":0.023,"y":-0.990,"z":-0.130},"temp":34.5,
+ "live":true,"ts_ms":123456,"gyro":{"x":-1.02,"y":-0.55,"z":-1.10},
+ "rate":50,"accel_range":2,"gyro_range":500,
+ "level":{"state":"ready","progress":0,"moving":false,"failed":false,
+          "starts":0,"bend":false,"time":1797376917},
+ "car":{"yaw_rate":0.02,"accel":0.001,"corner":-0.002,"pitch":0.31,"roll":-0.12},
+ "bump":{"g":0.42,"axes":4,"age_s":12},
+ "samples":27894,"errors":0,"late":0,
+ "streams":{"websocket":{"listening":true,"frames":1200,"samples":2400,"dropped":0},
+            "bluetooth":{"listening":false,"frames":0,"samples":0,"dropped":0}}}
+```
+
+- `ts_ms`: when the chip was read, milliseconds since WiCAN started. `gyro`:
+  degrees a second around the sensor's axes, with the sensor's zero offset.
+  `ts_ms`, `gyro`, `accel` and `temp` are `null` when the sensor has not
+  answered for a second.
+- `car` is `null` until level is known. Then `yaw_rate` (degrees a second,
+  positive to the left) is there and the other four are `null` until
+  forward is known too: `accel` (g, positive speeding up, negative
+  braking), `corner` (g, positive in a left turn), `pitch` (degrees,
+  positive nose up), `roll` (degrees, positive leaning to the right).
+- `level.state`: `none`, `measuring` (`progress` 0 to 100, `moving`: the car
+  does not stand still), `level` (up is known, forward is being learned:
+  `starts` of the 2 pushes that have to agree, `bend`: enough of a corner
+  was driven), `ready`. `failed`: the last measurement gave up after a
+  minute. `time`: when level was measured (epoch seconds, 0 = the clock was
+  not set).
+- `bump`: the last one since the start, `null` when there was none. `g` is
+  `null` while live data is off. `axes`: bit 0 = Z, bit 1 = Y, bit 2 = X.
+- `streams`: what went out since the start, per link. `dropped` counts
+  samples a link was too slow for.
+
+**All samples, 25 to 200 a second: the WebSocket `/ws/imu`** (binary
+frames, the channel `ws_imu` of `websocket_manager`, silent while live data
+is off), or over Bluetooth `FFF9`. The bytes, the axes and a reader in
+Python: `imu_manager/IMU_STREAM_PROTOCOL.md`.
 
 Motion events are an in-firmware surface (`imu_manager_subscribe`, see
 `imu_manager/README.md`): no HTTP push; poll `activity` or watch the
@@ -954,6 +997,8 @@ Not HTTP request/response, but the same server and a reserved namespace:
 settings-defined channels (defaults: `ws_obd` `/ws/obd` binary **ships
 ENABLED**, paired with `bridge_manager`'s default `obd<->ws_obd` bridge,
 so OBD over WebSocket works out of the box on a factory-fresh device;
+`ws_log` `/ws/log` text and, since 2026-12-16, `ws_imu` `/ws/imu` binary
+(6e) are there and silent until their own settings switch the data on;
 `ws_can` `/ws/can` binary and `ws_cli` `/ws/cli` text stay parked until
 enabled) upgrade at their path, gate `max_clients` before the 101, and
 bridge to whatever endpoint the `bridge_manager` settings pair them with

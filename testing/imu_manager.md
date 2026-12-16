@@ -1,10 +1,10 @@
-# The motion sensor and the shared I2C bus with a line held low
+# The motion sensor: the shared I2C bus with a line held low, and the live data
 
 Command: `.\test.ps1 target imu_manager -Port COMx`.
 Expected: the markers of `components/imu_manager/test_apps/README.md` in
-order, then `TEST DONE`. The verdict line shows `errors=11 warnings=1`: the
+order, then `TEST DONE`. The verdict line shows `errors=13 warnings=7`: the
 app provokes real faults (the list is in that README).
-About 45 s, 64 s with an incremental build and the flash.
+About 80 s, 132 s with the build and the flash.
 Index: [../TESTING.md](../TESTING.md).
 
 ## What it guards
@@ -34,17 +34,24 @@ Since that day:
 
 One step per boot, the bus lines forced by the app itself (nothing is
 wired): a line pulled low while the poll task runs, SDA low at the start,
-SCL low at the start, a chip cut off in the middle of a read. The table of
+SCL low at the start, a chip cut off in the middle of a read, and since
+2026-12-16 the live data (a start at 200 samples a second from a chip that
+runs in low power, the sensor lost and back with its gyro, the way to
+sleep). The table of
 steps, the markers and the E lines to expect are in the app's README. A
 check that does not hold prints `TEST FAILED: steps 0x<mask>` in the place
 of `TEST DONE`, so the stage says FAIL.
 
-The host suite beside it (`.\test.ps1 host imu_manager`, 31 tests since
-2026-12-15, 15 of them the motion sensor's) covers the rule for a chip that
+The host suite beside it (`.\test.ps1 host imu_manager`, 67 tests since
+2026-12-16) covers the rule for a chip that
 stops answering: lost after five failed polls in a row, asked once per 30 s
-while lost, back at the first answer. The other 16 are the pure logic of the
-IMU shaker's firmware, the bench instrument that shakes the unit on command:
+while lost, back at the first answer (15 tests with the settings and the
+activity state), and the live data: rest, level, forward and the car's
+values against a simulated car (29), the frames byte for byte (7). The other
+16 are the pure logic of the IMU shaker's firmware, the bench instrument that shakes the unit on command:
 [imu_shaker_check.md](imu_shaker_check.md), [imushake.md](imushake.md).
+The live data on the composed firmware: [imulive.md](imulive.md),
+[bleimu.md](bleimu.md).
 
 ## Records
 
@@ -140,6 +147,20 @@ line held (0 of 22 and 0 of 17 requests, about 25 mA).
 Logs of these runs: `internal/No-Wakeup-issue/bench/logs/fix_composed_*.log`
 (the console capture among them); the record of the report:
 `internal/No-Wakeup-issue/README.md`.
+
+**2026-12-16 10:10, the app with the live data's step 4: `TEST DONE`, 132 s
+with the build and the flash, `errors=13 warnings=7`**
+(`test-reports/2026-12-16_1010_target_imu_manager.md`). Steps 0 to 3 as on
+2026-12-14. Step 4: `LIVE start samples=200 differ=46 of 50 g=1.00`,
+`LIVE held stale=1`, `LIVE back=1 modes=0x0f after_ms=27804`, `LIVE back
+samples=204 differ=48 of 51`, `LIVE stopped=1 modes=0x02 apex_config1=0x42`;
+stacks never used: `imu_detector` 944 bytes, `imu_live` 2904, `imu_ws` 3448.
+
+**2026-12-16 10:36, the same app with the fix of the start taken out
+(`sensors_stop()` not called, for this run only): red, as meant.** Steps 0 to
+3 passed. Step 4: `imu_manager: DMP init did not complete`, the start
+returns an error, no samples, `TEST FAILED: steps 0x10`
+(`test-reports/2026-12-16_1036_target_imu_manager.md`).
 
 **2026-12-15 09:28, the host suite with the shaker's 16 cases, on rpi001:
 `31 Tests 0 Failures 0 Ignored`.** `.\test.ps1 host imu_manager`,

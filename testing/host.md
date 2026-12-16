@@ -10,6 +10,14 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-16 10:17 to 10:19, the motion sensor's live data (a user's request for the gyro and a fast stream), uncommitted: `host imu_manager` PASS, 67 tests (36 new), `host websocket_manager` PASS, 10 tests (1 new), `host ble_manager` PASS, 36 tests (none new)**
+(`test-reports/2026-12-16_1019_host_imu_manager.md`, `2026-12-16_1018_host_websocket_manager.md`,
+`2026-12-16_1018_host_ble_manager.md`). New in `imu_manager`: rest, level, forward and the car's values
+against a simulated car (`test_car.c`, 29), the frames byte for byte (`test_frame.c`, 7). New in
+`websocket_manager`: the channel `ws_imu` appended to a stored version 2 object. The first run at 10:17
+did not link (`sqrtf` and its like): the linux target wants the maths library named in the test's
+`CMakeLists.txt`, the gcc run in WSL names it by itself.
+
 **2026-12-15 13:25, `.\test.ps1 host data_logger`: PASS, 64 tests (5 new)**
 (`test-reports/2026-12-15_1325_host_data_logger.md`), the export route's file list (a user's Store and
 forward that stopped after a few days; the device half is the stage `logexport`). New, all in

@@ -141,10 +141,13 @@ CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
 # below (ble_manager picks its GATT backend from this choice).
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
-# CCCD store = notify chars (FFF1, CLI OUT, FFF3, FFF5, Service Changed)
-# x MAX_BONDS 3; the Kconfig default 8 lost subscriptions once the stream
-# channels (ble_http, ble_j2534) were appended (2026-09-21).
-CONFIG_BT_NIMBLE_MAX_CCCDS=16
+# CCCD store = notify chars (FFF1, CLI OUT, Service Changed, and one for
+# each place of ble_manager's channel registry: FFF3, FFF5, FFF9 and three
+# free ones) x MAX_BONDS 3; the Kconfig default 8 lost subscriptions once
+# the stream channels (ble_http, ble_j2534) were appended (2026-09-21), and
+# 16 would have with the sixth notify characteristic (imu_manager's live
+# data, 2026-12-16).
+CONFIG_BT_NIMBLE_MAX_CCCDS=27
 
 # sys_evt stack: the v6.0.2 default (2304) overflowed live in the WiFi HIL
 # app's got-IP handler path (2026-07-06), pin the classic 4608. Main's

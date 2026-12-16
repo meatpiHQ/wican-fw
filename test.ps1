@@ -15,7 +15,7 @@
 # land in test-reports\logs\<run>\ (gitignored).
 #
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534canoff', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'contactonce', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'tlsout', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hatls', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'cargps', 'dtcdb', 'grouprules', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logexport', 'logburst', 'logsleep', 'logrestart', 'sleepclock', 'sleepalert', 'sleeprules', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'tablechange', 'destnets', 'destrules', 'imushake', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('check', 'host', 'target', 'hil', 'live', 'perf', 'usbeth', 'espnetlink', 'blesec', 'blehttp', 'blej2534', 'blej2534dll', 'blecanraw', 'bleoverload', 'blephy', 'blethru', 'bleram', 'sleep', 'sleepmatrix', 'conserve', 'autobaud', 'profilee2e', 'slcan', 'canmax', 'mqttbatch', 'mqttstatus', 'sleepapi', 'flashlock', 'canbusoff', 'logtail', 'usbobd', 'httpauth', 'firstpw', 'factory', 'fullreset', 'fwsign', 'seclog', 'routes', 'reach', 'https', 'nesting', 'uploadconfirm', 'j2534auto', 'j2534canoff', 'j2534std', 'j2534vbat', 'j2534vpw', 'j2534tp20', 'j2534fc', 'j2534session', 'j2534ext', 'multibus', 'cansend', 'groupdefault', 'contactonce', 'twoecus', 'longreply', 'appchip', 'udsconsole', 'kline', 'precan', 'wwh', 'eutruck', 'j1939', 'crashnote', 'vpnpause', 'vpnroutes', 'wgcycle', 'tspublic', 'tlschain', 'tlsbyip', 'pushfail', 'tlsout', 'rulepost', 'pushreply', 'habackfill', 'hadrive', 'hapassword', 'hatls', 'hasleep', 'garage', 'espnleasy', 'espnlapn', 'usbgps', 'cargps', 'dtcdb', 'grouprules', 'usbdetach', 'abrp', 'backup', 'fwupdate', 'espnlota', 'logclock', 'lognames', 'logexport', 'logburst', 'logsleep', 'logrestart', 'sleepclock', 'sleepalert', 'sleeprules', 'logdbfile', 'sdformat', 'obdfw', 'chipprompt', 'chipguard', 'carname', 'canfilters', 'tablechange', 'destnets', 'destrules', 'imushake', 'imulive', 'bleimu', 'canselftest', 'attpstore', 'obdbringup', 'sleepword', 'sleeptrig', 'chipwake', 'connections', 'stackaudit', 'dwc2', 'logsinks', 'release', 'all', 'list')]
     [string]$What,
     [Parameter(Position = 1)][string]$Component,
     [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF the build stages use (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05; build.ps1 -Idf has the same table)
@@ -1262,6 +1262,8 @@ function Show-Inventory {
     Write-Host '  destnets   - the networks a sender is active on (2026-11-08): one HTTP destination and the Home Assistant webhook restricted to another network wait (on_network false, the laps counted as network skips, nothing at the Pi''s receiver, the ring''s line), restricted to the station''s own network they deliver; five planned restarts, the settings back as found (~5 min; the receiver on rpi001 over ssh)'
     Write-Host '  destrules  - data destinations: when to send (2026-12-14): four HTTP rows at once (no rule, only while the car answers, only when a value changed, both) against the Pi''s receiver while the simulator answers, one value moves, it goes silent and answers again: the row without rules keeps sending, the car rule stops within 30 s of the last answer and resumes, the change rule sends one message per change, the laps counted as skips, never failures, Test never held back; two planned restarts, the simulator and the settings back as found (~5 min; the receiver on rpi001 over ssh, ECU sim v2 on its USB link)'
     Write-Host '  imushake   - the motion sensor against a motor that shakes the unit on command (2026-12-15): the IMU shaker (a XIAO ESP32-S3 with an LRA motor fixed to the unit''s case, on its own USB port) plays and keeps a record; quiet (no event), coupling (the unit''s own accelerometer sees a buzz), single knocks (one imu.bump each, none lost, none doubled, no imu.motion), a burst (the 500 ms gate), five effects of different strength (a note), 20 s of vibration (bumps, throttled, none behind it; imu.motion active, held while it lasts, stationary after stationary_s when the unit reports sustained motion, a must with --expect-motion), then the gate over the whole run, no restart, no E line; -DriveArgs takes the bench''s own arguments (--threshold, --stationary, --drive-as rumble, --expect-motion, --skip-drive, --full for the WoM off leg); prints IMU SHAKE PASS (2 to 4 min, two planned restarts, the settings back as found; the shaker alone, no unit: python tools\testbench\imu\imu_shaker_check.py). No PASS on a unit yet (the first run, 2026-12-15, failed with the motor''s mount rattling). See testing/imushake.md'
+    Write-Host '  imulive    - the motion sensor''s live data on a unit that lies still (2026-12-16): off as shipped (no gyro in /api/imu, the gyro without power, /ws/imu silent), then 50 and 200 samples a second: what a client gets is what the unit counted, 1 g and no rotation at rest in both ranges, two clients, level measured, kept over a restart and forgotten; prints IMU LIVE PASS (~4 min, three planned restarts, the settings back as found). See testing/imulive.md'
+    Write-Host '  bleimu     - the same live data over Bluetooth (2026-12-16): the characteristic FFF9 there only with live data on, 50 and 200 samples a second counted against the unit, the setup through FFFA; prints BLE IMU PASS (runs on the Pi, UB500 + bleak; two planned restarts). See testing/bleimu.md'
     Write-Host '  canselftest - the CAN self-test and the chip diagnostics (issue #1023, 2026-10-28): the OBD chip asks 010C and the ESP32 answers as ECU 7EF over the shared bus, PASS with the simulator broadcast as found and flipped, the chip configuration report, the wire tools on a healthy chip, the cached version on /api/obd_chip, and with obd_chip_manager/obd_fw/V2.3.22.txt in the components tree the chip written to V2.3.22 (the image uploaded as V2.3.99.txt) and lifted back by the packaged update, force refused (fw.outdated, the warning a chip left on .22 gets), then with AutoPID polling the simulator car a self-test and the proof that polling, the CAN node and the chip carry on as before, the chip without echo (0 to 2 planned DUT restarts: AutoPID switched on for that leg when it is off and put back; 1 to 2 simulator restarts, ~6 min)'
     Write-Host '  attpstore  - the OBD chip''s protocol store (issue #1023, 2026-11-01): the chip memorises every protocol switch a request answers on into its EEPROM-backed store, RAM-only ATTP or not, and the Audi MEB profile flipped it seven times per poll cycle; the driver now sends ATM0 at the bring-up and ahead of every switch on the request path. The store read back through an ATZ: as found after a test-a-PID switch with an answer (the engine), after a planned restart and an app-path switch (the bring-up''s ATM0), the app''s ATZ answered as a warm start with the ATM0 hidden behind it (one prompt, nothing shifted, a second sooner) and the app path''s own switch after its ATZ no longer writing (the canary) (1 planned restart; the simulator flipped between 11-bit and 29-bit ids, 2 to 6 simulator restarts, ~3 min; on an image without the fix the two legs read the other protocol: the reproduction)'
     Write-Host '  obdbringup - the OBD chip''s bring-up (2026-11-02, Ali): the warm start (chip_soft_reset sends ATWS instead of ATZ: the MIC3624''s ATZ answer began with junk bytes in 5 of 16 probes and a NUL among them made every third software restart log "soft reset not confirmed" and pay a reset pulse plus 1.5 s; ATWS answers clean in 40 ms) and the PP 0F guard (the bring-up reads ATPPS and writes PP 0F back only when it is not 95 or off: STSLCS does not report it). N planned restarts each read "chip awake; warm start (ATWS)", "started ... memory off", no "not confirmed", the bring-up under 1.5 s, ATDPN back on the stored protocol; then ATPP 0F OFF through the wire probe, a restart that logs the restore and reads 0F:95 N with pp_restores 1, and one more restart with the guard quiet; then, since 2026-11-11, AutoPID on (switched on for the leg) and 4 restarts in which the start-up chip firmware check has the chip before AutoPID''s first request (the ring reads "chip reports:", the bring-up under 1.5 s; it used to wait behind AutoPID''s first contact, 3.6 to 4.6 s) (11 planned restarts, 3 EEPROM writes of PP 0F, ~5 min; --skip-pp drops the fault leg, --skip-order the last one)'
@@ -3885,6 +3887,51 @@ try {
                 } finally {
                     if ($tunnel -and -not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
                 }
+            }
+        }
+        'imulive' {
+            # The motion sensor's live data (2026-12-16, a user's request for
+            # the gyro and a fast stream): off as shipped, then 50 and 200
+            # samples a second over /ws/imu counted against the unit's own
+            # counters, the ranges, level. PC-side: the DUT through the
+            # tunnel, nothing is moved; three planned restarts, the settings
+            # back as found. -DriveArgs '--asleep': only the leg of a unit
+            # that sleeps (about 6 min, the simulator's supply).
+            Invoke-Stage 'Motion sensor: live data' {
+                $py = $script:BenchPy
+                $tunnel = Start-Process -FilePath 'ssh' -PassThru -WindowStyle Hidden -ArgumentList @('-N', '-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-L', "18081:${DutIp}:80", $BenchHost)
+                try {
+                    Start-Sleep -Seconds 3
+                    if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
+                    # @( ) around it: one word alone would be splatted letter by letter
+                    $extra = @(if ($DriveArgs) { $DriveArgs -split '\s+' | Where-Object { $_ } })
+                    $con = Start-ConsoleTail 'imu_live'
+                    try {
+                        $out = & $py -u "$repo\tools\testbench\imu\imu_live_bench.py" --dut localhost:18081 @extra 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                    } finally { Stop-ConsoleTail $con }
+                    Save-StageLog 'imu_live' $out
+                    foreach ($m in ($out | Select-String '^METRIC (\S+)=(\S+) (\S+)')) { Add-Metric $m.Matches[0].Groups[1].Value ([double]$m.Matches[0].Groups[2].Value) $m.Matches[0].Groups[3].Value }
+                    if (-not ($out | Select-String -Quiet 'IMU LIVE PASS')) { throw 'no IMU LIVE PASS (the DUT on the bench AP? lying still? see the log)' }
+                } finally {
+                    if ($tunnel -and -not $tunnel.HasExited) { Stop-Process -Id $tunnel.Id -Force -Confirm:$false }
+                }
+            }
+        }
+        'bleimu' {
+            # The same live data over Bluetooth: FFF9 and FFFA (2026-12-16).
+            # Runs ON the Pi (UB500 + bleak) via ble_pi_run.py; 3 planned
+            # restarts (configure, 200 a second, restore); the restore stage
+            # always runs.
+            Invoke-Stage 'live bleimu (the motion sensor''s live data over Bluetooth)' {
+                $py = $script:BenchPy
+                $out = & $py -u "$repo\tools\testbench\ble\ble_pi_run.py" ble_imu_pi.py --dut $DutIp --stage configure 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                $out += & $py -u "$repo\tools\testbench\ble\ble_pi_run.py" ble_imu_pi.py --stage ble 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                $out += & $py -u "$repo\tools\testbench\ble\ble_pi_run.py" ble_imu_pi.py --stage restore 2>&1 | ForEach-Object { Write-Host $_; $_ }
+                Save-StageLog 'live_bleimu' $out
+                foreach ($m in ($out | Select-String '^METRIC (\S+)=(\S+) (\S+)')) { Add-Metric $m.Matches[0].Groups[1].Value ([double]$m.Matches[0].Groups[2].Value) $m.Matches[0].Groups[3].Value }
+                if (-not ($out | Select-String -Quiet '^BLE IMU PASS')) { throw 'no BLE IMU PASS (UB500 present? the link up? see the log)' }
+                if (-not ($out | Select-String -Quiet '^BLE IMU RESTORED')) { throw 'the settings were NOT put back (see the log)' }
+                $script:note = 'BLE IMU PASS'
             }
         }
         'canselftest' {

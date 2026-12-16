@@ -50,6 +50,7 @@
   if ((window.__mockPreset || {}).logger) ov("data_logger", window.__mockPreset.logger);
   ov("vpn_manager", { enabled: true, type: "wireguard", address: "10.66.0.2", routes: "10.66.0.0/24", endpoint: "vpn.example.com", port: 51820 });
   /* a probe's VPN setting (2026-11-06): after the defaults above, which would undo it */
+  if ((window.__mockPreset || {}).imuManager) ov("imu_manager", window.__mockPreset.imuManager);
   if ((window.__mockPreset || {}).vpnManager) ov("vpn_manager", window.__mockPreset.vpnManager);
   ov("usb_host_manager", { enabled: true, role: "host" });
   /* the "gps_off" USB scene is a receiver ignored because the USB GPS receiver switch
@@ -75,6 +76,23 @@
   const now = () => Math.floor(Date.now() / 1000);
 
   /* what GET /api/sleep (and a hold) answer: the countdown counted down from the first read */
+  /* what GET /api/imu answers (2026-12-16); `tick`: a read moves a running measurement on */
+  const imuStatus = (tick) => {
+    const m = state.imu, base = { activity: "stationary", accel: { x: 0.012, y: -0.087, z: 0.993 }, temp: 34.5, live: !!m.live };
+    if (!m.live) return { ...base, bump: null };
+    if (tick && m.state === "measuring" && !m.moving) {
+      m.progress = Math.min(100, m.progress + 34);
+      if (m.progress >= 100) { m.state = "level"; m.starts = 0; m.bend = false; m.time = Math.floor(Date.now() / 1000); }
+    }
+    const w = Math.sin(Date.now() / 900), known = m.state === "ready";
+    return { ...base, ts_ms: 123456, gyro: { x: 0.31, y: -0.44, z: 0.12 }, rate: 50, accel_range: 2, gyro_range: 500,
+      level: { state: m.state, progress: m.state === "measuring" ? m.progress : 0, moving: m.state === "measuring" && !!m.moving, failed: !!m.failed,
+        starts: m.state === "level" ? m.starts : 0, bend: m.state === "level" && !!m.bend, time: m.time },
+      car: m.state === "none" || m.state === "measuring" ? null : m.car || { yaw_rate: +(9 * w).toFixed(2), accel: known ? +(0.31 * w).toFixed(3) : null,
+        corner: known ? +(0.22 * w).toFixed(3) : null, pitch: known ? 1.2 : null, roll: known ? -0.8 : null },
+      bump: { g: 0.42, axes: 4, age_s: 12 }, samples: 6000, errors: 0, late: 0,
+      streams: { websocket: { listening: false, frames: 0, samples: 0, dropped: 0 }, bluetooth: { listening: false, frames: 0, samples: 0, dropped: 0 } } };
+  };
   const sleepStatus = () => {
     const sm = (S.sleep_manager && S.sleep_manager.values) || {};
     const sp = state.sleepPending;
@@ -346,6 +364,8 @@
     tryMode: (window.__mockPreset || {}).tryMode || "apsta",
     trial: null,
     tryPosts: 0,
+    imu: { live: false, state: "none", progress: 0, moving: false, failed: false, starts: 0, bend: false, time: 0,
+           ...((window.__mockPreset || {}).imu || {}) },
     holds: 0,                 /* POST /api/sleep/hold presses this boot (three allowed) */
     holdUntil: 0,
     keepAwake: null,          /* a client's keep-awake lease: { until: ms, by } (2026-12-01) */
@@ -961,7 +981,7 @@
       { event: "autopid.pid_failed", description: "a poll failed", keys: [{ key: "pid", type: "string" }, { key: "streak", type: "integer" }] },
       { event: "autopid.dtc", description: "a NEW trouble code appeared", keys: [{ key: "code", type: "string" }, { key: "status", type: "string" }, { key: "mil", type: "boolean" }] },
       { event: "wifi.sta", description: "the STA link came up (connected=true, ssid) or dropped", keys: [{ key: "connected", type: "boolean" }, { key: "ssid", type: "string" }] },
-      { event: "imu.bump", description: "Bump/impact detected", keys: [{ key: "axes", type: "string" }] },
+      { event: "imu.bump", description: "Bump/impact detected", keys: [{ key: "axes", type: "integer" }, { key: "g", type: "number" }] },
       { event: "imu.motion", description: "Motion state changed", keys: [{ key: "state", type: "string" }] },
       { event: "battery.threshold", description: "Voltage crossed a watch threshold", keys: [{ key: "edge", type: "string" }, { key: "volts", type: "number" }] },
       { event: "battery.low", description: "the battery stayed under the warning level of Power Saving", keys: [{ key: "volts", type: "number" }, { key: "level", type: "number" }] },
@@ -1100,6 +1120,18 @@
                             frames_rx: 0, frames_tx: 0, tx_refused: 0, reflash_seen: 0, allow_lan: false, exclusive: !!state.j2534Exclusive,
                             autopid_paused: false, phase: "2 (CAN + ISO15765 channels)" }),
     "/api/uds": () => J(state.uds),
+    /* the motion sensor (2026-12-16). state.imu (a probe's __mockPreset.imu) = what the device holds:
+       live, level state, starts, bend; a measurement moves on by a third with each read unless `moving` */
+    "/api/imu": () => J(imuStatus(true)),
+    "/api/imu/level": (full, method, body) => {
+      const m = state.imu, a = body && body.action;
+      if (!["measure", "cancel", "clear"].includes(a)) return J({ error: "action must be measure, cancel or clear" }, 400);
+      if (!m.live) return J({ error: "the live data is off (setting live)" }, 409);
+      if (a === "measure") { m.before = m.state; m.state = "measuring"; m.progress = 0; m.failed = false; }
+      else if (a === "cancel") { if (m.state === "measuring") m.state = m.before || "none"; }
+      else { m.state = "none"; m.starts = 0; m.bend = false; m.time = 0; }
+      return J(imuStatus(false));
+    },
     "/api/sleep": () => J(sleepStatus()),
     /* the keep-awake button (2026-10-06): both deadlines out to now + minutes where that is
        later, three times per boot; 409 when nothing counts or the three are used */

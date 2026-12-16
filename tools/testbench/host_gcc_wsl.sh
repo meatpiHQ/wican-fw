@@ -92,8 +92,9 @@ case "${1:-}" in
     imu_manager)
         # the motion sensor's pure layers and the shaker firmware's
         # (2026-12-15: the shaker written while the bench was held)
+        # + the live data's arithmetic and frames (2026-12-16)
         IM="$COMP/imu_manager"
-        SRCS="$IM/host_test/main/test_main.c $IM/host_test/main/test_shaker.c $IM/imu_manager_policy.c $IM/imu_manager_migrate.c $IM/shaker/main/shaker_cmd.c $IM/shaker/main/shaker_prog.c $IM/shaker/main/tm6605_effects.c $CJSON/cJSON.c"
+        SRCS="$IM/host_test/main/test_main.c $IM/host_test/main/test_shaker.c $IM/host_test/main/test_car.c $IM/host_test/main/car_sim.c $IM/host_test/main/test_frame.c $IM/imu_manager_policy.c $IM/imu_manager_migrate.c $IM/imu_manager_car.c $IM/imu_manager_frame.c $IM/shaker/main/shaker_cmd.c $IM/shaker/main/shaker_prog.c $IM/shaker/main/tm6605_effects.c $CJSON/cJSON.c"
         INC="-I$IM -I$IM/include -I$IM/shaker/main -I$CJSON" ;;
     *)
         echo "usage: $0 <vpn_manager|config_backup|restart_tracker|fw_update|partition_migrate|ota_manager|http_client_manager|espnetlink_link|external_storage|imu_manager>"; exit 2 ;;

@@ -1008,7 +1008,11 @@
    "smd_sensitivity": 0,
    "wom_threshold": 32,
    "stationary_s": 3,
-   "cli": true
+   "cli": true,
+   "live": false,
+   "live_rate": "50",
+   "gyro_range": "500",
+   "accel_range": "2"
   },
   "schema": {
    "properties": {
@@ -1038,6 +1042,36 @@
     },
     "cli": {
      "type": "boolean"
+    },
+    "live": {
+     "type": "boolean"
+    },
+    "live_rate": {
+     "type": "string",
+     "enum": [
+      "25",
+      "50",
+      "100",
+      "200"
+     ]
+    },
+    "gyro_range": {
+     "type": "string",
+     "enum": [
+      "250",
+      "500",
+      "1000",
+      "2000"
+     ]
+    },
+    "accel_range": {
+     "type": "string",
+     "enum": [
+      "2",
+      "4",
+      "8",
+      "16"
+     ]
     }
    }
   }

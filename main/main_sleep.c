@@ -26,6 +26,7 @@
 #include "uds_manager.h"
 #include "external_storage.h"
 #include "ha_webhooks.h"
+#include "imu_manager.h"
 #include "j1939.h"
 #include "mdns_manager.h"
 #include "mqtt_manager.h"
@@ -66,6 +67,9 @@ static void on_prepare_sleep(void)
     (void)vpn_manager_stop();
     (void)mdns_manager_stop();
     (void)ble_j2534_stop();
+    /* the live data ends and the gyro goes off; the motion detectors run on
+       (a rule may hear a bump between two naps) */
+    (void)imu_manager_live_stop();
     (void)j2534_server_stop();
     (void)usb_acm_cli_stop();
     /* 2026-10-01: the dongle link task polls the uplink; park it before
