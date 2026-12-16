@@ -18,6 +18,11 @@ against a simulated car (`test_car.c`, 29), the frames byte for byte (`test_fram
 did not link (`sqrtf` and its like): the linux target wants the maths library named in the test's
 `CMakeLists.txt`, the gcc run in WSL names it by itself.
 
+**2026-12-16 10:54 and 14:17, two faults the live data brought to light: `host ble_manager` PASS, 37 tests (1 new), `host flash_jobs` PASS, 11 tests (1 new)**
+(`test-reports/2026-12-16_1054_host_ble_manager.md`, `2026-12-16_1417_host_flash_jobs.md`). New:
+`test_channels_go_into_the_table_by_uuid` (a channel that starts early does not move the others, [blehttp.md](blehttp.md))
+and `test_every_job_runs_one_above_its_own_caller` (the flash worker's priority goes down again, [bleimu.md](bleimu.md)).
+
 **2026-12-15 13:25, `.\test.ps1 host data_logger`: PASS, 64 tests (5 new)**
 (`test-reports/2026-12-15_1325_host_data_logger.md`), the export route's file list (a user's Store and
 forward that stopped after a few days; the device half is the stage `logexport`). New, all in
