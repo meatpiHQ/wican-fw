@@ -73,7 +73,7 @@ Legs (--only to pick; g9 and g11 run only when named):
       [--mode usb_rndis|wifi_modem] [--vpn A|B|none] [--dut-ip 10.42.1.194]
       [--dut localhost:18081] [--pi rpi001] [--server betty]
       [--console auto|COMx|none] [--psu auto|COMx|none] [--only g1,g2,...]
-      [--logdir DIR]
+      [--keep-open] [--logdir DIR]
 
 Prints `ESPNL GARAGE PASS`, or `ESPNL GARAGE PARTIAL PASS (legs: ...)`
 with --only or when a leg was skipped for a rig reason (no console, no
@@ -392,6 +392,9 @@ def main():
     ap.add_argument("--console", default="auto")
     ap.add_argument("--psu", default="auto")
     ap.add_argument("--only", default="")
+    ap.add_argument("--keep-open", action="store_true",
+                    help="the rows keep their connection open between two "
+                    "sends (2026-12-16, testing/keepopen.md)")
     ap.add_argument("--logdir", default="")
     a = ap.parse_args()
 
@@ -612,6 +615,10 @@ def main():
             rows.append({"name": "garage_tun", "type": "http", "enabled": True,
                          "url": f"http://{TUN_SRV}:{RX_PORT}/tun", "period_s": 5,
                          "auth": "none", "retain": False, "full_first": True})
+        if a.keep_open:
+            for r in rows:
+                if r["name"].startswith("garage_"):
+                    r["keep_open"] = True
         changes["data_destinations"] = {"enabled": True, "destinations": rows}
 
         if a.vpn != "none":
@@ -1064,6 +1071,14 @@ def main():
         home_reach(60)
         dut.reset_check(run, st0)
         dut.passing_checks(run)
+        if a.keep_open:
+            # since the last boot: the legs restart the device
+            held = {x["name"]: x.get("connection")
+                    for x in dut.get("/api/destinations")["destinations"]
+                    if x["name"].startswith("garage_")}
+            run.check("rows_kept_their_connection",
+                      all(c and c["reused"] > c["opened"] for c in held.values()),
+                      json.dumps(held))
         obs.new_lines("home")
         run.check("away_own_E_lines_only_whitelisted", not obs.e_lines,
                   " | ".join(obs.e_lines)[:300])

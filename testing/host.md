@@ -10,6 +10,14 @@ Host **unit** suites (`components/*/host_test`, 526 tests across 44 components a
 
 **Pi offline:** `bash tools/testbench/host_gcc_wsl.sh <vpn_manager|config_backup>` from WSL compiles that PURE suite with the system gcc + Unity under ASan/UBSan (no IDF build; 2026-10-16, issues #985 to #989: `vpn_manager` 11, `config_backup` 24; add a case per IDF-free suite)
 
+**2026-12-16, a connection that stays open between two pushes (GitHub issue 1042): `host http_client_manager` PASS, 17 tests (8 new), `host ha_webhooks` PASS, 17 tests (6 new), `host data_destinations` PASS, 33 tests (4 new)**
+(`test-reports/2026-12-16_2328_host_http_client_manager.md`, `2026-12-17_0053_host_ha_webhooks.md`,
+`2026-12-16_2235_host_data_destinations.md`). New in `http_client_manager` (`test_keep.c`): which request a held connection is for, when it
+may be used and when it is held, the pause after two dead ones and where it counts, the times, whether the server keeps it. In
+`ha_webhooks` (`test_pace.c`): when the next push goes out, with and without such a connection, after a slow
+push, asked for early, with the interval changed while one runs. In `data_destinations` (`test_keep.c`): which rows get one, where their period counts
+from. The device half: [keepopen.md](keepopen.md).
+
 **2026-12-16 10:17 to 10:19, the motion sensor's live data (a user's request for the gyro and a fast stream), uncommitted: `host imu_manager` PASS, 67 tests (36 new), `host websocket_manager` PASS, 10 tests (1 new), `host ble_manager` PASS, 36 tests (none new)**
 (`test-reports/2026-12-16_1019_host_imu_manager.md`, `2026-12-16_1018_host_websocket_manager.md`,
 `2026-12-16_1018_host_ble_manager.md`). New in `imu_manager`: rest, level, forward and the car's values
