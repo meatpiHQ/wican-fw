@@ -6,7 +6,9 @@
    ending with the delivery counters, the Links row with its banner; since
    2026-12-14 the two "when to send" switches of every type, the row's facts
    naming them, the status wording Waiting for the car and the two counters:
-   a second page with the first row's rules on and a silent car). Run
+   a second page with the first row's rules on and a silent car; since
+   2026-12-16 the switch "Keep connection open" of an HTTP or HTTPS row, for
+   two rows at most). Run
    after `python make_preview.py`. Prints `PROBE PASS`. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -116,6 +118,13 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   tick(sw(/^Only while the car answers$/), false); tick(sw(/^Only when a value changed$/), false); await sleep(30);
   check("switching both off again clears the facts", !/while the car answers/.test(subOf("cloud")) && !/on change/.test(subOf("cloud")), subOf("cloud"));
 
+  /* the connection that stays open (2026-12-16): the last switch, off, HTTP and HTTPS only */
+  const keep = /^Keep connection open$/;
+  const keepRow = (root = panel()) => [...root.querySelectorAll(".frow")].find((r) => keep.test((r.querySelector("label") || {}).textContent || ""));
+  check("https options: 'Keep connection open' is off, after the two rules and above Delivery", !!sw(keep) && !sw(keep).checked && !sw(keep).disabled
+    && t2.indexOf("Only when a value changed") < t2.indexOf("Keep connection open") && t2.indexOf("Keep connection open") < t2.indexOf("Delivery"));
+  check("it says for which period and how many", /for a period of 60 s or less\. Two destinations at most\./.test(keepRow().textContent), keepRow().textContent);
+
   /* the ABRP row's options: token + api key + car model, no Authentication dropdown */
   options()[1].click(); await sleep(100);   /* close cloud */
   options()[2].click(); await sleep(150);
@@ -123,6 +132,7 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   check("abrp options: user token, API key, placement, car model, Active on", /ABRP user token/.test(t3) && /ABRP API key/.test(t3) && /API key placement/.test(t3) && /Car model/.test(t3) && /Active on/.test(t3) && !/Authentication/.test(t3));
   check("abrp car_model prefilled from the mock", [...panel().querySelectorAll("input")].some((i) => i.value === "hyundai:ioniq5:22:77"));
   check("abrp options carry the two rules as well", !!sw(/^Only while the car answers$/) && !!sw(/^Only when a value changed$/));
+  check("abrp options carry no 'Keep connection open'", !sw(keep));
   await sleep(250);
   const t3b = panel().textContent;
   check("abrp options: the ABRP fields line names the missing planning fields and the parameter to name",
@@ -164,6 +174,40 @@ const tick = (inp, on) => { inp.checked = on; fire(inp, "change"); };
   /* the legacy import converts dest1 rule into a row and removes the banner */
   btn(/Import and remove/).click(); await sleep(150);
   check("import adds the timer-rule destination and drops the banner", rowsOf().length === 4 && !/timer rules/.test(card().textContent));
+
+  /* the limit of two connections that stay open: five rows, the first two that want one get it */
+  const dom3 = new JSDOM(html, {
+    runScripts: "dangerously", url: "http://wican.local/#/automate/destinations",
+    pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w3) {
+      const row = (name, type, url, extra) => Object.assign({ name, type, enabled: true, url, period_s: 1, auth: "none", cert_set: "", networks: "" }, extra);
+      w3.__mockPreset = { destTable: [row("dest1", "mqtt", "~/autopid"), row("dest2", "https", "https://one.example/in?key=secret", { keep_open: true }),
+        row("dest3", "http", "http://192.168.1.20:8080/car"), row("dest4", "https", "https://three.example/in")] };
+      w3.matchMedia = () => ({ matches: false, addListener() {}, addEventListener() {} });
+      w3.scrollTo = () => {}; w3.HTMLCanvasElement.prototype.getContext = () => null;
+    },
+  });
+  await sleep(1200);
+  const c3 = [...dom3.window.document.querySelectorAll(".section")].find((x) => /Data Destinations/.test((x.querySelector("h3") || {}).textContent || ""));
+  check("limit page: the card renders with its four rows", !!c3 && c3.querySelectorAll("[data-dest-url]").length === 4);
+  if (c3) {
+    const opt3 = () => [...c3.querySelectorAll("button")].filter((b) => /^Options/.test(b.textContent.trim()));
+    const tick3 = (inp, on) => { inp.checked = on; inp.dispatchEvent(new dom3.window.Event("change", { bubbles: true })); };
+    for (let i = 0; i < 4; i++) { opt3()[i].click(); await sleep(60); }
+    const panels = () => [...c3.querySelectorAll(".dest-panel")];
+    const k = (i) => sw(keep, panels()[i]);
+    check("limit: the MQTT row has no such switch", !k(0));
+    check("limit: the saved row reads on, the others can be switched on", k(1).checked && !k(2).checked && !k(2).disabled && !k(3).disabled);
+    tick3(k(2), true); await sleep(120);
+    const said = () => keepRow(panels()[3]).textContent;
+    check("limit: with two on, the third cannot be switched on", k(1).checked && k(2).checked && k(3).disabled && !k(3).checked);
+    check("limit: the third names the two by their addresses, without the query", /Two destinations keep their connection already \(one\.example\/in and 192\.168\.1\.20:8080\/car\): this one connects for every send\./.test(said()) && !/secret/.test(said()), said());
+    check("limit: the two themselves can be switched off", !k(1).disabled && !k(2).disabled);
+    tick3(k(1), false); await sleep(120);
+    check("limit: switching one off frees the place", !k(3).disabled && /Two destinations at most/.test(said()), said());
+    check("limit: no long dash in the card", !c3.textContent.includes("\u2014"));
+  }
+  dom3.window.close();
 
   /* a second page: the first row's saved rules are on and the car is silent */
   const dom2 = new JSDOM(html, {

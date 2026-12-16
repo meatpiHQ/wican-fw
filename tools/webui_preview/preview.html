@@ -569,6 +569,9 @@
        },
        "only_on_change": {
         "type": "boolean"
+       },
+       "keep_open": {
+        "type": "boolean"
        }
       },
       "required": [
@@ -593,7 +596,8 @@
       "full_first": true,
       "networks": "",
       "only_car_online": false,
-      "only_on_change": false
+      "only_on_change": false,
+      "keep_open": false
      }
     },
     "cli": {
@@ -929,6 +933,7 @@
    "manual_override": false,
    "cert_set": "",
    "networks": "",
+   "keep_open": true,
    "rev": "",
    "rev_sum": "",
    "cli": true
@@ -967,6 +972,9 @@
     },
     "networks": {
      "type": "string"
+    },
+    "keep_open": {
+     "type": "boolean"
     },
     "rev": {
      "type": "string"
@@ -2291,6 +2299,8 @@
   ] });
   /* "when to send" (2026-12-14): a probe's own rules for the first row, e.g. { only_car_online: true }; a row
      without the keys is a table stored before that day (both rules off) */
+  if ((window.__mockPreset || {}).webhookKeepOpen === false) S.ha_webhooks.values.keep_open = false;
+  if ((window.__mockPreset || {}).destTable) S.data_destinations.values.destinations = window.__mockPreset.destTable;
   if ((window.__mockPreset || {}).destRules) Object.assign(S.data_destinations.values.destinations[0], window.__mockPreset.destRules);
   ov("autopid", { enabled: true, vehicle: "Corolla 2021" });
   /* a probe's own Automate values, e.g. { custom_init: "STP53;ATSH726" } (2026-11-11) */
@@ -3089,11 +3099,11 @@
       destinations: (S.data_destinations.values.destinations || []).map((d, i) => ({ name: d.name, type: d.type, enabled: d.enabled !== false, url: d.url, period_s: d.period_s, auth: d.auth,
         networks: d.networks || "", on_network: !d.networks || String(d.networks).split(",").map((s) => s.trim()).includes("HomeWiFi"),
         skipped_network: (!d.networks || String(d.networks).split(",").map((s) => s.trim()).includes("HomeWiFi")) ? 0 : 9,
-        only_car_online: !!d.only_car_online, only_on_change: !!d.only_on_change, skipped_car_silent: d.only_car_online ? 268 : 0, skipped_unchanged: d.only_on_change ? 41 : 0,
+        only_car_online: !!d.only_car_online, only_on_change: !!d.only_on_change, skipped_car_silent: d.only_car_online ? 268 : 0, skipped_unchanged: d.only_on_change ? 41 : 0, keep_open: !!d.keep_open,
         has_token: i === 1, has_api_key: false, cert_set: d.cert_set, success: i === 0 ? 412 : 0, fail: i === 1 ? 3 : 0, skipped_offline: 0, consecutive_failures: i === 1 ? 3 : 0,
         backoff_s: i === 1 ? 10 : 0, next_in_s: 4, last_status: i === 1 ? 503 : (i === 0 ? 0 : 0), last_error: i === 1 ? "http=503" : "", last_error_time: i === 1 ? new Date().toISOString() : "",
         last_ok_time: i === 0 ? new Date().toISOString() : "", full_sent: i === 1 })) }),
-    "/api/webhook": () => J({ url: state.webhookUrl !== undefined ? state.webhookUrl : S.ha_webhooks.values.url, enabled: true, interval: 15, manual_override: false, data_mode: "changed", gzip: false,
+    "/api/webhook": () => J({ url: state.webhookUrl !== undefined ? state.webhookUrl : S.ha_webhooks.values.url, enabled: true, interval: 15, manual_override: false, data_mode: "changed", gzip: false, keep_open: S.ha_webhooks.values.keep_open !== false, connection: { open: true, opened: 2, reused: 510, resent: 1 },
       /* Active on (2026-11-08): the station is on HomeWiFi */
       networks: S.ha_webhooks.values.networks || "", on_network: !S.ha_webhooks.values.networks || String(S.ha_webhooks.values.networks).split(",").map((s) => s.trim()).includes("HomeWiFi"),
       status: "ok", last_post: new Date().toISOString(), retries: 0, success_count: 512, fail_count: 3, last_error: "", last_error_time: "",
@@ -6296,6 +6306,7 @@ const LABELS={
   /* ha_webhooks */
   "data_destinations.enabled":"Destinations","data_destinations.destinations":"Destinations",
   "ha_webhooks.url":"Webhook URL",url2:"Failover URL",interval_s:"Push interval (s)",data_mode:"Data to push",gzip:"Gzip compression",networks:"Active on",
+  "ha_webhooks.keep_open":"Keep connection open",
   manual_override:"Manual URL override",
   /* imu_manager / interface_manager */
   smd:"Significant motion detection",wom:"Wake on motion",smd_sensitivity:"Motion sensitivity",wom_threshold:"Wake threshold",
@@ -6428,6 +6439,7 @@ const HELP={
   ring_len:"Frames held in memory while the card is busy: larger absorbs longer stalls (PSRAM).",
   data_mode:"Changed values only keeps pushes small; All values sends the full set every time.",
   gzip:"Compresses pushes: needs a Home Assistant integration from 2026-07 or newer.",
+  "ha_webhooks.keep_open":"One connection stays open between pushes, so a push every second arrives every second. Off: WiCAN connects again for every push (about 2 s over HTTPS).",
   smd:"Sustained movement marks the WiCAN as moving (imu.motion rule event, Motion status flag); quiet for the stationary time marks it parked.",
   wom:"A knock, door slam or vibration publishes an imu.bump rule event (the default rules forward it to MQTT). It does not wake the WiCAN from power saving. Off by default.",
   smd_sensitivity:"0 = most sensitive (more detections, more false alarms) … 4 = least sensitive.",
@@ -6511,7 +6523,7 @@ function enumLabel(key,comp,v){const m=dictGet(ENUMS,comp,key);
 function fieldPlaceholder(key,comp){const v=dictGet(PLACEHOLDER,comp,key);return typeof v==="function"?v():v;}
 /* toggle switch: the boolean control everywhere (was an Enable/Disable dropdown) */
 function switchCtl(on,onchange,opt={}){
-  const inp=h("input",{type:"checkbox",checked:!!on,onchange:e=>{txt.textContent=e.target.checked?(opt.yes||"On"):(opt.no||"Off");onchange(e.target.checked);}});
+  const inp=h("input",{type:"checkbox",checked:!!on,disabled:!!opt.disabled,onchange:e=>{txt.textContent=e.target.checked?(opt.yes||"On"):(opt.no||"Off");onchange(e.target.checked);}});
   const txt=h("span",{class:"swl"},on?(opt.yes||"On"):(opt.no||"Off"));
   const el=h("label",{class:"switch"+(opt.sm?" sm":""),title:opt.title},inp,h("span",{class:"sw"}),opt.noText?null:txt);
   el.load=v=>{inp.checked=!!v;txt.textContent=v?(opt.yes||"On"):(opt.no||"Off");};
@@ -8230,7 +8242,7 @@ PAGES.automate=async(view,sub)=>{
     const expanded=new Set();
     const listEl=h("div",{});
     const newName=()=>{let i=1;while(dv.destinations.some(d=>d.name==="dest"+i))i++;return "dest"+i;};
-    const blank=()=>({name:newName(),type:"mqtt",enabled:true,url:"~/autopid",period_s:5,auth:"none",auth_token:"",auth_name:"",basic_username:"",basic_password:"",api_key:"",query:"",cert_set:"",car_model:"",retain:true,full_first:true,networks:"",only_car_online:false,only_on_change:false});
+    const blank=()=>({name:newName(),type:"mqtt",enabled:true,url:"~/autopid",period_s:5,auth:"none",auth_token:"",auth_name:"",basic_username:"",basic_password:"",api_key:"",query:"",cert_set:"",car_model:"",retain:true,full_first:true,networks:"",only_car_online:false,only_on_change:false,keep_open:false});
     const chipT=(t,k,title)=>{const c=chip(t,k);if(title)c.title=title;return c;};
     const netWords=s=>{const n=splitNets(s);return n.length?n.join(", "):"its networks";};
     /* one chip, one place, one dot, a fixed vocabulary (Ali, 2026-10-07: a
@@ -8263,6 +8275,11 @@ PAGES.automate=async(view,sub)=>{
       return h("div",{class:"rowflex"},h("div",{class:"grow"},inp),h("button",{class:"btn sm gh",type:"button",title:"Show / hide",onclick:()=>inp.type=inp.type==="password"?"text":"password"},"show"));};
     const frow=(label,ctl,help)=>h("div",{class:"frow"},h("label",{},label),h("div",{class:"ctl"},ctl),help?h("div",{class:"help"},help):null);
     const sel=(opts,cur,onchange)=>h("select",{onchange:e=>onchange(e.target.value)},...opts.map(([v,t])=>h("option",{value:v,selected:cur===v},t)));
+    /* keep_open (2026-12-16): the rows that get a connection that stays open, by the device's own rule
+       (dd_keep_slot: the first two, switched on, HTTP or HTTPS, 60 s or less). The table shows no names, so
+       a row is told by its address; a query may hold a key and stays out */
+    const keepers=()=>dv.destinations.filter(x=>x.keep_open&&x.enabled!==false&&(x.type==="http"||x.type==="https")&&(x.period_s||5)<=60).slice(0,2);
+    const addrOf=x=>(x.url||"").replace(/^https?:\/\//,"").replace(/[?#].*$/,"")||x.name;
     const rowEls={};   /* name -> {status, sub}: repainted without a rebuild */
     const repaintRow=d=>{const r=rowEls[d.name];if(!r)return;r.status.replaceChildren(statusChip(d));const ns=subLine(d);r.sub.replaceWith(ns);r.sub=ns;};
     const details=d=>{
@@ -8307,6 +8324,12 @@ PAGES.automate=async(view,sub)=>{
         "Sending rests 30 s after the car's last answer and starts again with its next one. Off: the last values go out every period, also with the car off."));
       rows.push(frow("Only when a value changed",switchCtl(!!d.only_on_change,v=>{d.only_on_change=v;stageIt();repaintRow(d);},{sm:true}),
         "A period in which no value changed is skipped. The timestamp does not count as a change."));
+      if(d.type==="http"||d.type==="https"){
+        const others=keepers().filter(x=>x!==d),full=others.length>1&&!keepers().includes(d);
+        rows.push(frow("Keep connection open",switchCtl(!!d.keep_open,v=>{d.keep_open=v;stageIt();rebuild();},{sm:true,disabled:full&&!d.keep_open}),
+          full?"Two destinations keep their connection already ("+others.map(addrOf).join(" and ")+"): this one connects for every send.":
+            "One connection stays open between two sends, for a period of 60 s or less. Two destinations at most."));
+      }
       /* the delivery counters, from the device: what the status chip sums up */
       const st=live[d.name];
       const kv=st?h("div",{class:"dest-kv"},

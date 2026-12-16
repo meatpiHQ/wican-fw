@@ -28,6 +28,8 @@
   ] });
   /* "when to send" (2026-12-14): a probe's own rules for the first row, e.g. { only_car_online: true }; a row
      without the keys is a table stored before that day (both rules off) */
+  if ((window.__mockPreset || {}).webhookKeepOpen === false) S.ha_webhooks.values.keep_open = false;
+  if ((window.__mockPreset || {}).destTable) S.data_destinations.values.destinations = window.__mockPreset.destTable;
   if ((window.__mockPreset || {}).destRules) Object.assign(S.data_destinations.values.destinations[0], window.__mockPreset.destRules);
   ov("autopid", { enabled: true, vehicle: "Corolla 2021" });
   /* a probe's own Automate values, e.g. { custom_init: "STP53;ATSH726" } (2026-11-11) */
@@ -826,11 +828,11 @@
       destinations: (S.data_destinations.values.destinations || []).map((d, i) => ({ name: d.name, type: d.type, enabled: d.enabled !== false, url: d.url, period_s: d.period_s, auth: d.auth,
         networks: d.networks || "", on_network: !d.networks || String(d.networks).split(",").map((s) => s.trim()).includes("HomeWiFi"),
         skipped_network: (!d.networks || String(d.networks).split(",").map((s) => s.trim()).includes("HomeWiFi")) ? 0 : 9,
-        only_car_online: !!d.only_car_online, only_on_change: !!d.only_on_change, skipped_car_silent: d.only_car_online ? 268 : 0, skipped_unchanged: d.only_on_change ? 41 : 0,
+        only_car_online: !!d.only_car_online, only_on_change: !!d.only_on_change, skipped_car_silent: d.only_car_online ? 268 : 0, skipped_unchanged: d.only_on_change ? 41 : 0, keep_open: !!d.keep_open,
         has_token: i === 1, has_api_key: false, cert_set: d.cert_set, success: i === 0 ? 412 : 0, fail: i === 1 ? 3 : 0, skipped_offline: 0, consecutive_failures: i === 1 ? 3 : 0,
         backoff_s: i === 1 ? 10 : 0, next_in_s: 4, last_status: i === 1 ? 503 : (i === 0 ? 0 : 0), last_error: i === 1 ? "http=503" : "", last_error_time: i === 1 ? new Date().toISOString() : "",
         last_ok_time: i === 0 ? new Date().toISOString() : "", full_sent: i === 1 })) }),
-    "/api/webhook": () => J({ url: state.webhookUrl !== undefined ? state.webhookUrl : S.ha_webhooks.values.url, enabled: true, interval: 15, manual_override: false, data_mode: "changed", gzip: false,
+    "/api/webhook": () => J({ url: state.webhookUrl !== undefined ? state.webhookUrl : S.ha_webhooks.values.url, enabled: true, interval: 15, manual_override: false, data_mode: "changed", gzip: false, keep_open: S.ha_webhooks.values.keep_open !== false, connection: { open: true, opened: 2, reused: 510, resent: 1 },
       /* Active on (2026-11-08): the station is on HomeWiFi */
       networks: S.ha_webhooks.values.networks || "", on_network: !S.ha_webhooks.values.networks || String(S.ha_webhooks.values.networks).split(",").map((s) => s.trim()).includes("HomeWiFi"),
       status: "ok", last_post: new Date().toISOString(), retries: 0, success_count: 512, fail_count: 3, last_error: "", last_error_time: "",

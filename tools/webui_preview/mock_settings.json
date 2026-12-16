@@ -565,6 +565,9 @@
        },
        "only_on_change": {
         "type": "boolean"
+       },
+       "keep_open": {
+        "type": "boolean"
        }
       },
       "required": [
@@ -589,7 +592,8 @@
       "full_first": true,
       "networks": "",
       "only_car_online": false,
-      "only_on_change": false
+      "only_on_change": false,
+      "keep_open": false
      }
     },
     "cli": {
@@ -925,6 +929,7 @@
    "manual_override": false,
    "cert_set": "",
    "networks": "",
+   "keep_open": true,
    "rev": "",
    "rev_sum": "",
    "cli": true
@@ -963,6 +968,9 @@
     },
     "networks": {
      "type": "string"
+    },
+    "keep_open": {
+     "type": "boolean"
     },
     "rev": {
      "type": "string"
