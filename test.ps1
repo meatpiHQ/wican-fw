@@ -3880,7 +3880,7 @@ try {
                 try {
                     Start-Sleep -Seconds 3
                     if ($tunnel.HasExited) { throw "no tunnel to the DUT through $BenchHost (port 18081 busy?)" }
-                    $extra = @(); if ($DriveArgs) { $extra = $DriveArgs -split '\s+' | Where-Object { $_ } }
+                    $extra = @(if ($DriveArgs) { $DriveArgs -split '\s+' | Where-Object { $_ } })
                     $out = & $py -u "$repo\tools\testbench\imu\imu_shake_bench.py" --dut localhost:18081 @extra 2>&1 | ForEach-Object { Write-Host $_; $_ }
                     Save-StageLog 'imu_shake' $out
                     if (-not ($out | Select-String -Quiet 'IMU SHAKE PASS')) { throw 'no IMU SHAKE PASS (the shaker on its USB port: python tools\testbench\imu\imu_shaker_check.py? its motor fixed flat and tight to the unit''s case? the DUT on the bench AP? a quiet desk?)' }
