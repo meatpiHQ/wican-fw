@@ -10,11 +10,16 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The unit's s
 
 The page Advanced, card "Motion (IMU)", over the mock (2026-12-16):
 
-- live data is off as shipped, and then neither the row "Level and direction"
-  nor the three choices (samples a second, the two ranges) show;
-- switched on but not restarted: the row's button is off and the line says
-  why;
-- the row looks like the page's other rows: plain text at the left, a small
+- live data is off as shipped, and then neither the rows "Live values" and
+  "Level and direction" nor the three choices (samples a second, the two
+  ranges) show;
+- switched on but not restarted: the button is off, and both rows say why;
+- the live values: acceleration and rotation, three axes in columns, as the
+  device says them, about once a second and never two requests at a time;
+  "-" for a sensor that does not answer; a request without an answer changes
+  nothing; the widest values there are fit a phone; the bubble names the
+  axes;
+- the row "Level and direction" looks like the page's other rows: plain text at the left, a small
   button at the right edge, no status pill (Ali, 2026-12-16), on a desktop
   and on a phone, and nothing makes the page wider;
 - the dialog in three steps (find level, find forward, check) follows what

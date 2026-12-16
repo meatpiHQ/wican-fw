@@ -78,14 +78,14 @@
   /* what GET /api/sleep (and a hold) answer: the countdown counted down from the first read */
   /* what GET /api/imu answers (2026-12-16); `tick`: a read moves a running measurement on */
   const imuStatus = (tick) => {
-    const m = state.imu, base = { activity: "stationary", accel: { x: 0.012, y: -0.087, z: 0.993 }, temp: 34.5, live: !!m.live };
+    const m = state.imu, base = { activity: "stationary", accel: m.accel === undefined ? { x: 0.018, y: -0.989, z: -0.129 } : m.accel, temp: 34.5, live: !!m.live };
     if (!m.live) return { ...base, bump: null };
     if (tick && m.state === "measuring" && !m.moving) {
       m.progress = Math.min(100, m.progress + 34);
       if (m.progress >= 100) { m.state = "level"; m.starts = 0; m.bend = false; m.time = Math.floor(Date.now() / 1000); }
     }
     const w = Math.sin(Date.now() / 900), known = m.state === "ready";
-    return { ...base, ts_ms: 123456, gyro: { x: 0.31, y: -0.44, z: 0.12 }, rate: 50, accel_range: 2, gyro_range: 500,
+    return { ...base, ts_ms: 123456, gyro: m.gyro === undefined ? { x: -1.08, y: -0.64, z: -1.38 } : m.gyro, rate: 50, accel_range: 2, gyro_range: 500,
       level: { state: m.state, progress: m.state === "measuring" ? m.progress : 0, moving: m.state === "measuring" && !!m.moving, failed: !!m.failed,
         starts: m.state === "level" ? m.starts : 0, bend: m.state === "level" && !!m.bend, time: m.time },
       car: m.state === "none" || m.state === "measuring" ? null : m.car || { yaw_rate: +(9 * w).toFixed(2), accel: known ? +(0.31 * w).toFixed(3) : null,

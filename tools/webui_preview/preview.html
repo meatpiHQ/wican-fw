@@ -2341,14 +2341,14 @@
   /* what GET /api/sleep (and a hold) answer: the countdown counted down from the first read */
   /* what GET /api/imu answers (2026-12-16); `tick`: a read moves a running measurement on */
   const imuStatus = (tick) => {
-    const m = state.imu, base = { activity: "stationary", accel: { x: 0.012, y: -0.087, z: 0.993 }, temp: 34.5, live: !!m.live };
+    const m = state.imu, base = { activity: "stationary", accel: m.accel === undefined ? { x: 0.018, y: -0.989, z: -0.129 } : m.accel, temp: 34.5, live: !!m.live };
     if (!m.live) return { ...base, bump: null };
     if (tick && m.state === "measuring" && !m.moving) {
       m.progress = Math.min(100, m.progress + 34);
       if (m.progress >= 100) { m.state = "level"; m.starts = 0; m.bend = false; m.time = Math.floor(Date.now() / 1000); }
     }
     const w = Math.sin(Date.now() / 900), known = m.state === "ready";
-    return { ...base, ts_ms: 123456, gyro: { x: 0.31, y: -0.44, z: 0.12 }, rate: 50, accel_range: 2, gyro_range: 500,
+    return { ...base, ts_ms: 123456, gyro: m.gyro === undefined ? { x: -1.08, y: -0.64, z: -1.38 } : m.gyro, rate: 50, accel_range: 2, gyro_range: 500,
       level: { state: m.state, progress: m.state === "measuring" ? m.progress : 0, moving: m.state === "measuring" && !!m.moving, failed: !!m.failed,
         starts: m.state === "level" ? m.starts : 0, bend: m.state === "level" && !!m.bend, time: m.time },
       car: m.state === "none" || m.state === "measuring" ? null : m.car || { yaw_rate: +(9 * w).toFixed(2), accel: known ? +(0.31 * w).toFixed(3) : null,
@@ -4602,6 +4602,12 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
 .btn.gh{background:transparent;border-color:transparent;color:var(--text-2)}
 .btn.gh:hover{background:var(--surface-2);color:var(--text)}
 
+/* three axes in columns (Advanced, the motion sensor) */
+.axes{display:grid;grid-template-columns:auto repeat(3,minmax(46px,auto)) auto;justify-content:start;gap:5px 10px;padding-top:9px;font-size:13px;color:var(--text-2)}
+.axes b,.axes .ax{text-align:right}
+.axes b{font-weight:600;font-family:var(--mono);color:var(--text)}
+.axes .ax{color:var(--text-3)}
+
 /* kv */
 .kv{display:grid;grid-template-columns:auto 1fr;gap:0 18px;margin:0}
 .kv dt{color:var(--text-2);font-size:13px;padding:9px 0;border-bottom:1px solid var(--border)}
@@ -6292,7 +6298,7 @@ const LABELS={
   /* imu_manager / interface_manager */
   smd:"Significant motion detection",wom:"Wake on motion",smd_sensitivity:"Motion sensitivity",wom_threshold:"Wake threshold",
   stationary_s:"Stationary after (s)",
-  "imu_manager.live":"Gyro and live data","imu_manager.live_rate":"Samples per second","imu_manager.gyro_range":"Gyro range",
+  "imu_manager.live":"Live motion data","imu_manager.live_rate":"Samples per second","imu_manager.gyro_range":"Gyro range",
   "imu_manager.accel_range":"Acceleration range",
   sta_ble_handover:"Pause the station while a phone is connected over Bluetooth",ap_ble_exclusive:"Pause the access point while a phone is connected over Bluetooth",
   /* sleep_manager */
@@ -6425,7 +6431,7 @@ const HELP={
   smd_sensitivity:"0 = most sensitive (more detections, more false alarms) … 4 = least sensitive.",
   wom_threshold:"Higher = a harder knock is needed before a bump event fires (1 step ≈ 4 mg; 32 ≈ 125 mg).",
   stationary_s:"Seconds without motion before the device counts as parked.",
-  "imu_manager.live":"Apps can read acceleration and rotation live, over WiFi and Bluetooth. Off by default.",
+  "imu_manager.live":"Acceleration, rotation and temperature for apps, over WiFi and Bluetooth. Off by default.",
   "imu_manager.live_rate":"50 is enough for driving. More samples mean more data for the app to take.",
   "imu_manager.gyro_range":"The widest range loses a little precision. ±500 is enough for a car.",
   "imu_manager.accel_range":"Choose ±4 g or more for track or off-road use.",
@@ -10385,12 +10391,33 @@ function imuLevelDialog(first,changed){
     changed();
   })();
 }
-function imuLevelRow(){
+/* the newest sample in numbers, about once a second: what an app gets, and
+   which way the axes point (turn WiCAN in the hand). The stream is for apps. */
+const IMU_LIVE_INFO="The axes belong to WiCAN, not to the car. Looking at the end with the USB connector, SD card slot on the left: X points right, Y away from you into the OBD port, Z up. An axis that points up reads about 1 g while the car stands. A small rotation at rest is the sensor's own offset.";
+function imuLiveRow(){
+  const out=h("div",{"data-imulive":""},h("div",{class:"help",style:"padding-top:10px"},"…"));
+  const row=h("div",{class:"frow"},
+    h("label",{},h("span",{class:"rowflex",style:"gap:2px;margin-top:-4px"},"Live values",infoBtn("About the live values","Live values",IMU_LIVE_INFO))),
+    h("div",{class:"ctl"},out));
+  row.dataset.key="livevalues";
+  /* 1234.5 goes without the decimal (a phone's width), -0.04 is 0.0 and not -0.0 */
+  const num=(v,n)=>{if(v==null)return "-";if(Math.abs(v)>=1000)n=0;return (+v.toFixed(n)).toFixed(n);};
+  const line=(name,v,n,unit)=>[h("span",{},name),...["x","y","z"].map(k=>h("b",{},num(v&&v[k],n))),h("span",{},unit)];
+  row.paint=d=>out.replaceChildren(d.live
+    ?h("div",{class:"axes"},h("span"),...["X","Y","Z"].map(k=>h("span",{class:"ax"},k)),h("span"),
+      ...line("Acceleration",d.accel,2,"g"),...line("Rotation",d.gyro,1,"°/s"))
+    :h("div",{class:"help",style:"padding-top:10px"},"Available after Submit and the restart."));
+  return row;
+}
+/* `seen` gets every answer of the device: one request feeds both rows */
+function imuLevelRow(seen){
   let d=null;
   const line=h("div",{class:"help",style:"grid-column:auto","data-imulevel":""},"…");
   const btn=h("button",{class:"btn sm",type:"button","data-imuset":"",disabled:true,onclick:()=>imuLevelDialog(d,refresh)},"Set up");
   async function refresh(){
-    d=await tryGet("/api/imu");
+    const r=await tryGet("/api/imu");
+    if(!r)return;   /* not answered: what is there stays */
+    d=r;row.live=!!d.live;seen(d);
     line.textContent=imuLevelText(d);
     btn.disabled=!(d&&d.live);
     const st=d&&d.live&&d.level?d.level.state:"none";
@@ -10415,7 +10442,7 @@ PAGES.advanced=async(view)=>{
     /* each detector's knobs only while that detector is on */
     imu_manager:{visible:st=>{if(!st.enabled)return["enabled"];const k=["enabled","smd","wom","live","cli"];
         if(st.smd)k.push("smd_sensitivity","stationary_s");if(st.wom)k.push("wom_threshold");
-        if(st.live)k.push("level","live_rate","gyro_range","accel_range");return k;},
+        if(st.live)k.push("livevalues","level","live_rate","gyro_range","accel_range");return k;},
       advanced:["smd_sensitivity","wom_threshold","stationary_s","live_rate","gyro_range","accel_range"]},
   };
   let levelRow=null;
@@ -10424,8 +10451,8 @@ PAGES.advanced=async(view)=>{
       const live=comp==="imu_manager"?rows.findIndex(r=>r.dataset.key==="live"):-1;
       if(live>=0){
         rows[live].querySelector("label").replaceChildren(h("span",{class:"rowflex",style:"gap:2px;margin-top:-4px"},fieldLabel("live",comp),
-          infoBtn("About the live data","Gyro and live data","Apps read it at /api/imu, or as a stream at /ws/imu over WiFi and on its own Bluetooth channel. The stream runs only while an app is listening. The gyro is off while WiCAN sleeps.")));
-        levelRow=imuLevelRow();rows.splice(live+1,0,levelRow);rows.sync();
+          infoBtn("About the live data","Live motion data","Apps read it at /api/imu, or as a stream at /ws/imu over WiFi and on its own Bluetooth channel. The stream runs only while an app is listening. The gyro is off while WiCAN sleeps.")));
+        const liveRow=imuLiveRow();levelRow=imuLevelRow(liveRow.paint);rows.splice(live+1,0,liveRow,levelRow);rows.sync();
       }
       if(rows.length)wrap.append(cardTools(title,icon,[],...rows));}
     catch{/* component absent in this build */}
@@ -10433,7 +10460,12 @@ PAGES.advanced=async(view)=>{
   wrap.append(note("warn","These settings affect wake-up sensitivity. Change them only if you know the effect; every field applies after Submit + reboot."));
   if(!levelRow)return null;
   await levelRow.refresh();
-  const t=setInterval(()=>{if(conn.state==="online"&&levelRow.offsetParent)levelRow.refresh();},4000);
+  /* once a second while the sensor runs live, never two requests at once; the
+     dialog of level and direction asks by itself */
+  let n=0,busy=false;
+  const t=setInterval(async()=>{
+    if(busy||conn.state!=="online"||!levelRow.offsetParent||$("#modal-root").classList.contains("on")||(!levelRow.live&&++n%4))return;
+    busy=true;await levelRow.refresh();busy=false;},1000);
   return()=>clearInterval(t);
 };
 
