@@ -31,9 +31,12 @@ Legs (the webhook every second unless said):
   k12  another address, the set's CA replaced while a push is under way, the
        webhook deleted: the old connection closes
   k13  the network forgets every connection: after two in a row none is held
-       for ten minutes, the pushes go on
+       for half a minute, then for longer, and the pushes go on
   k14  the interval goes from 1 s to 60 s while the connection is open: the
        pushes' task does not spin until the next one (its CPU time)
+  k15  every packet to the unit takes a second (tc netem, as LTE does): one
+       round trip a push, and the slow connection is not taken for a dead one
+  k16  the same, and the network forgets the connection once
   w1   the WiFi network goes away for 20 s and comes back
   w2   the access point throws the unit off once
   v1   (restart) through a WireGuard tunnel to the Pi (wg-bench): one
@@ -190,7 +193,7 @@ def serve(port, tls=True, idle=15, close=False, chunked=False, takes=0, slow=0, 
 
 
 raw_server(base + 1, serve(base + 1, tls=False))
-raw_server(base + 2, serve(base + 2))
+raw_server(base + 2, serve(base + 2, idle=75))    # as nginx; a push every 60 s stays on one
 raw_server(base + 3, serve(base + 3, chunked=True))
 raw_server(base + 4, serve(base + 4, idle=0.6))
 raw_server(base + 5, serve(base + 5, close=True))
@@ -394,7 +397,8 @@ def legs_webhook(b, want):
         run.check("k12_deleted_webhook_closes_it", all(e["c"] in ends for e in opens), f"{len(ends)} of {len(opens)} closed")
     if want("k13"):
         r = b.leg("k13 the network forgets every one", FORGET, 60)
-        run.check("k13_none_held_after_two_dead_ones", r["fail"] == 0 and r["resent"] == 2 and r["twice"] == 0
+        # two, a pause of 30 s, the trial after it, then twice as long
+        run.check("k13_a_pause_after_two_dead_ones", r["fail"] == 0 and r["resent"] in (2, 3) and r["twice"] == 0
                   and not r["held"], f"{r['resent']} sent again, {r['fail']} failed, {r['conns']} connections")
         b.clear_tc()
         b.tc(f"qdisc add dev {b.iface} handle ffff: ingress")
@@ -412,6 +416,30 @@ def legs_webhook(b, want):
         run.check("k14_no_spin_until_the_next_push", bool(used) and used[0] < SPIN_US_PER_S and r["fail"] == 0,
                   f"{used[0] if used else -1:.0f} us of CPU time in a second between two pushes")
         run.metric("cpu_between_two_pushes", round(used[0]) if used else -1, "us/s")
+    if want("k15") or want("k16"):
+        # what an ESPNetLink's LTE (eMTC) does to a packet (measured 2026-12-17: 0.96 s there and back)
+        b.tc(f"qdisc add dev {b.iface} root netem delay 950ms 40ms")
+        try:
+            if want("k15"):
+                r = b.leg("k15 a round trip of a second", EC, 70)
+                run.check("k15_one_round_trip_a_push", near(r["period"], 1, 12) and r["mean"] < 1.2,
+                          f"median {r['period']} s, mean {r['mean']} s, longest {r['longest']} s")
+                run.check("k15_slow_is_not_dead", r["conns"] == 1 and r["resent"] == 0 and r["twice"] == 0
+                          and r["fail"] == 0, f"{r['reqs']} pushes on {r['conns']}, {r['resent']} sent again, "
+                          f"{r['twice']} twice, {r['fail']} failed")
+            if want("k16"):
+                def once_slow():
+                    time.sleep(25)
+                    b.pi.run(f"touch {WORK}/forget")
+                r = b.leg("k16 ... and the network forgets it", EC, 70, during=once_slow)
+                run.check("k16_dead_on_a_slow_network_costs_no_push", r["fail"] == 0 and r["resent"] == 1
+                          and r["conns"] == 2 and r["twice"] == 0 and r["longest"] < 12,
+                          f"longest gap {r['longest']} s, {r['resent']} sent again, {r['fail']} failed")
+                run.metric("gap_on_a_slow_network", r["longest"], "s")
+        finally:
+            b.tc(f"qdisc del dev {b.iface} root")
+            b.clear_tc()
+            b.tc(f"qdisc add dev {b.iface} handle ffff: ingress")
 
 
 def legs_wifi(b, want):
@@ -568,7 +596,7 @@ def main():
     ap.add_argument("--pi-ip", default="10.42.1.1")
     ap.add_argument("--dut-ip", default="10.42.1.41", help="the unit's address as the Pi sees it")
     ap.add_argument("--port", type=int, default=8500)
-    ap.add_argument("--only", default="", help="legs, separated by commas (k1 to k14, w1, w2, v1, d1, o1)")
+    ap.add_argument("--only", default="", help="legs, separated by commas (k1 to k16, w1, w2, v1, d1, o1)")
     a = ap.parse_args()
     b = Bench(a)
     b.dut_ip = a.dut_ip

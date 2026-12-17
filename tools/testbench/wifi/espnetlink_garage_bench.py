@@ -129,6 +129,8 @@ RX_SERVER = r'''
 import http.server, json, time, sys
 LOG = "/tmp/garage_rx.jsonl"
 class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # 1.0 closes after every reply: nothing to keep open
+    timeout = 75                    # ... and an idle one after this, as nginx
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0") or 0)
         body = self.rfile.read(n) if n else b""
@@ -544,6 +546,25 @@ def main():
         return wait_until("the DUT through the tunnel from betty",
                           obs.away_up, budget, poll=6)
 
+    def rows_kept(leg, where, names):
+        """The rows send on a connection that stays open (--keep-open): three
+        sends in a row on one, within a minute and a half."""
+        def look():
+            return {x["name"]: x for x in obs.get("/api/destinations", where).get("destinations", [])
+                    if x.get("name") in names}
+
+        def reused(d):
+            return {n: (x.get("connection") or {}).get("reused", 0) for n, x in d.items()}
+        first, t0 = reused(look()), time.time()
+        now = look()
+        while time.time() - t0 < 90 and not all(reused(now).get(n, 0) >= first.get(n, 0) + 3 for n in names):
+            time.sleep(5)
+            now = look()
+        run.check(f"{leg}_rows_keep_their_connection",
+                  all(reused(now).get(n, 0) >= first.get(n, 0) + 3 for n in names),
+                  "; ".join(f"{n}: ok {x.get('success')} fail {x.get('fail')} backoff {x.get('backoff_s')} "
+                            f"{json.dumps(x.get('connection'))}" for n, x in now.items()))
+
     def home_reach(budget):
         return wait_until("the DUT over the bench AP", obs.home_up, budget)
 
@@ -830,6 +851,8 @@ def main():
                       and tun.get("last_status") == 200,
                       f"success={tun.get('success')} fail={tun.get('fail')} "
                       f"last={tun.get('last_status')} backoff={tun.get('backoff_s')}")
+            if a.keep_open:
+                rows_kept("g3", "away", ("garage_pub", "garage_tun"))
 
         # ---- g6: dongle reboot while away ----------------------------------------------
         if "g6" in legs and a.vpn != "none":
@@ -1072,13 +1095,7 @@ def main():
         dut.reset_check(run, st0)
         dut.passing_checks(run)
         if a.keep_open:
-            # since the last boot: the legs restart the device
-            held = {x["name"]: x.get("connection")
-                    for x in dut.get("/api/destinations")["destinations"]
-                    if x["name"].startswith("garage_")}
-            run.check("rows_kept_their_connection",
-                      all(c and c["reused"] > c["opened"] for c in held.values()),
-                      json.dumps(held))
+            rows_kept("end", "home", ("garage_pub",))
         obs.new_lines("home")
         run.check("away_own_E_lines_only_whitelisted", not obs.e_lines,
                   " | ".join(obs.e_lines)[:300])

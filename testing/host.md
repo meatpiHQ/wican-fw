@@ -17,6 +17,9 @@ may be used and when it is held, the pause after two dead ones and where it coun
 `ha_webhooks` (`test_pace.c`): when the next push goes out, with and without such a connection, after a slow
 push, asked for early, with the interval changed while one runs. In `data_destinations` (`test_keep.c`): which rows get one, where their period counts
 from. The device half: [keepopen.md](keepopen.md).
+**2026-12-17, the same over LTE: `host http_client_manager` PASS, 19 tests (2 new), `host ha_webhooks` PASS, 17**
+(`test-reports/2026-12-17_1123_host_http_client_manager.md`, `2026-12-17_1124_host_ha_webhooks.md`). New: how long a
+far end may stay silent where a reply takes a second, and the pause that grows only while connections keep dying.
 
 **2026-12-16 10:17 to 10:19, the motion sensor's live data (a user's request for the gyro and a fast stream), uncommitted: `host imu_manager` PASS, 67 tests (36 new), `host websocket_manager` PASS, 10 tests (1 new), `host ble_manager` PASS, 36 tests (none new)**
 (`test-reports/2026-12-16_1019_host_imu_manager.md`, `2026-12-16_1018_host_websocket_manager.md`,

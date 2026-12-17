@@ -180,16 +180,18 @@ def road(b, want):
         b.ap("ap off")
         try:
             time.sleep(90)
-            b.srv.run(f"touch {ko.WORK}/forget")
             t0 = b.clock()
+            time.sleep(8)   # the gap lies between two pushes that count
+            b.srv.run(f"touch {ko.WORK}/forget")
             time.sleep(40)
             t1 = b.clock()
         finally:
             b.ap("ap on")
         r = part(b.log(), t0, t1)
         print("  e5 forgotten away: " + json.dumps({k: v for k, v in r.items() if k != "from"}), flush=True)
-        run.check("e5_sent_again_on_a_new_connection", r["conns"] == 2 and r["twice"] <= 1 and r["longest"] < 8
+        run.check("e5_sent_again_on_a_new_connection", r["conns"] == 2 and r["twice"] <= 1 and 2 < r["longest"] < 12
                   and ko.near(r["period"], 1, 5), f"longest gap {r['longest']} s, median {r['period']} s")
+        run.metric("gap_when_lte_forgets_it", r["longest"], "s")
         b.wait_home()
 
     time.sleep(10)
@@ -220,7 +222,7 @@ def main():
 
     st0 = dut.get("/api/status")
     dut.as_found()
-    docs = {n: dut.settings(n) for n in ("ha_webhooks", "espnetlink")}
+    docs = {n: dut.settings(n) for n in ("ha_webhooks", "espnetlink", "wifi_manager")}
     sets = far.set_names(dut)
     away = any(want(x) for x in ("e2", "e3", "e4", "e5"))
     try:
@@ -252,6 +254,14 @@ def main():
             change["espnetlink"] = {"mode": a.mode}
         dut.restart(change)
         time.sleep(40)
+        if away and a.mode == "wifi_modem":     # the dongle's key is read over USB first
+            t0 = time.time()
+            while not dut.get("/api/espnetlink").get("paired"):
+                if time.time() - t0 > 150:
+                    raise pcbench.Bench("the dongle is not paired after 150 s")
+                time.sleep(5)
+            link = dut.get("/api/espnetlink")
+            print(f"wifi_modem: paired after {time.time() - t0:.0f} s, uplink {link.get('uplink')}", flush=True)
         road(b, want)
     except (pcbench.Bench, KeyError, IndexError, TypeError, ValueError, statistics.StatisticsError) as e:
         run.check("bench", False, f"{type(e).__name__}: {e}".replace(b.ip or "\0", "<server>"))
@@ -266,6 +276,9 @@ def main():
             dut.api(f"/api/certs?set={ko.SET}", "DELETE")
             run.check("e9_everything_as_found", all(dut.settings(n) == d for n, d in docs.items())
                       and far.set_names(dut) == sets, "")
+            # the pairing (wifi_modem) stores the dongle's network and restarts the unit by itself
+            dut.restarts += sum(r["source"] == "pairing" and r["planned"] and r["seq"] > st0["boot_count"]
+                                for r in dut.get("/api/restart/history")["records"])
             dut.reset_check(run, st0)
             dut.passing_checks(run)
         except pcbench.Bench as e:
