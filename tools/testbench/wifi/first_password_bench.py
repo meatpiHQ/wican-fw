@@ -320,7 +320,7 @@ def main():
                   and back == found, (state, back))
             # an update between two images whose external-RAM data differ in size starts the restart
             # history anew (testing/httpauth.md, 2026-12-04): the count is then the restarts since
-            anew = (status.get("boot_count") or 0) < boot0
+            anew = (status.get("boot_count") or 0) <= min(boot0, planned)   # equal too: a unit that was found at its first start
             check("R2 only the planned restarts (%d), no reset of its own%s"
                   % (planned, " (the restart history started anew at an update)" if anew else ""),
                   (status.get("boot_count") <= planned and status.get("unexpected_resets") == 0) if anew
