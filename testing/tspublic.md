@@ -120,8 +120,9 @@ through the tunnel, the DUT's peer surface, the subnet request once more
 over the direct path; **the task stacks (2026-11-01)**: `vpn_state` and
 `ml_wg_mgr` read `stack_ext` true on `/api/status/tasks`; then the internal
 RAM flat over 60 s (`up`) or over the soak (`run`, 30 s samples of the
-state, the peers, the relay, the free internal RAM), and zero error logs
-and faults. `down` restores both original settings documents, submits a
+state, the peers, the relay, the free internal RAM; since 2026-12-12 each
+of the gate's two figures is the highest of three readings 4 s apart), and
+zero error logs and faults. `down` restores both original settings documents, submits a
 planned restart and compares the returned documents byte-for-byte with
 the originals. Snapshots under `state/ts-public-<ip>` are gitignored and
 removed only after verification; a failed restore retains them for another
@@ -370,6 +371,16 @@ Pi and run `sudo python3 ts_leak_sniff.py <seconds> <dut-ip> usb0` beside
 the stage (the Pi has no tcpdump): it prints every packet from the DUT to
 100.64.0.0/10 that shows in clear text on the bench AP's interface, and
 their count at the end.
+The RAM gate and the backup copies (2026-12-12): the copies' worker reads
+`/data` every 120 s and holds 4,472 B of internal RAM for about 5 s each
+pass, with the VPN off as with it on (a reading a second on the
+6.0.0-beta.18 release image: 91,571, 87,099, 91,571 B). `up` failed
+"internal RAM flat over 60 s" three times in a row that day (84,679 to
+80,207 B, every other leg green) because its second reading landed in such
+a pass each time; the readings before and after it were the starting
+figure to the byte. The gate takes the highest of three readings 4 s apart
+since (`dut_int_free_steady()`); the matrix scenario `ts_betty_soak`
+passed behind it ([sleepmatrix.md](sleepmatrix.md)).
 
 `WG_BENCH_DNS` (env, never committed) makes the control URL a
 name so the DNS path runs too. The DUT's egress may be the dongle's LTE (the

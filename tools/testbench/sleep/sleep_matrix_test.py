@@ -31,6 +31,7 @@ import sim_net  # noqa: E402  (the simulator's own link on any LAN)
 
 from bench_psu import open_psu          # noqa: E402  (ECU sim v2's OBD pin 16)
 from sleep_bench_test import PiHttp, mA  # noqa: E402
+from stored_settings import as_stored, bench_passkey  # noqa: E402
 
 sim_net.install()
 
@@ -457,13 +458,39 @@ def s_elm_monitor(rig):
             pass
 
 
+def _ble_on(rig):
+    """Bluetooth on for a scenario. Returns (changed, the passkey the unit
+    held). Since 2026-12-04 a unit refuses `enabled: true` with the factory
+    passkey ("Bluetooth needs a passkey of your own"), and its settings
+    answer hides the passkey, so the one it holds is read from the export.
+    The switch goes out with the bench's passkey when the unit holds the
+    factory one (lib/stored_settings.bench_passkey), as blesec and blehttp
+    do it."""
+    doc = rig.dut.get("/api/settings/ble_manager") or {}
+    as_stored(doc, "ble_manager",
+              lambda: rig.dut.get("/api/settings/backup", timeout_s=20))
+    held = doc.get("passkey")
+    changed = rig.put_settings("ble_manager",
+                               {"enabled": True, "passkey": bench_passkey(doc)})
+    return changed, held
+
+
+def _ble_off(rig, held):
+    """Bluetooth off again, with the passkey the unit held: `enabled: false`
+    with the factory passkey is a state the unit accepts."""
+    patch = {"enabled": False}
+    if held not in (None, ""):
+        patch["passkey"] = held
+    rig.put_settings("ble_manager", patch)
+
+
 def s_ble_client(rig):
     rc, _ = rig.pi("python3 -c \"import sys; sys.path.append("
                    "'/home/meatpi/.local/lib/python3.11/site-packages');"
                    " import bleak\"")
     if rc != 0:
         raise SkipScenario("bleak not importable on the Pi")
-    rig.put_settings("ble_manager", {"enabled": True})
+    _, held = _ble_on(rig)
     script = (
         "import sys,asyncio\n"
         "sys.path.append('/home/meatpi/.local/lib/python3.11/"
@@ -489,7 +516,7 @@ def s_ble_client(rig):
         sleep_cycle(rig, "ble_client", offline_ok=True)
     finally:
         rig.pi("pkill -f sleep_ble.py 2>/dev/null; true")
-        rig.put_settings("ble_manager", {"enabled": False})
+        _ble_off(rig, held)
 
 
 def s_wg_soak(rig):
@@ -547,7 +574,12 @@ def _soak_sh(rig, script, up_args=""):
     path = (Path(__file__).resolve().parents[1] / "vpn" / script).as_posix()
     p = subprocess.run([bash, "-c", f"{env}bash '{path}' {up_args}"],
                        capture_output=True, text=True, timeout=420)
-    return p.returncode, (p.stdout + p.stderr)[-2000:]
+    # without grep's own warnings about the scripts' patterns: on 2026-12-12
+    # they filled the whole tail and the skip said nothing of the leg that
+    # had failed
+    out = "\n".join(line for line in (p.stdout + p.stderr).splitlines()
+                    if "grep: warning:" not in line)
+    return p.returncode, out[-2000:]
 
 
 def s_wg_betty_soak(rig):
@@ -574,6 +606,12 @@ def s_wg_betty_soak(rig):
         # --wipe also disables/blanks the DUT's vpn config, without it
         # the DUT keeps dialing the (now dead) betty endpoint forever
         _soak_sh(rig, "wg_public_soak.sh", "down --wipe")
+        # `down` submits and returns while the DUT reboots, as `up` does. The
+        # next scenario's first request must not meet that restart
+        # (2026-12-12: ts_betty_soak was skipped within a second, and the
+        # PUT of kitchen_sink behind it got no answer)
+        time.sleep(8)
+        rig.dut.wait_up(120)
 
 
 def s_ts_betty_soak(rig):
@@ -581,7 +619,13 @@ def s_ts_betty_soak(rig):
     soak. `up` also runs the register/tailnet/tunnel legs itself."""
     rc, out = _soak_sh(rig, "ts_public_soak.sh", "up")
     if rc != 0:
-        raise SkipScenario(f"betty TS up failed: {out[-200:]}")
+        # an `up` whose legs failed leaves the rig up and the DUT joined:
+        # `down` puts the DUT's settings back (and does no harm when `up`
+        # never got that far), then the DUT restarts
+        _soak_sh(rig, "ts_public_soak.sh", "down")
+        time.sleep(8)
+        rig.dut.wait_up(120)
+        raise SkipScenario(f"betty TS up failed: {out[-300:]}")
     try:
         st = rig.dut.get("/api/vpn") or {}
         assert st.get("state") == "connected", f"TS not connected: {st}"
@@ -1020,14 +1064,14 @@ def s_j2534_on(rig):
 def s_ble_idle_on(rig):
     """BLE platform on (ble_manager + the BLE channels) with NO central:
     advertising at entry. ble_client covers the connected case."""
-    changed = rig.put_settings("ble_manager", {"enabled": True})
+    changed, held = _ble_on(rig)
     try:
         st = rig.dut.get("/api/ble") or {}
         assert st.get("enabled"), f"BLE not enabled: {st}"
         sleep_cycle(rig, "ble_idle_on", offline_ok=True)
     finally:
         if changed:
-            rig.put_settings("ble_manager", {"enabled": False})
+            _ble_off(rig, held)
 
 
 def s_destinations(rig):

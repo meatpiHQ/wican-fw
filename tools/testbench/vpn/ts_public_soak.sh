@@ -178,6 +178,20 @@ dut_int_free() { # the DUT's internal RAM free, bytes ("" when unreachable)
     dut "-s -m 6 http://${DUT_IP}/api/status" 2>/dev/null | python3 -c \
         "import json,sys; print(json.load(sys.stdin)['memory']['internal']['free'])" 2>/dev/null
 }
+dut_int_free_steady() { # the highest of three readings 4 s apart: the leak gates' figure
+    # The backup copies' worker reads /data every 120 s and holds 4,472 B of
+    # internal RAM for about 5 s each time, with the VPN off as with it on
+    # (2026-12-12, a reading a second: 91,571 -> 87,099 -> 91,571 B). One
+    # reading that lands in such a pass looks like a leak of 4.4 KB: the
+    # 60 s gate read exactly that on three runs in a row that day.
+    local best="" v i
+    for i in 1 2 3; do
+        v=$(dut_int_free)
+        if [ -n "$v" ] && { [ -z "$best" ] || [ "$v" -gt "$best" ]; }; then best=$v; fi
+        [ "$i" = 3 ] || sleep 4
+    done
+    echo "$best"
+}
 
 dut_put_vpn() { # reads mutated-config JSON on stdin, PUTs it via curl stdin
     $PI "curl -s -o /dev/null -w '%{http_code}' -m 10 \
@@ -633,11 +647,11 @@ print(' '.join(f\"{n}={t[n].get('stack_ext')}/{t[n].get('stack_hw')}\" if n in t
 
     # --- internal RAM flat (the leak gate of the same day): a refused relay
     # cost 21 KB PSRAM + 230 B internal per attempt, several a minute
-    M0=$(dut_int_free)
+    M0=$(dut_int_free_steady)
     echo "internal RAM free after the legs: ${M0} B"
     if [ "$1" = "up" ]; then
         sleep 60
-        M1=$(dut_int_free)
+        M1=$(dut_int_free_steady)
         check "internal RAM flat over 60 s" "$([ -n "$M0" ] && [ -n "$M1" ] && [ $((M0 - M1)) -lt 4096 ] && echo 1 || echo 0)" "${M0} -> ${M1} B"
     fi
 
@@ -653,7 +667,7 @@ print(' '.join(f\"{n}={t[n].get('stack_ext')}/{t[n].get('stack_hw')}\" if n in t
             echo "$(date +%H:%M:%S)  DUT ${S:-unreachable!}  int free $(dut_int_free) B  |  ${L:-peer line missing}"
             derp_stack_check
         done
-        M1=$(dut_int_free)
+        M1=$(dut_int_free_steady)
         check "internal RAM flat over the soak" "$([ -n "$M0" ] && [ -n "$M1" ] && [ $((M0 - M1)) -lt 4096 ] && echo 1 || echo 0)" "${M0} -> ${M1} B"
     fi
     HEALTH=$(dut "-f http://${DUT_IP}/api/status")
