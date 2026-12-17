@@ -977,6 +977,17 @@
       { name: "autopid.dtc_scan", params_schema: { type: "object", properties: {} }, undoable: false },
       { name: "logger.gate", params_schema: { type: "object", properties: { enabled: { type: "boolean" }, reason: { type: "string" } } }, undoable: false },
     ]),
+    /* the status providers and the LED (2026-12-15): window.__mockLed = {ready:{id:bool}, led:{...GET /api/led}} */
+    "/api/events/status": () => { const L = window.__mockLed || {}; const r = L.ready || { wifi: true, vpn: false, usb: false, gps_fix: false, radio: false };
+      return J([["wifi", "Wi-Fi connected"], ["vpn", "VPN connected"], ["usb", "USB device connected"], ["gps_fix", "GPS position available"], ["radio", "Radio ready"]]
+        .map(([id, label]) => ({ id, label, ready: !!r[id] }))); },
+    "/api/led": () => { const L = window.__mockLed || {};
+      return J(L.led || { priority: "status", mode: "blink_slow", r: 255, g: 100, b: 0, brightness: 100, status: { enabled: true, row: 1, name: "Wi-Fi, no VPN", error_rows: [] } }); },
+    "/api/led/try": (full, method, body) => { if (method !== "POST") return J({ error: "POST only" }, 405);
+      let o = {}; try { o = typeof body === "string" ? JSON.parse(body) : (body || {}); } catch (_) { o = {}; }
+      state.ledTries = [...(state.ledTries || []), o];
+      if (!(o.seconds >= 1 && o.seconds <= 10)) return J({ error: "seconds must be 1..10" }, 400);
+      return J({ ok: true, seconds: o.seconds }); },
     "/api/events/values": () => J(["autopid.data", "autopid.", "battery.voltage", "time.iso", "time.epoch", "wifi.ssid", "wifi.connected"]),
     "/api/events/rules": () => J(((S.event_manager && S.event_manager.values.rules) || []).map((r, i) => ({ name: r.name, enabled: r.enabled !== false, undo: !!r.undo, active: false, fired: i === 0 ? 3 : 0, last_fired_age_s: i === 0 ? 120 : -1, undo_in_s: -1,
       ...(((window.__mockPreset || {}).rulesRuntime || {})[r.name] || {}) }))),
@@ -1761,6 +1772,20 @@
         if (c === "ble_manager" && next.enabled && next.passkey === 123456) {
           state.bleKeyRefused = (state.bleKeyRefused || 0) + 1;
           return J({ error: "Bluetooth needs a passkey of your own: 123456 is the factory passkey, choose another 6-digit number" }, 400);
+        }
+        /* led_manager: the schema's refusal of a brightness outside 1..100 (2026-12-16) */
+        if (c === "led_manager" && "brightness" in next) {
+          const b = next.brightness;
+          if (!Number.isInteger(b)) return J({ error: "brightness: expected integer" }, 400);
+          if (b < 1) return J({ error: "brightness: below minimum 1" }, 400);
+          if (b > 100) return J({ error: "brightness: above maximum 100" }, 400);
+        }
+        /* the device's own rule (led_manager on_validate, 2026-12-15): the sentence names the row */
+        if (c === "led_manager" && Array.isArray(next.status)) {
+          const bad = next.status.findIndex((r) => ![r.r, r.g, r.b].every((v) => Number.isInteger(v) && v >= 0 && v <= 255));
+          if (bad >= 0) return J({ error: "status row " + (bad + 1) + " (" + next.status[bad].name + "): r must be 0..255" }, 400);
+          const nw = next.status.findIndex((r) => !Array.isArray(r.when) || r.when.some((x) => !x || typeof x.value !== "string"));
+          if (nw >= 0) return J({ error: "status row " + (nw + 1) + " (" + next.status[nw].name + '): when: condition 1: no "value"' }, 400);
         }
         state.puts = (state.puts || 0) + 1; state.lastPut = { component: c, body: { ...body } }; S[c].values = next; S[c].pending = true; return J({ changed: true });
       }

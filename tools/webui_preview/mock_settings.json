@@ -1133,7 +1133,10 @@
    "idle_r": 0,
    "idle_g": 204,
    "idle_b": 255,
-   "cli": true
+   "brightness": 100,
+   "cli": true,
+   "status_enabled": false,
+   "status": []
   },
   "schema": {
    "properties": {
@@ -1163,8 +1166,20 @@
      "minimum": 0,
      "maximum": 255
     },
+    "brightness": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    },
     "cli": {
      "type": "boolean"
+    },
+    "status_enabled": {
+     "type": "boolean"
+    },
+    "status": {
+     "type": "array",
+     "items": {}
     }
    }
   }
