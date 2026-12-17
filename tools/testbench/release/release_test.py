@@ -39,6 +39,14 @@ bus. The DUT holds the canonical bench settings (TESTING.md).
       [--console COMx] [--no-flash] [--tunnel] [--only r1,r5] [--cap-s 900]
       [--logdir DIR] [--record-dir test-reports/release]
 
+A release asks for an admin password (since 6.0.0-beta.19, `.\\build.ps1
+-Release`). The test sets the unit's first one after the flash, or finds the
+one an earlier run kept (test-reports/release/unit_admin_password.txt, never
+in the repository), and carries it in every request, also those of the
+scripts it starts (lib/bench_login.py). It cannot take the password away
+again, the firmware does not allow that: the benches go on after a plain
+build was flashed (testing/release.md).
+
 Verdict line: RELEASE TEST PASS / FAIL (PARTIAL with --only or --no-flash:
 the publisher refuses those records).
 """
@@ -48,6 +56,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -60,6 +69,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(HERE, "..", "lib"))
 sys.path.insert(0, os.path.join(REPO, "tools"))
+import bench_login  # noqa: E402
 import bench_ports  # noqa: E402
 import bench_surface  # noqa: E402
 import fw_image  # noqa: E402
@@ -225,6 +235,7 @@ class ReleaseTest:
         self.info = {}
         self.key = ""               # the release key's digest (tools/release.json)
         self.signed = False         # the image under test carries its signature
+        self.first_use = False      # it has the first-use rules
         self.device_id = ""
 
     # ---- the frame -------------------------------------------------------------------
@@ -264,11 +275,23 @@ class ReleaseTest:
         print("[%s] %s %s (%.1f s)%s" % (verdict, sid, title, secs, "  " + note if note else ""),
               flush=True)
 
+    def log_in(self):
+        """How the unit let us in: open, first, known or refused, and why."""
+        return bench_login.log_in(self.base, self.a.dut_ip, keep=bench_login.password_file(self.a.record_dir))
+
+    def on_the_pi(self, script, *args):
+        """The command line of a bench script on the Pi, with the unit's
+        password in its environment when it has one."""
+        pw = bench_login.password()
+        env = "%s=%s %s=%s " % (bench_login.ENV_PW, shlex.quote(pw), bench_login.ENV_HOSTS, self.a.dut_ip) if pw else ""
+        return "cd ~/wican && %spython3 -u %s %s" % (env, script, " ".join(args))
+
     def wait_up(self, deadline_s=150):
+        """Until the unit answers; 401 is an answer (it wants a password)."""
         t0 = time.time()
         while time.time() - t0 < deadline_s:
             code, _ = self.dut.api("/api/info", timeout=4)
-            if code == 200:
+            if code in (200, 401):
                 return time.time() - t0
             time.sleep(2)
         return None
@@ -370,8 +393,15 @@ class ReleaseTest:
         bench_keys = sorted({m.group(1).decode().lower() for m in fw_sign.MARK.finditer(self.image)})
         run.check("image_trusts_no_bench_signing_key", not bench_keys,
                   ", ".join(bench_keys) if bench_keys else "no WICAN-BENCH-FW-KEY text in the image")
+        # the first-use rules (2026-12-18): what is signed as a release has them
+        self.first_use = release_sign.FIRST_USE_MARK in self.image
+        run.metric("image_first_use_rules", "on" if self.first_use else "off")
+        if self.signed:
+            run.check("image_has_the_first_use_rules", self.first_use, "built with .\\build.ps1 -Release")
         code, out = ssh(a.pi, "true", 20)
         run.check("pi_answers", code == 0, out.strip()[:120])
+        how, why = self.log_in()
+        run.check("bench_may_talk_to_the_dut", how != "refused", why or how)
         code, inf = self.dut.api("/api/info", timeout=6)
         run.check("dut_answers", code == 200 and isinstance(inf, dict),
                   "%s %s" % (code, (inf or {}).get("fw_build") if isinstance(inf, dict) else inf))
@@ -443,6 +473,17 @@ class ReleaseTest:
         run.check("dut_up_after_flash", up is not None, "%s s" % (round(up, 1) if up else "never"))
         if up is None:
             raise pcbench.Bench("the DUT did not come back after the flash" + pcbench.GONE_HINT)
+        if self.first_use:
+            st = bench_login.state(self.base)
+            run.check("first_use_rules_in_force", st.get("mandatory") is True and st.get("required") is True,
+                      json.dumps({k: st.get(k) for k in ("mandatory", "required", "password_set", "setup")}))
+            if not st.get("password_set"):
+                code, doc = self.dut.api("/api/info")
+                run.check("nothing_is_answered_before_the_first_password", code == 401, "%s %s" % (code, str(doc)[:80]))
+        how, why = self.log_in()
+        run.metric("login", how)
+        if not run.check("logged_in", how in (("first", "known") if self.first_use else ("open", "known")), "%s %s" % (how, why)):
+            raise pcbench.Bench("no way past the unit's admin password")
         time.sleep(5)
         inf = self.dut.get("/api/info")
         hist = self.dut.get("/api/restart/history")
@@ -554,7 +595,7 @@ class ReleaseTest:
         for g in groups:
             self.dut.api("/api/autopid/group", "POST", {"name": g, "enabled": False})
         time.sleep(2.5)
-        code, out = ssh(a.pi, "cd ~/wican && python3 -u tools/testbench/wifi/ws_live_test.py %s" % a.dut_ip, 100)
+        code, out = ssh(a.pi, self.on_the_pi("tools/testbench/wifi/ws_live_test.py", a.dut_ip), 100)
         open(os.path.join(a.logdir, "ws_live.log"), "w", encoding="utf-8").write(out)
         run.check("elm_over_ws_obd", "WS LIVE PASS" in out, out.strip().splitlines()[-1][:160] if out.strip() else "no output")
         for g in groups:
@@ -777,7 +818,7 @@ class ReleaseTest:
         a, run = self.a, self.run
         # the Pi's audit submits a setting and restores it: two planned reboots
         code, out = self.counting_reboots(lambda: ssh(
-            a.pi, "cd ~/wican && python3 -u tools/testbench/system/stack_audit_test.py %s" % a.dut_ip, 200))
+            a.pi, self.on_the_pi("tools/testbench/system/stack_audit_test.py", a.dut_ip), 200))
         open(os.path.join(a.logdir, "stack_audit.log"), "w", encoding="utf-8").write(out)
         run.check("runtime_stack_audit", "STACK AUDIT PASS" in out,
                   out.strip().splitlines()[-1][:160] if out.strip() else "no output")
@@ -954,6 +995,9 @@ class ReleaseTest:
               % (len(self.run.checks) - len(failed), len(failed), len(self.skips), total, a.cap_s))
         if failed:
             print("  failed: " + "; ".join("%s %s" % (c[0], c[1]) for c in failed)[:600])
+        if bench_login.password():
+            print("NOTE: the unit asks for its admin password now (kept in %s). The other benches need a plain build on "
+                  "it: testing/release.md" % bench_login.password_file(a.record_dir))
         print("%s %s" % (VERDICT, verdict))
         return 0 if verdict == "PASS" else 1
 

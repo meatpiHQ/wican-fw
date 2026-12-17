@@ -12,7 +12,8 @@ The bench is air-gapped, so around this script, by hand:
   2. on the Pi: sudo -n ip route add default via 192.168.8.1 dev eth0 metric 500
      (NetworkManager's shared profile already masquerades 10.42.1.0/24 and
      forwards; the DUT's gateway and resolver are the Pi)
-  3. scp this file to the Pi and run: python3 -u field_check_pi.py <from> <to>
+  3. run it from the synced bench tree on the Pi (it needs ../lib/bench_login.py):
+     python3 -u ~/wican/tools/testbench/release/field_check_pi.py <from> <to>
   4. on the Pi: sudo -n ip route del default via 192.168.8.1 dev eth0
 The script switches the DUT's channel (a settings apply = a planned
 restart), checks, fetches the notes the way the page does, installs, waits for the new image's
@@ -21,10 +22,14 @@ puts the channel back to stable. First run 2026-10-27 (6.0.0-beta.4 to
 beta.5): the download of 3.9 MB took 38 s through the Pi.
 """
 import json
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+import bench_login  # noqa: E402
 
 BASE = "http://" + (sys.argv[3] if len(sys.argv) > 3 else "10.42.1.194")
 FROM_V = sys.argv[1] if len(sys.argv) > 1 else "6.0.0-beta.4"
@@ -67,6 +72,14 @@ def wait_version(v, secs):
             d = json.loads(b)
             if d.get("fw_version") == v:
                 return d
+        except urllib.error.HTTPError as e:
+            # from 6.0.0-beta.19 on the updated unit asks for its first admin
+            # password before it answers anything else
+            if e.code == 401:
+                how, why = bench_login.log_in(BASE)
+                log("the unit asks for its admin password: %s %s" % (how, why))
+                if how == "first":
+                    log("the admin password this check gave the unit: " + bench_login.password())
         except Exception:
             pass
         time.sleep(2)

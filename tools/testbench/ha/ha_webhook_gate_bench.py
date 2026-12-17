@@ -39,6 +39,7 @@ Verdict line: HA WEBHOOK GATE PASS / FAIL.
 import argparse
 import http.server
 import json
+import os
 import re
 import socket
 import subprocess
@@ -47,6 +48,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+import bench_login  # noqa: E402,F401  (a unit that asks for its admin password)
 
 fails = []
 

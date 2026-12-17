@@ -40,6 +40,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bench_login  # noqa: E402,F401  (a unit that asks for its admin password)
 import stored_settings  # noqa: E402
 
 STACK_FAIL_B = 512              # the stack audit's floors

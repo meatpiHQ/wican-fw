@@ -1,7 +1,11 @@
-import atexit, json, sys, time, threading, urllib.request, websocket
+import atexit, json, os, sys, time, threading, urllib.request, websocket
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+import bench_login  # noqa: E402  (a unit that asks for its admin password)
 
 DUT = sys.argv[1] if len(sys.argv) > 1 else "10.42.0.62"
 URL = f"ws://{DUT}/ws/obd"
+LOGIN = ["%s: %s" % h for h in bench_login.headers().items()]
 
 
 def api(path, method="GET", body=None, timeout=5):
@@ -70,7 +74,7 @@ def rx_all(ws, deadline):
 
 # --- test 1: single client, OBD commands over WS ---
 ws1 = websocket.WebSocket()
-ws1.connect(URL, timeout=5)
+ws1.connect(URL, timeout=5, header=LOGIN)
 # With autopid enabled the chip answers the FIRST external command with
 # STOPPED: the firmware yields the chip to the app by aborting the poller's
 # command, and the abort's answer lands on that first command (release test,
@@ -92,7 +96,7 @@ print(f"single-client: ATI={'OK' if ok1 else 'FAIL'} VTVERS={'OK' if ok2 else 'F
 
 # --- test 2: fan-out, second client connects, one sends, both receive ---
 ws2 = websocket.WebSocket()
-ws2.connect(URL, timeout=5)
+ws2.connect(URL, timeout=5, header=LOGIN)
 time.sleep(0.3)
 got2 = {}
 def listener(name, ws):
@@ -111,7 +115,7 @@ print(f"fan-out: {'OK' if fan_ok else 'FAIL'}")
 ws3 = websocket.WebSocket()
 refused = False
 try:
-    ws3.connect(URL, timeout=5)
+    ws3.connect(URL, timeout=5, header=LOGIN)
     ws3.close()
 except Exception as e:
     refused = True

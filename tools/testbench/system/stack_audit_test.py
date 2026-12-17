@@ -25,10 +25,14 @@ candidates before flashing.
   python stack_audit_test.py [dut_ip]        (→ STACK AUDIT PASS)
 """
 import json
+import os
 import sys
 import time
 import urllib.request
 import urllib.error
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+import bench_login  # noqa: E402,F401  (a unit that asks for its admin password)
 
 DUT = sys.argv[1] if len(sys.argv) > 1 else "10.42.0.62"
 BASE = "http://" + DUT
