@@ -276,6 +276,19 @@ def error_lines(ring):
                if re.search(r"\bE \(\d+\) (autopid|obd_chip)\w*:", ln))
 
 
+def failed_polls(s1, s2):
+    """The polls that failed between two reads of the stats, as (its own,
+    all, late readings). A watch here starts with a PUT of the tables, and
+    since 2026-12-11 the answer of a row that was out at that moment is left
+    out of the store: it counts in `polls_failed`, one per change at most,
+    with `stats.late_readings` beside it (the autopid README, "A reading
+    asked from the tables before"). That one is not a poll of the row under
+    test and is taken off; a firmware without the counter gives none."""
+    failed = s2.get("polls_failed", 0) - s1.get("polls_failed", 0)
+    late = s2.get("late_readings", 0) - s1.get("late_readings", 0)
+    return failed - (1 if failed > 0 and late > 0 else 0), failed, late
+
+
 def main():
     args = sys.argv[1:]
     opt = lambda k, d=None: args[args.index(k) + 1] if k in args else d
@@ -488,12 +501,13 @@ def main():
               "%d line(s): %s" % (named, line.strip()[-150:]))
         c.add("the 70-frame row is not named",
               ROW_WHOLE + ": the reply is longer" not in ring2)
+        own, failed, late = failed_polls(s1, s2)
         c.add("no poll failed in the watch",
-              s2.get("polls_failed", 0) - s1.get("polls_failed", 0) == 0 and
+              own == 0 and
               s2.get("polls_ok", 0) - s1.get("polls_ok", 0) > 0,
-              "polls_ok +%s, polls_failed +%s"
-              % (s2.get("polls_ok", 0) - s1.get("polls_ok", 0),
-                 s2.get("polls_failed", 0) - s1.get("polls_failed", 0)))
+              "polls_ok +%s, polls_failed +%s, late_readings +%s (the poll "
+              "that was out when the tables were put is not counted)"
+              % (s2.get("polls_ok", 0) - s1.get("polls_ok", 0), failed, late))
         new_errs = sorted(error_lines(ring2) - error_lines(ring1))
         c.add("no E line of AutoPID or of the chip driver in the watch",
               not new_errs, "; ".join(x[-110:] for x in new_errs[:3]))
@@ -592,13 +606,13 @@ def main():
               re.search(r"\bW \(\d+\) autopid:", line) is not None,
               "%d line(s): %s" % (named, line.strip()[-120:]))
         new_errs = sorted(error_lines(ring2) - error_lines(ring1))
+        own, failed, late = failed_polls(s1, s2)
         c.add("no poll failed and no E line beside such a row",
-              s2.get("polls_failed", 0) - s1.get("polls_failed", 0) == 0 and
+              own == 0 and
               s2.get("polls_ok", 0) - s1.get("polls_ok", 0) > 0 and
               not new_errs,
-              "polls_ok +%s, polls_failed +%s%s"
-              % (s2.get("polls_ok", 0) - s1.get("polls_ok", 0),
-                 s2.get("polls_failed", 0) - s1.get("polls_failed", 0),
+              "polls_ok +%s, polls_failed +%s, late_readings +%s%s"
+              % (s2.get("polls_ok", 0) - s1.get("polls_ok", 0), failed, late,
                  "; " + new_errs[0][-90:] if new_errs else ""))
     finally:
         # ---- L8 restore ---------------------------------------------------
