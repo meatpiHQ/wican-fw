@@ -455,6 +455,20 @@ Motion events are an in-firmware surface (`imu_manager_subscribe`, see
 | `/api/led` | GET | what the LED shows right now (the arbiter's winner): `{"priority":"idle\|status\|alert\|critical","mode":"off\|solid\|blink_slow\|blink_fast\|breathe","r":0,"g":0,"b":60}`; `{"priority":null}` when the LED is unavailable |
 | `/api/led` | PUT | `{"r":0-255,"g":..,"b":..[,"mode":"solid\|off\|blink_slow\|blink_fast\|breathe"]}` (`breathe`, 2026-10-05: about 1 s up, 1 s down, 2 s dark, timed by the LED chip itself), sets the **ALERT** indication (the user slot, same as the `led -c` CLI). 400 on bad values |
 | `/api/led` | DELETE | releases the ALERT indication; the arbiter falls back (STATUS/IDLE) |
+| `/api/led` | GET (note, 2026-12-15) | **The Status LED.** `priority` can also be `notice` (a new level between STATUS and ALERT: the Bluetooth pairing window), and the answer carries `"status":{"enabled":bool,"row":n,"name":"…","error_rows":[{"row":n,"error":"…"}]}`: whether the status table is switched on, the row of the table that holds right now (0-based, -1 none; also while an alert or the firmware update shows over it), its name, and the rows whose `when` does not parse (skipped). |
+| `/api/led/try` | POST (2026-12-15) | `{"r":0-255,"g":..,"b":..[,"mode":…][,"seconds":1-10]}`: shows the colour at the ALERT level for `seconds` (default 5), then gives back what that level held (an alert a rule had set comes back; one set or cleared during the preview stays as it was left). `{"ok":true,"seconds":n}`; 400 with `r must be 0..255`, `mode must be one of ...` or `seconds must be 1..10`; 503 when the LED is not running. A second try replaces the first. |
+
+**The status table (2026-12-15)** lives in the `led_manager` settings:
+`status_enabled` (false by default: an update does not change what the LED
+shows) and `status`, at most 8 rows `{"name":"1..24 chars","when":[…],"r","g","b","mode"}`
+looked at from the top; the first row whose `when` (a rule's `when` array,
+usually over `${status.<id>}`, see 6e5) holds is shown at the STATUS level, and
+no row holding gives the idle colour. Defaults: Online (Wi-Fi and VPN) green,
+Wi-Fi without VPN orange slow blink, USB device green slow blink, Offline red
+fast blink. `PUT /api/settings/led_manager` answers 400 naming the row, e.g.
+`status row 2 (Wi-Fi, no VPN): r must be 0..255`; a row with a `key` condition
+or `op: "changed"` is refused (a row has no trigger event). The web UI's page
+is Status LED (DEVICE group).
 
 REST clients drive ONLY the ALERT priority: firmware-internal
 indications (STATUS activity, OTA's CRITICAL do-not-power-off) are never
@@ -626,6 +640,7 @@ The rule editor's vocabulary comes entirely from discovery (API-first
 | `/api/events/sources` | GET | declared events: `[{"event":"autopid.param","description",…,"keys":[{"key","type"}]}]` |
 | `/api/events/actions` | GET | registered actions: `[{"name":"mqtt.publish","params_schema":{…}}]`, the schema drives the `with` form. Since 2026-12-10 every action carries `"asleep"`: what it needs while the device sleeps, `no` (it cannot run then: a rule with `asleep` on it is refused), `local` (it runs between two naps, nothing is woken: `log.note`, `logger.write`), `net` (it is kept and the device wakes for a moment to send: `mqtt.publish`, `http.post`) or `car` (as `net`, and the rule needs `wake_car` too: `obd.request`, `uds.request`, `can.send`, `script.run`). The rule editor offers its two switches from this |
 | `/api/events/values` | GET | pull-value names (`"autopid."` trailing dot = prefix family) |
+| `/api/events/status` | GET (2026-12-15) | **Status providers**: `[{"id":"wifi","label":"Wi-Fi connected","ready":true},…]`, one entry per yes/no state a component registered (`event_manager_register_status`). Stock: `wifi`, `vpn`, `usb`, `usb_gps`, `gps_fix`, `link` (ESPNetLink), `mqtt`, `ble`; an add-on component adds its own. Each one is the pull value `${status.<id>}` (`"true"`/`"false"`, listed under `/api/events/values` as the `status.` family) and has one event for all of them, `status.changed {id, ready}`, published once per edge (the states are read once a second while the device is awake, and at once when the component says one changed; a state that is on at boot is announced once). The source registry (`health.caps.events_src`) holds 40 since then |
 | `/api/events/log` | GET | `{"stats":{running,published,dropped,fired,action_errors,suppressed,blocking_dropped},"events":[{source,name,ts_us,data{},fired:[rule names]}]}`: last 32 events, oldest first; THE rule-debugging view. `blocking_dropped` = slow (network/bus) action jobs dropped-oldest when the worker-pool queue was full |
 | `/api/events/log` | GET (note, 2026-12-10) | `stats` gained six keys for rules that run while the device sleeps: `"mode"` (`awake`, `asleep`, or `short_wake`: up only to send), `"asleep_rules"` (enabled rules with `asleep`), `"kept_now"` (actions that wait for a wake, of 8), and since the start `"kept"` (actions kept for a wake), `"kept_sent"` (kept actions that ran after a wake) and `"kept_dropped"` (given up: the wake was refused by the battery guard, the store was full, the output is switched off) |
 | `/api/status` (`health.caps`, 2026-09-17) | GET | `events_src` and `events_act` joined `settings` / `cmdline` / `bridge_ep`: the rules engine's source and action registries (`{used, cap}`), also on the `WICAN CAPS` boot line, headroom < 2 latches `registry_headroom` (standard §12) |
