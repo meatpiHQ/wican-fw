@@ -60,11 +60,12 @@ menu "WiCAN first use"
             password. They are stored after one more press of the button
             (the component first_setup, main/main_setup.c).
 
-            Off by default (2026-12-04): a client that cannot give a
-            password stops working on a unit with these rules, so the Home
-            Assistant integration with app tokens has to be released
-            first, and every bench has to carry a credential.
-            .\build.ps1 -SetupRequired builds an image with the rules into
-            build_setup\ without touching the tracked sdkconfig.
+            ON in every release since 6.0.0-beta.19 (2026-12-18), off in
+            the tracked sdkconfig: a client that cannot give a password
+            stops working on a unit with these rules, and that is most of
+            the benches. .\build.ps1 -Release builds the image that is
+            released, with the rules, into build\; tools\release_sign.py
+            signs no other. .\build.ps1 -SetupRequired builds the same
+            into build_setup\. Neither touches the tracked sdkconfig.
 
 endmenu

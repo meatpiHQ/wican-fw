@@ -8,7 +8,7 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The feature:
 
 ## What it answers
 
-Item A1 of the EU cybersecurity list (EN 18031): a unit that is not set up cannot be used by anybody over the air. "Not set up" is one fact, its access point still has the factory password (a new unit, and a unit after a factory reset). Such a unit starts no WiFi, no Bluetooth and no web server. Holding its button for 5 s opens a setup window: the access point with the factory password, WPA3 only, for one station, and a page that takes the access point's new password and the admin password. Nothing is stored until the button is pressed once more; then the unit restarts into normal use. A window nobody uses closes after 3 minutes. In the firmware this is behind the build option `CONFIG_WICAN_SETUP_REQUIRED`, off in a plain build (2026-12-04), with the mandatory admin password.
+Item A1 of the EU cybersecurity list (EN 18031): a unit that is not set up cannot be used by anybody over the air. "Not set up" is one fact, its access point still has the factory password (a new unit, and a unit after a factory reset). Such a unit starts no WiFi, no Bluetooth and no web server. Holding its button for 5 s opens a setup window: the access point with the factory password, WPA3 only, for one station, and a page that takes the access point's new password and the admin password. Nothing is stored until the button is pressed once more; then the unit restarts into normal use. A window nobody uses closes after 3 minutes. In the firmware this is behind the build option `CONFIG_WICAN_SETUP_REQUIRED`, with the mandatory admin password: on in every release since 6.0.0-beta.19 (`.\build.ps1 -Release`), off in a plain build.
 
 ## How the bench gets there and back
 

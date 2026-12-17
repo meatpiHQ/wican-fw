@@ -15,6 +15,9 @@ scheme salts a signature), and a test record names one of them.
         say what is there. Exit 0 when the signed file is this image, signed
         with the pinned key; 1 when there is none. A signed file that is
         another build's is removed, so nothing picks it up
+  python tools/release_sign.py --first-use present|absent [build | image.bin]
+        say whether the image has the first-use rules; exit 1 when that is
+        not what was named (build.ps1 asks this after every build)
 
 The per-user files, outside every repository (%USERPROFILE%\\.meatpi, or
 --token, --pubkey, --pin-file):
@@ -25,7 +28,9 @@ The per-user files, outside every repository (%USERPROFILE%\\.meatpi, or
 
 Refused before the token is asked: an image that does not name the pinned
 key (a unit that runs it would not take its own successor), an image that
-trusts a bench key, a public half that is not the pinned key.
+trusts a bench key, an image without the first-use rules (a plain
+`.\\build.ps1`: a release is built with `.\\build.ps1 -Release`, since
+6.0.0-beta.19), a public half that is not the pinned key.
 """
 import argparse
 import json
@@ -40,6 +45,9 @@ import fw_sign  # noqa: E402
 
 CONFIG = os.path.join(HERE, "release.json")
 USER_DIR = os.path.join(os.path.expanduser("~"), ".meatpi")
+# the line main.c logs in a build with CONFIG_WICAN_SETUP_REQUIRED, and in no
+# other: how an image says that it has the first-use rules
+FIRST_USE_MARK = b"first-use rules on: the admin password is mandatory"
 
 
 def pinned_digest(config=CONFIG):
@@ -80,6 +88,9 @@ def not_for_release(plain, digest):
     bench = sorted({m.group(1).decode().lower() for m in fw_sign.MARK.finditer(plain)})
     if bench:
         return "it trusts a bench key (%s): a bench build, never a release" % ", ".join(bench)
+    if FIRST_USE_MARK not in plain:
+        return ("it has no first-use rules (CONFIG_WICAN_SETUP_REQUIRED: the admin password, the setup with the "
+                "button): a plain build. Build the release with .\\build.ps1 -Release")
     return None
 
 
@@ -87,6 +98,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("where", nargs="?", default="build")
     ap.add_argument("--status", action="store_true", help="say what is there and sign nothing")
+    ap.add_argument("--first-use", choices=("present", "absent"),
+                    help="say whether the image has the first-use rules and sign nothing; exit 1 when it is not this")
     ap.add_argument("--config", default=CONFIG, help="the release description (default: tools/release.json)")
     ap.add_argument("--token", default=os.path.join(USER_DIR, "wican_release_token.ini"))
     ap.add_argument("--pubkey", default=os.path.join(USER_DIR, "wican_release_key.pub.pem"))
@@ -94,8 +107,13 @@ def main():
                     help="the token's PIN as a file; when it is not there the PIN is asked for")
     a = ap.parse_args()
     try:
-        digest = pinned_digest(a.config)
         image = fw_bin.resolve(a.where)
+        if a.first_use:
+            with open(image, "rb") as f:
+                state = "present" if FIRST_USE_MARK in f.read() else "absent"
+            print("first-use rules: %s (%s)" % (state, os.path.basename(image)))
+            return 0 if state == a.first_use else 1
+        digest = pinned_digest(a.config)
         out, state = signed_copy(image, digest)
         if state == "stale":
             os.remove(out)

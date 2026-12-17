@@ -191,7 +191,7 @@ with a non-empty `auth_password`, the key of the firmware before
 hash.
 
 **A firmware that makes the password mandatory** (the build option
-`CONFIG_WICAN_SETUP_REQUIRED`, off in a plain build of 6.0.0-beta.18;
+`CONFIG_WICAN_SETUP_REQUIRED`: every release from 6.0.0-beta.19 on;
 `GET /api/auth/state` says `"mandatory":true`):
 
 - With a password stored, the device asks for it whatever `auth_enabled`

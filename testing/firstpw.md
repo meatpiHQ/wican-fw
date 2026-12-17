@@ -8,7 +8,7 @@ The index row and the other stages: [../TESTING.md](../TESTING.md). The feature:
 
 ## What it answers
 
-Items A2 and A5 of the EU cybersecurity list (EN 18031): the admin password is mandatory, and a unit that was in use without one keeps running after the update but shows nothing until its owner has set one. In the firmware this is the build option `CONFIG_WICAN_SETUP_REQUIRED`, off in a plain build (2026-12-04): a client that cannot give a password stops working on a unit with the rule, so the Home Assistant integration with app tokens has to be released first, and every bench has to carry a credential. The stage is how the rule is tested until then.
+Items A2 and A5 of the EU cybersecurity list (EN 18031): the admin password is mandatory, and a unit that was in use without one keeps running after the update but shows nothing until its owner has set one. In the firmware this is the build option `CONFIG_WICAN_SETUP_REQUIRED`: on in every release since 6.0.0-beta.19 (`.\build.ps1 -Release`, 2026-12-18), off in a plain build, because a client that cannot give a password stops working on a unit with the rule and most benches are such clients.
 
 ## What it covers
 
@@ -33,7 +33,7 @@ The bench sends the build with the rules to the unit the way a user's update arr
 
 - **The page in a browser on the unit**: the form is the probe's subject (`probe_first_password.mjs`, over the mock API). Nobody opened the unit's page in a browser in this stage.
 - **Home Assistant against a unit that waits for its first password.** The integration gets 401 and is expected to open its password dialog; that is not run here. It belongs to item A8 (the clients first).
-- **The other benches on a build with the rules.** They carry no credential and get 401 from such a build: by design the stage puts the plain build back. Before the option is switched on for a release, every bench needs a credential.
+- **The other benches on a build with the rules.** They carry no credential and get 401 from such a build: by design the stage puts the plain build back. The Release Test carries a credential (`tools/testbench/lib/bench_login.py`), the other benches run on a plain build.
 - **Bluetooth.** A request over a paired link is refused like any other while no password is set (the link can set the first one through the same route); not run here.
 - **The factory default mode** (item A1: no radio until the button is held). Not built yet; this stage is the admin password alone.
 

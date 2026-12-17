@@ -1,7 +1,15 @@
 # One-shot WiCAN Pro build (and optional flash) with the exact environment
 # the firmware needs. Run from a NATIVE PowerShell window:
 #
-#   .\build.ps1                    # build only
+#   .\build.ps1                    # build only (a PLAIN build: no first-use
+#                                  # rules, so the benches need no password)
+#   .\build.ps1 -Release           # the build that is RELEASED (since
+#                                  # 6.0.0-beta.19): the same configuration plus
+#                                  # the first-use rules (CONFIG_WICAN_SETUP_REQUIRED:
+#                                  # the admin password is mandatory, the setup
+#                                  # with the button), into build\. The tracked
+#                                  # sdkconfig is not touched; the one this build
+#                                  # used is build\sdkconfig.release.
 #   .\build.ps1 -Flash COM12       # build + flash at 460800
 #   .\build.ps1 -Clean             # idf.py fullclean first (after env/path
 #                                  # changes - the CMake cache pins paths)
@@ -15,9 +23,8 @@
 #                                  # (CONFIG_WICAN_MQTT_BENCH_SURFACE). Never a
 #                                  # release image. build\ and the tracked
 #                                  # sdkconfig are not touched.
-#   .\build.ps1 -SetupRequired     # the release configuration plus the first-use
-#                                  # rules (CONFIG_WICAN_SETUP_REQUIRED: the admin
-#                                  # password is mandatory), into build_setup\.
+#   .\build.ps1 -SetupRequired     # what -Release builds, into build_setup\ (for
+#                                  # the benches of those rules: firstpw, factory).
 #                                  # build\ and the tracked sdkconfig are not
 #                                  # touched. Not together with -Bench.
 #   .\build.ps1 -BenchKey          # the release configuration plus the bench PC's
@@ -58,6 +65,7 @@ param(
     [switch]$Clean,
     [ValidateSet('6.0.2', '6.1', '6.1.1')][string]$Idf = '6.1',  # the ESP-IDF to build with (6.1 since 6.0.0-beta.5, 2026-10-27; 6.0.2 stays installed, 6.1.1 is installed beside them since 2026-12-05)
     [switch]$Bench,                                      # a bench build with the MQTT bench surface, into build_bench\
+    [switch]$Release,                                    # the build that is released: with the first-use rules (the admin password mandatory), into build\
     [switch]$SetupRequired,                              # a build with the first-use rules (the admin password mandatory), into build_setup\
     [switch]$BenchKey                                    # a build that trusts the bench PC's signing key, into build_signed\
 )
@@ -129,8 +137,31 @@ Set-Location $PSScriptRoot
 # it follows the release configuration and never changes it. The option is
 # NOT passed as a CMake -D into build\: a cache keeps such a value, and the
 # next plain build would carry the bench surface without a word.
-$buildName = 'build'
-$idfArgs = @()
+#
+# build\ itself holds two kinds of build: a plain one and, with -Release, the
+# one that is released (the first-use rules on top, build\sdkconfig.release).
+# The configuration is therefore named at every run, the tracked one too: the
+# CMake cache keeps the last value, and a plain build after a release build
+# would otherwise go on with the rules on.
+if ($Release -and ($Bench -or $SetupRequired -or $BenchKey)) { Write-Error "-Release is a build of its own: not together with -Bench, -SetupRequired or -BenchKey" }
+$buildName = if ($Bench) { 'build_bench' } elseif ($SetupRequired) { 'build_setup' } elseif ($BenchKey) { 'build_signed' } else { 'build' }
+# before a configuration is written: fullclean empties the directory
+if ($Clean -and (Test-Path (Join-Path $PSScriptRoot "$buildName\CMakeCache.txt"))) {
+    python "$env:IDF_PATH\tools\idf.py" -B $buildName fullclean
+    if ($LASTEXITCODE -ne 0) { Write-Error "fullclean failed" }
+}
+$idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$((Join-Path $PSScriptRoot 'sdkconfig') -replace '\\', '/')")
+if ($Release) {
+    $relDir = Join-Path $PSScriptRoot $buildName
+    if (-not (Test-Path $relDir)) { $null = New-Item -ItemType Directory $relDir }
+    $relCfg = Join-Path $relDir 'sdkconfig.release'
+    $cfg = Get-Content (Join-Path $PSScriptRoot 'sdkconfig') | Where-Object { $_ -notmatch 'CONFIG_WICAN_SETUP_REQUIRED' }
+    $cfg += 'CONFIG_WICAN_SETUP_REQUIRED=y'
+    # no BOM (Kconfig reads the first line as text) and LF, as idf.py writes it
+    [System.IO.File]::WriteAllText($relCfg, (($cfg -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $idfArgs = @('-B', $buildName, '-D', "SDKCONFIG=$($relCfg -replace '\\', '/')")
+    Write-Host "build: the RELEASE build into $buildName\ (the first-use rules are ON: a bench without a credential gets 401 from this image)" -ForegroundColor Yellow
+}
 if ($Bench) {
     $buildName = 'build_bench'
     $benchDir = Join-Path $PSScriptRoot $buildName
@@ -176,11 +207,6 @@ if ($BenchKey) {
     Write-Host "build: into $buildName\ with the bench signing key $($benchDigest.Substring(0, 16))... trusted (the image refuses an unsigned upload unless developer mode is on: never publish this image)" -ForegroundColor Yellow
 }
 
-if ($Clean) {
-    python "$env:IDF_PATH\tools\idf.py" @idfArgs fullclean
-    if ($LASTEXITCODE -ne 0) { Write-Error "fullclean failed" }
-}
-
 python "$env:IDF_PATH\tools\idf.py" @idfArgs build
 if ($LASTEXITCODE -ne 0) { Write-Error "build failed (exit $LASTEXITCODE)" }
 
@@ -222,6 +248,15 @@ python (Join-Path $PSScriptRoot 'tools\fw_sign.py') marker $bin --expect $wantKe
 if ($LASTEXITCODE -ne 0) {
     if ($BenchKey) { Write-Error "the build has no bench signing key: CONFIG_WICAN_FW_BENCH_KEY_DIGEST did not reach it" }
     Write-Error "this image trusts a BENCH signing key and is NOT a release image: CONFIG_WICAN_FW_BENCH_KEY_DIGEST is set in sdkconfig (empty it; such an image is built with .\build.ps1 -BenchKey)"
+}
+
+# and whether it has the first-use rules: the release build and -SetupRequired
+# must, every other build must not (a bench without a password would be shut out)
+$wantRules = if ($Release -or $SetupRequired) { 'present' } else { 'absent' }
+python (Join-Path $PSScriptRoot 'tools\release_sign.py') --first-use $wantRules $bin
+if ($LASTEXITCODE -ne 0) {
+    if ($wantRules -eq 'present') { Write-Error "the build has no first-use rules: CONFIG_WICAN_SETUP_REQUIRED did not reach it" }
+    Write-Error "this image has the first-use rules: CONFIG_WICAN_SETUP_REQUIRED is set in sdkconfig (unset it; the release build takes it from .\build.ps1 -Release)"
 }
 
 if ($Flash) {
