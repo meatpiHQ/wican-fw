@@ -982,7 +982,7 @@
       return J([["wifi", "Wi-Fi connected"], ["vpn", "VPN connected"], ["usb", "USB device connected"], ["gps_fix", "GPS position available"], ["radio", "Radio ready"]]
         .map(([id, label]) => ({ id, label, ready: !!r[id] }))); },
     "/api/led": () => { const L = window.__mockLed || {};
-      return J(L.led || { priority: "status", mode: "blink_slow", r: 255, g: 100, b: 0, status: { enabled: true, row: 1, name: "Wi-Fi, no VPN", error_rows: [] } }); },
+      return J(L.led || { priority: "status", mode: "blink_slow", r: 255, g: 100, b: 0, brightness: 100, status: { enabled: true, row: 1, name: "Wi-Fi, no VPN", error_rows: [] } }); },
     "/api/led/try": (full, method, body) => { if (method !== "POST") return J({ error: "POST only" }, 405);
       let o = {}; try { o = typeof body === "string" ? JSON.parse(body) : (body || {}); } catch (_) { o = {}; }
       state.ledTries = [...(state.ledTries || []), o];
@@ -1772,6 +1772,13 @@
         if (c === "ble_manager" && next.enabled && next.passkey === 123456) {
           state.bleKeyRefused = (state.bleKeyRefused || 0) + 1;
           return J({ error: "Bluetooth needs a passkey of your own: 123456 is the factory passkey, choose another 6-digit number" }, 400);
+        }
+        /* led_manager: the schema's refusal of a brightness outside 1..100 (2026-12-16) */
+        if (c === "led_manager" && "brightness" in next) {
+          const b = next.brightness;
+          if (!Number.isInteger(b)) return J({ error: "brightness: expected integer" }, 400);
+          if (b < 1) return J({ error: "brightness: below minimum 1" }, 400);
+          if (b > 100) return J({ error: "brightness: above maximum 100" }, 400);
         }
         /* the device's own rule (led_manager on_validate, 2026-12-15): the sentence names the row */
         if (c === "led_manager" && Array.isArray(next.status)) {

@@ -4,7 +4,8 @@
    words; the colour, the mode, Try it, up / down / delete), the condition
    editor (the statuses come from GET /api/events/status, so a status an
    add-on registers shows on its own; Advanced edits the raw `when`), Add row (at most
-   8, above a last "always" row), Restore defaults, the idle colour and the
+   8, above a last "always" row), Restore defaults, the idle colour, the brightness
+   (2026-12-16) and the
    status switch, Save (the firmware's refusal sentence appears at the row it
    names) and the edits staged for Submit. Runs over the mock API:
    `python make_preview.py --fresh && node probe_led.mjs`
@@ -139,6 +140,30 @@ check("the status table is off by default (opt-in, 2026-12-15)", sw.checked === 
 check("the switch sits above the rows, with its explanation", !!(sw.compareDocumentPosition(rows()[0]) & 4) && /Off by default/.test($("#view").textContent), "");
 sw.checked = true; fire(sw, "change");
 check("the status switch is staged", staged().status_enabled === true);
+
+/* the global brightness (2026-12-16): a slider and a number box near the idle colour,
+   staged and saved with the other LED settings */
+const brR = $("#view input[type=range][aria-label='LED brightness']");
+const brN = $("#view input[type=number][aria-label='LED brightness in percent']");
+check("brightness: the slider and the number box render, 1..100, at 100 (the mock's value)",
+  !!brR && !!brN && brR.min === "1" && brR.max === "100" && brN.min === "1" && brN.max === "100" && brR.value === "100" && brN.value === "100",
+  brR && brN && [brR.min, brR.max, brR.value, brN.value]);
+check("brightness: it sits in the idle colour card, after the colour and the mode",
+  !!(idle.compareDocumentPosition(brR) & 4) && brR.closest(".card, section, .sec") === idle.closest(".card, section, .sec")
+  && /Brightness/.test(brR.closest("label").textContent), "");
+brR.value = "40"; fire(brR, "input");
+check("brightness: the slider stages it and moves the number box", staged().brightness === 40 && brN.value === "40", [staged().brightness, brN.value]);
+brN.value = "55"; fire(brN, "change");
+check("brightness: the number box stages it and moves the slider", staged().brightness === 55 && brR.value === "55", [staged().brightness, brR.value]);
+brN.value = "0"; fire(brN, "change");
+check("brightness: 0 is not taken (stays 55, the box goes back)", staged().brightness === 55 && brN.value === "55", [staged().brightness, brN.value]);
+brN.value = "101"; fire(brN, "change");
+check("brightness: 101 is not taken", staged().brightness === 55 && brN.value === "55" && brR.value === "55", [staged().brightness, brN.value]);
+btn("Save").click(); await sleep(300);
+check("brightness: Save PUTs it with the other LED settings", w.__mockState.lastPut && w.__mockState.lastPut.component === "led_manager"
+  && w.__mockState.lastPut.body.brightness === 55 && w.__mockState.lastPut.body.idle_g === 204, w.__mockState.lastPut && w.__mockState.lastPut.body.brightness);
+check("brightness: the device keeps it", w.__mockSettings.led_manager.values.brightness === 55, w.__mockSettings.led_manager.values.brightness);
+check("brightness: the page explains it (reboot, unscaled colours)", /dims every colour/.test($("#view").textContent) && /not the dimmed ones/.test($("#view").textContent), "");
 
 /* the poll: an alert, the firmware update, the LED off, a row's parse error */
 w.__mockLed = { led: { priority: "alert", mode: "solid", r: 255, g: 0, b: 0, status: { enabled: true, row: 1, name: "Wi-Fi, no VPN", error_rows: [] } } };
