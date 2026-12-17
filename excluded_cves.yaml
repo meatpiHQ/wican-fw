@@ -106,6 +106,13 @@ CVE-2026-145576:
   justification: vulnerable_code_not_present
   not_linked: [zipfile, sqlite3_zipfile]
 
+CVE-2026-152923:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The FTS5 extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3Fts5Init, fts5Init]
+
 CVE-2026-145577:
   cpes:
     - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
@@ -272,3 +279,7 @@ CVE-2026-144336: Another product (filelock for Python).
 CVE-2026-144338: Another product (filelock for Python).
 CVE-2026-144353: Another product (filelock for Python).
 CVE-2026-144341: Another product (filelock for Python).
+CVE-2026-151893: Another product (BaaRai ARTEX).
+CVE-2026-149857: Another product (Cookie::Jar for Perl).
+CVE-2026-149859: Another product (Cookie::Jar for Perl).
+CVE-2026-149863: Another product (Cookie::Jar for Perl).
