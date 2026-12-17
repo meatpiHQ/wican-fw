@@ -63,6 +63,7 @@ Also asserted: no reset nobody asked for, no E line of `ha_webhooks`, `http_clie
 - **The network that forgets** is `tc` with a drop filter for the one connection (the unit's address and port). It acts on what the unit sends; the far end hears nothing and keeps its side. A filter stays until the leg removes the qdisc.
 - **k10 and k11 print E lines of the IDF** (`HTTP_CLIENT: Connection failed`, `transport_base: ...`) for an address that does not answer, as every firmware did. The bench leaves them out for those legs only.
 - **The access point gone (w1) costs up to three failures**: it sends no goodbye, and the station notices after some seconds.
+- **The run can leave the fault `flash_churn`** (2026-12-18: "erases rising 10x60s (now 57)", twelve minutes into the run): the bench stores a new webhook for every leg, about one a minute, and ten minutes in a row with an erase are what the firmware's flash watch reports. The unit at rest erases nothing (4 erases after one minute and after five). The fault stays until it is cleared and makes stages red that want none (`groupdefault`, `connections`, `crashnote`): `POST /api/faults/clear`.
 - **`-DeviceId`**: the runner's default is another unit; pass the bench unit's id, or the stage ends with a unit that does not answer.
 
 ## On the road, with an ESPNetLink
