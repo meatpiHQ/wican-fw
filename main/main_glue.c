@@ -390,11 +390,11 @@ static void on_pairing_window(bool open)
 
     if (open)
     {
-        led_manager_set(LED_MANAGER_PRIO_STATUS, &PAIRING);
+        led_manager_set(LED_MANAGER_PRIO_NOTICE, &PAIRING);
     }
     else
     {
-        led_manager_clear(LED_MANAGER_PRIO_STATUS);
+        led_manager_clear(LED_MANAGER_PRIO_NOTICE);
     }
 }
 

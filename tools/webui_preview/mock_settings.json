@@ -1133,7 +1133,9 @@
    "idle_r": 0,
    "idle_g": 204,
    "idle_b": 255,
-   "cli": true
+   "cli": true,
+   "status_enabled": false,
+   "status": []
   },
   "schema": {
    "properties": {
@@ -1165,6 +1167,13 @@
     },
     "cli": {
      "type": "boolean"
+    },
+    "status_enabled": {
+     "type": "boolean"
+    },
+    "status": {
+     "type": "array",
+     "items": {}
     }
    }
   }
