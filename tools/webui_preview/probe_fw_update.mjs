@@ -250,7 +250,9 @@ async function openCard(preset) {
     const sel = rows.find((r) => (r.querySelector("label") || {}).textContent === "Release channel");
     const opts = sel ? [...sel.querySelectorAll("option")].map((o) => o.textContent) : [];
     check("settings: the channel enum is worded", opts.includes("Stable") && opts.includes("Beta (release candidates)") && opts.includes("Alfa (every test build)"), opts);
-    check("settings: base_url and cert_set are advanced (hidden until Show advanced)", !labels.includes("Release list address") && !!p.btn(p.$("#fwu-card"), "Show advanced"));
+    /* an advanced row is in the form and not shown: the display counts, not the presence */
+    const hidden = (l) => { const r = rows.find((x) => (x.querySelector("label") || {}).textContent === l); return !!r && r.style.display === "none"; };
+    check("settings: base_url and cert_set are advanced (hidden until Show advanced)", hidden("Release list address") && hidden("Certificate set for the release list") && !hidden("Release channel") && !!p.btn(p.$("#fwu-card"), "Show advanced"));
     p.close();
   }
 

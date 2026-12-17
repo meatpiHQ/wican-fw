@@ -20,7 +20,11 @@
    - a store that failed: the form again, with the device's reason;
    - a device that stops answering: the page says what that means, for the
      waiting step and for the form;
-   - a device that is set up: no setup form.
+   - a device that is set up: no setup form;
+   - a phone shows the three forms (setup, first password, login) at its own
+     width, the rest of the page at its fixed one (2026-12-18);
+   - the first visit after the setup opens Quick Setup, until it is skipped,
+     left or finished (2026-12-18).
 
    Layout is part of the claim (the action button at the right edge, the bubble
    above the form), which jsdom does not do: this probe drives the page in Chrome
@@ -34,7 +38,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(join(here, "package.json"))("playwright");
+const { chromium, devices } = createRequire(join(here, "package.json"))("playwright");
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 const PAGE = pathToFileURL(arg("--page", join(here, "preview.html"))).href;
 const SHOTS = arg("--shots", "");
@@ -53,7 +57,9 @@ async function scene(preset, { width = 1280, height = 900 } = {}) {
   page.on("pageerror", (e) => errors.push(String(e)));
   /* the mock's 403 and 400 answers are no page errors: Chrome reports no console
      line for a fetch the mock answers itself */
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  /* a preview opened from a file looks for a chunk (/ui/setup.js) on the disk once before
+     it uses its own copy: no error of the page */
+  page.on("console", (m) => { if (m.type() === "error" && !/ERR_FILE_NOT_FOUND/.test(m.text())) errors.push(m.text()); });
   await page.addInitScript((p) => { window.__mockPreset = p; }, preset);
   await page.goto(PAGE);
   await sleep(700);
@@ -253,6 +259,54 @@ try {
   page = await scene({ auth: { mandatory: true, password: null } });
   v = await page.evaluate(() => { const b = document.querySelector("#login"); return b && { first: b.hasAttribute("data-first"), setup: b.hasAttribute("data-setup") }; });
   check("a device in use that waits for its first admin password: that form, not the setup form", !!v && v.first && !v.setup, v);
+  await page.context().close();
+
+  /* O. a real phone: it lays the page out 1024 px wide, so a form alone on it was a
+     third of its width */
+  const ADMIN_AUTH = { required: true, mandatory: true, password: ADMIN };
+  const phone = async (preset) => {
+    const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+    const pg = await ctx.newPage();
+    pg.on("pageerror", (e) => errors.push(String(e)));
+    await pg.addInitScript((p) => { window.__mockPreset = p; }, preset);
+    await pg.goto(PAGE);
+    await sleep(1500);
+    return pg;
+  };
+  for (const [name, preset] of [["the setup form", { setup: {} }], ["the first admin password", { auth: { mandatory: true, password: null } }], ["the login form", { auth: ADMIN_AUTH }]]) {
+    page = await phone(preset);
+    const z = await page.evaluate(() => {
+      const form = document.querySelector("#login form"), i = form && form.querySelector("input[type=password]");
+      return { width: window.innerWidth, form: form ? Math.round(form.getBoundingClientRect().width) : 0, font: i ? parseFloat(getComputedStyle(i).fontSize) : 0,
+        sideways: document.querySelector("#login") ? document.querySelector("#login").scrollWidth > window.innerWidth : null };
+    });
+    check(`a phone: ${name} fills the screen's width, its fields 16 px`, z.width <= 400 && z.form >= z.width * 0.85 && z.form <= z.width && z.font >= 16 && z.sideways === false, z);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, "phone_" + name.replace(/ /g, "_") + ".png") });
+    await page.context().close();
+  }
+  page = await phone({});
+  const pageWidth = await page.evaluate(() => window.innerWidth);
+  check("a phone: the rest of the page keeps its fixed width", pageWidth >= 1024, pageWidth);
+  await page.context().close();
+
+  /* P. the passwords that were sent leave a mark: the next visit that names no page is Quick Setup */
+  const landed = (pg) => pg.evaluate(() => ({ mark: localStorage.getItem("wican-setup-next"), h1: (document.querySelector("#view h1") || {}).textContent || "" }));
+  const IN_USE = { apDefaultPassword: false, staConnected: false, auth: { ...ADMIN_AUTH, session: true } };
+  page = await scene({ setup: {} });
+  check("a setup form nobody has sent leaves no mark", (await landed(page)).mark === null);
+  await fill(page, WIFI, WIFI, ADMIN, ADMIN);
+  await submit(page); await sleep(300);
+  check("the passwords were sent: the mark is there", (await landed(page)).mark === "1");
+  await page.addInitScript((p) => { window.__mockPreset = p; }, IN_USE);
+  await page.goto(PAGE + "?after"); await sleep(1500);
+  let at = await landed(page);
+  check("the first visit after the restart: Quick Setup, with the own access point password", /Quick Setup/.test(at.h1), at);
+  const skip = page.getByRole("button", { name: "Skip setup for now" });
+  check("it can be skipped, as on a new device", (await skip.count()) === 1);
+  await skip.click(); await sleep(500);
+  await page.goto(PAGE + "?again"); await sleep(1500);
+  at = await landed(page);
+  check("skipped: the mark is gone, the next visit is Status", at.mark === null && /Status/.test(at.h1), at);
   await page.context().close();
 
   check("no page error in any scene", errors.length === 0, errors.slice(0, 5));

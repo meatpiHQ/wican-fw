@@ -4804,7 +4804,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
 .modal.wide{max-width:640px}
 /* the login form (2026-12-04): over everything, the page behind it is not shown */
 #logoutbtn[hidden]{display:none}
-#login{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:var(--bg);padding:18px}
+#login{position:fixed;inset:0;z-index:200;display:grid;place-items:center;place-items:safe center;overflow:auto;background:var(--bg);padding:18px}
 #login .modal{max-width:380px}
 #login .modal p{margin-bottom:12px}
 #login input[type=password],.pwdlg input[type=password]{width:100%}
@@ -4813,6 +4813,11 @@ input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px var
 #login[data-setup] input[type=password]+input[type=password]{margin-top:8px}
 #login[data-setup] label{display:flex;align-items:center;gap:2px;font-size:12.5px;font-weight:600;color:var(--text-2);margin:10px 0 2px}
 #login[data-setup] .modal[hidden],#login[data-setup] [data-admin][hidden]{display:none}
+/* a phone shows these forms at its own width (formViewport): fields a finger
+   hits, and 16 px so that iOS does not zoom into the field */
+@media(max-width:600px){#login .modal{max-width:430px}#login .modal p{font-size:15px}
+  #login input[type=password]{font-size:16px;height:44px}#login .btn{font-size:15px;height:42px;padding:0 18px}
+  #login[data-setup] label,.setupleft,.pwnote{font-size:14px}}
 .setupleft{min-height:18px;margin-top:6px;font-size:12.5px;color:var(--text-3)}
 #login~.ibubble{z-index:210}
 .pwnote{min-height:18px;margin-top:8px;font-size:12.5px;color:var(--danger)}
@@ -5085,8 +5090,16 @@ async function authPost(path,body){
   let d=null;try{d=await r.json();}catch{}
   return{status:r.status,ok:r.ok,d:d||{}};
 }
+/* The page has a fixed layout 1024 px wide (line 5), so a form alone on it is a
+   third of a phone's width. While one of the three forms below is up, the phone
+   shows the page at the phone's own width (2026-12-18); each form ends in a
+   reload or a restart, which brings the fixed layout back. A computer ignores
+   the tag. */
+function formViewport(){const m=document.querySelector("meta[name=viewport]");
+  if(m)m.content="width=device-width, initial-scale=1, viewport-fit=cover";}
 function loginShow(){
   if($("#login"))return;
+  formViewport();
   /* a user name field a password manager can file the password under */
   const user=h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"});
   const pw=h("input",{type:"password",name:"password",autocomplete:"current-password","aria-label":"Admin password",placeholder:"Admin password",required:true});
@@ -5113,6 +5126,7 @@ function loginShow(){
    asked behind this form, and the device answers nothing else anyway */
 function firstShow(){
   if($("#login"))return;
+  formViewport();
   const user=h("input",{type:"text",name:"username",autocomplete:"username",value:"admin",style:"display:none",tabindex:"-1","aria-hidden":"true"});
   const fld=label=>h("input",{type:"password",autocomplete:"new-password","aria-label":label,placeholder:label,required:true});
   const nw=fld("New password"),rep=fld("New password again");
@@ -5143,6 +5157,7 @@ function firstShow(){
    use. An admin password that is stored already is not asked for again. */
 function setupShow(){
   if($("#login"))return;
+  formViewport();
   const s={admin:true,lim:{ap_min:8,ap_max:63,admin_min:8,admin_max:64},view:"",miss:0,timer:null};
   const mmss=n=>(n/60|0)+":"+String(n%60).padStart(2,"0");
   const fld=(label,ac)=>h("input",{type:"password",autocomplete:ac,"aria-label":label,placeholder:label,required:true});
@@ -5167,6 +5182,7 @@ function setupShow(){
       catch{note.textContent="WiCAN did not answer. Check the connection and try again.";btn.disabled=false;return;}
       btn.disabled=false;
       if(!a.ok){note.textContent=a.d.error||("HTTP "+a.status);return;}
+      setupNext(true); /* the passwords are on their way: Quick Setup is what comes after the restart */
       show("press");paint(a.d);
     }},
     h("h3",{},"Set up this WiCAN"),
@@ -5377,6 +5393,13 @@ function sleepWillBeEnabled(){
 function apDefaultPassword(){return !!(conn.wifi&&conn.wifi.ap_default_password);}
 /* Quick Setup's "Skip setup for now": per browser session, never persisted */
 function setupSkipped(){try{return sessionStorage.getItem("wican-setup-skip")==="1";}catch(_){return false;}}
+/* The setup with the button gives the device its two passwords and nothing else:
+   no home network, no car. Its page leaves this mark, and the next visit that
+   names no page opens Quick Setup (2026-12-18); finishing or leaving Quick
+   Setup takes the mark away. A device in use never gets it. */
+function setupNext(v){const K="wican-setup-next";
+  try{if(v===undefined)return localStorage.getItem(K)==="1";if(v)localStorage.setItem(K,"1");else localStorage.removeItem(K);}catch(_){}
+  return false;}
 function paintApWarn(){const el=$("#apwarn");if(!el)return;const on=apDefaultPassword();
   if(on&&!el.childElementCount)el.append(ic("lock"),h("span",{},"Factory AP password: change it"));
   el.hidden=!on;}
@@ -7030,8 +7053,9 @@ async function route(){
   if(!PAGES[section])section="status";
   /* first visit (Quick Setup, 2026-10-01): while the access point still has
      the factory password, the default route opens the wizard; "Skip setup
-     for now" parks that for this browser session */
-  if(!parts[0]&&apDefaultPassword()&&!setupSkipped())section="setup";
+     for now" parks that for this browser session. The same after the setup with
+     the button, which leaves a mark for it (setupNext) */
+  if(!parts[0]&&(setupNext()||(apDefaultPassword()&&!setupSkipped())))section="setup";
   $("#app").classList.toggle("setup-focus",section==="setup");
   if(curSection&&curSection!==section&&store.count()){
     const stay=await new Promise(res=>modal({title:"Unsaved changes",
@@ -13964,7 +13988,8 @@ async function linkAnswers(origin){
   catch(_){return false;}
   finally{clearTimeout(t);}
 }
-function skipSetup(){try{sessionStorage.setItem(SKIP_KEY,"1");}catch(_){}location.hash="#/status";}
+function skipSetup(){setupNext(false);try{sessionStorage.setItem(SKIP_KEY,"1");}catch(_){}location.hash="#/status";}
+function exitSetup(){setupNext(false);location.hash="#/status";}
 /* the resume hash: the checks step, and the use case when it is not the
    default (the page state is lost at the new origin; without this the
    screens after the restart would wait for Home Assistant on every run) */
@@ -14022,11 +14047,12 @@ SCREENS.safety=async()=>{
   const boxes=items.map((it,i)=>h("label",{class:"qs-agree"},
     h("input",{type:"checkbox",id:"qs-agree"+i,checked:W.agree[i],onchange:e=>{W.agree[i]=e.target.checked;next.disabled=!W.agree.every(Boolean);}}),
     h("div",{},h("b",{},it[0]),h("span",{},it[1]))));
-  const fresh=apDefaultPassword();
+  const fresh=apDefaultPassword()||setupNext();
   return screen("Keep your WiCAN private",
     "WiCAN sits on your car's diagnostic port and on your WiFi. Read these three rules before it goes online. Each one needs a tick.",
-    [...(onAp()?[mobileDataOff()]:[]),...boxes,note("","The web interface has no login by default. Anyone on the same private network can open it. You can add a password later under Settings.")],
-    [btn(fresh?"Skip setup for now":"Exit setup",fresh?skipSetup:()=>{location.hash="#/status";},"gh sm"),grow(),next]);
+    [...(onAp()?[mobileDataOff()]:[]),...boxes,pwAsked()?note("","This page asks for the admin password, and so does Home Assistant when you add WiCAN there. Keep it as private as your WiFi password.")
+      :note("","This page asks for no password. Anyone on the same private network can open it. You can add one later under Settings.")],
+    [btn(fresh?"Skip setup for now":"Exit setup",fresh?skipSetup:exitSetup,"gh sm"),grow(),next]);
 };
 
 SCREENS.use=()=>{
@@ -14095,6 +14121,8 @@ SCREENS.ap=()=>{
   const next=btn("Continue",()=>go("wifi"),"pri");
   const meter=h("div",{class:"qs-strength"},h("i",{}));
   const help1=h("div",{class:"help"}),help2=h("div",{class:"help err"});
+  /* only a new password has to be written down: not while the old one is kept */
+  const keep=note("",["Your phone will ask for this new password the next time it joins ",h("b",{},apName()),". Write it down now."]);
   const type=()=>W.showPw?"text":"password";
   const pw=h("input",{id:"qs-ap-pw",type:type(),value:W.apPw,autocomplete:"new-password",placeholder:"8 to 63 characters"});
   const pw2=h("input",{id:"qs-ap-pw2",type:type(),value:W.apPw2,autocomplete:"new-password"});
@@ -14106,6 +14134,7 @@ SCREENS.ap=()=>{
     help1.textContent=v&&!ok?(v==="@meatpi#"?"That is the factory password.":"Use 8 to 63 characters."):"A phrase of three or four words is easy to remember and hard to guess.";
     help1.className="help"+(v&&!ok?" err":"");
     help2.textContent=W.apPw2&&!match?"The two passwords differ.":"";
+    keep.style.display=fresh||v?"":"none";
     /* a device that already has its own password may keep it (both blank) */
     next.disabled=fresh?!match:!(match||(!v&&!W.apPw2));};
   pw.oninput=e=>{W.apPw=e.target.value;update();};pw2.oninput=e=>{W.apPw2=e.target.value;update();};
@@ -14113,10 +14142,10 @@ SCREENS.ap=()=>{
   return screen("Secure the access point",fresh?"The access point is how you are connected right now. Give it a password only you know.":"The access point already has your own password. Leave both fields blank to keep it, or set a new one.",
     [fresh?banner("warn","lock",h("b",{},apName()+" still has the factory password (@meatpi#)."),
         " Everyone who knows WiCAN knows it. WiCAN will not save WiFi settings until it is replaced.")
-      :banner("ok","lock",h("b",{},apName()+" uses your own password."),"Nothing to do here unless you want a new one."),
+      :banner("ok","lock",h("b",{},apName()+" uses your own password.")," Nothing to do here unless you want a new one."),
      h("div",{class:"qs-row"},h("label",{for:"qs-ap-pw"},"New password"),h("div",{class:"ctl"},pw,show),h("div",{class:"help"},meter,help1)),
      h("div",{class:"qs-row"},h("label",{for:"qs-ap-pw2"},"Confirm password"),h("div",{class:"ctl"},pw2),help2),
-     note("",["Your phone will ask for this new password the next time it joins ",h("b",{},apName()),". Write it down now."])],
+     keep],
     [back(W.use==="wifi"?"use":"details"),grow(),next]);
 };
 
@@ -14634,6 +14663,7 @@ async function applyAll(saveBtn,errEl){
     W.applied=true;W.cur="reconnect";
     try{history.replaceState(null,"","#/setup/reconnect");}catch(_){}
     paint();
+    setupNext(false);   /* before the restart: the phone may be gone right behind it */
     await store.commit("Quick Setup: saving and restarting");
   }catch(e){
     staged.forEach(c=>store.unstage(c));
@@ -15625,7 +15655,7 @@ SCREENS.done=async()=>{
 PAGES.__setup=async(view,subId)=>{
   if(!document.getElementById("qs-css"))document.head.append(h("style",{id:"qs-css"},CSS));
   const p=page(view,null,"Quick Setup","Gets a new WiCAN onto your home WiFi, talking to Home Assistant or your MQTT broker, reading your vehicle and sleeping when the car is parked. About six minutes.",
-    [h("button",{class:"btn sm gh",type:"button",onclick:()=>{location.hash="#/status";}},"Exit setup")]);
+    [h("button",{class:"btn sm gh",type:"button",onclick:exitSetup},"Exit setup")]);
   railEl=h("aside",{class:"qs-rail","aria-label":"Setup steps"});
   scrEl=h("section",{class:"qs-screen","aria-live":"polite"});
   p.append(h("div",{class:"qs"},railEl,scrEl));

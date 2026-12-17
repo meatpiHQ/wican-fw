@@ -314,6 +314,12 @@ function boot(url, preset) {
     p.btn(/^Continue$/).click(); await sleep(300);
     check("WiFi-only skips the details screen, which is not on the rail", /Secure the access point/.test(p.h2()) && !p.$('.qs-step[data-step="details"]'), p.h2());
     check("a device with its own AP password may keep it (Continue enabled with blank fields)", !p.btn(/^Continue$/).disabled && /already has your own password/.test(p.text()));
+    /* 2026-12-18: a password that is kept needs no writing down */
+    const keepNote = () => p.$$(".qs-body *").filter((e) => /Write it down now/.test(e.textContent)).some((e) => e.style.display === "none") ? "hidden" : /Write it down now/.test(p.text()) ? "shown" : "none";
+    check("the kept password: no word about a new one to write down, the banner is two sentences", keepNote() !== "shown" && /uses your own password\. Nothing to do here/.test(p.text()), keepNote());
+    p.setText(p.$("#qs-ap-pw"), "another-door-2026");
+    check("a new password typed: the note says to write it down", keepNote() === "shown", keepNote());
+    p.setText(p.$("#qs-ap-pw"), "");
     p.btn(/^Continue$/).click(); await sleep(700);
     check("re-run WiFi step: the stored network with a blank password needs no test (Continue)", /Join your home WiFi/.test(p.h2()) && !!p.btn(/^Continue$/) && !p.btn(/Test and continue/), [p.h2(), (p.$(".qs-foot button.pri") || {}).textContent]);
     check("re-run on a device running Access point + Station with a network: that stays the default, the auto-off box ticked", p.$("#qs-mode-apsta") && p.$("#qs-mode-apsta").checked && !!p.$("#qs-ap-auto") && p.$("#qs-ap-auto").checked, [(p.$("#qs-mode-apsta") || {}).checked, (p.$("#qs-ap-auto") || {}).checked]);
@@ -337,6 +343,15 @@ function boot(url, preset) {
     p.nav("#/setup/checks/wifi"); await sleep(700);
     check("a WiFi-only resume link: the checks screen with no Home Assistant card", /Connected through/.test(p.h2()) && p.$$(".qs-check").length >= 2 && !p.$$(".qs-check").some((c) => /Home Assistant/.test(c.textContent)), p.$$(".qs-check").map((c) => (c.querySelector("b") || {}).textContent));
     check("no JS errors on the configured-device run", p.errs.length === 0, p.errs.slice(0, 3));
+  }
+
+  /* ---------------- what the first screen says about the login (2026-12-18) ---------------- */
+  for (const [name, auth, want, not] of [
+    ["with an admin password", { required: true, mandatory: true, password: "correct horse 42", session: true }, /asks for the admin password, and so does Home Assistant/, /asks for no password|no login by default/],
+    ["without one", undefined, /This page asks for no password/, /asks for the admin password|no login by default/]]) {
+    const p = boot("http://wican.local/#/setup", auth ? { apDefaultPassword: false, auth } : { apDefaultPassword: false });
+    await sleep(1300);
+    check("the safety screen " + name + " says what is true there", want.test(p.text()) && !not.test(p.text()), (p.text().match(/This page asks[^.]*\./) || [])[0]);
   }
 
   /* ---------------- the USB step, scene by scene (2026-10-07) ---------------- */
