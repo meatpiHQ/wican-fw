@@ -47,6 +47,8 @@ The settings the bench stages (one restart, restored at the end): the switch on,
   - E: the switch off: no wake at 12.2 V, none at 11.7 V past the protection's time; back by voltage the note had been written without a wake (counted once more), and `battery_protect` went out then, once, with `"recovered": true` and the time it had happened; no `battery_low`.
   - Ten planned restarts, no reset of the unit's own (`unexpected_resets` stayed at 1: the reset forced with a test build at 16:53, battery_monitor's README), no E line, stack headroom of the last boot `sleep_state` 1,768 bytes, heap floor 43.3 KB, the settings and the supply as found.
 
+**2026-12-18 08:30, the plain build of the sources of 6.0.0-beta.19 (elf `2c61cd2f5532b3e0`), in the sweep before the release:** `SLEEP ALERT FAIL`, 2182.9 s, 51 checks green, one red: C10 (`test-reports/2026-12-18_0830_sleepalert.md`). One line of its six was missing, `short wake over ... (all sent)`: it had left the log ring of 16 KB. A start logs about 16.7 KB now (15.8 KB at 6.0.0-beta.18), so the ring read during a wake no longer reaches back into the start before it. Every alert arrived. A limit of the bench, not of the alert. Open: the bench reads that line during the wake it belongs to, and the ring may grow (external RAM).
+
 ## Traps
 
 - **The level is staged at 12.5 V**, not the 12.1 V it ships with: a step to 12.2 V is then a fall, 12.9 V is recovered (0.3 V above the level and still under the wake voltage), and the supply never has to sit close to the floor outside leg C.

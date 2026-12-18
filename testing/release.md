@@ -140,3 +140,16 @@ the car record, written once); the unit took the signed file in 47.7 s with deve
 `no_unexpected_reset`: `boot_count +7 for 7 restarts`; internal RAM 84,855 B free at boot, the
 internal heap's floor 44,436 B, the chip ready 798 ms behind the wake, 3,305 console lines with no
 E line, supply 48 mA; developer mode back on at the end, as found.
+
+**2026-12-18 09:48 (the release build of 6.0.0-beta.19, the first with the first-use rules on,
+signed with the release key; the tagged image): `RELEASE TEST PASS`, 82 passed, 0 failed, r12 BLE
+skipped, 378 s** (`test-reports/2026-12-18_0941_release.md`, record
+`test-reports/release/accc1835...9a40.json`). The first run of the test's login
+(`lib/bench_login.py`): behind the flash the unit answered nothing before its first password
+(`login`: `first`), the test gave it one of the bench's own and carried it through every step. The
+flash 73.9 s; the boot behind it counted 20 flash writes and 2 erases (none on 2026-12-08; the
+cause was not looked at); the unit took the signed file in 50.6 s with developer mode off;
+internal RAM 77,547 B free at boot, the internal heap's floor 40,428 B, the chip ready 798 ms
+behind the wake, 3,488 console lines with no E line, supply 119 mA (an ESPNetLink was on the USB
+connector); developer mode back on at the end, as found. The unit asked for the bench's admin
+password afterwards: the copy of its flash went back on.
