@@ -113,6 +113,34 @@ CVE-2026-152923:
   justification: vulnerable_code_not_present
   not_linked: [sqlite3Fts5Init, fts5Init]
 
+CVE-2026-154739:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The FTS5 extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3Fts5Init, fts5Init]
+
+CVE-2026-154740:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The FTS5 extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3Fts5Init, fts5Init]
+
+CVE-2026-154741:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The FTS5 extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3Fts5Init, fts5Init]
+
+CVE-2026-154742:
+  cpes:
+    - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
+  reason: The FTS5 extension is not compiled.
+  justification: vulnerable_code_not_present
+  not_linked: [sqlite3Fts5Init, fts5Init]
+
 CVE-2026-145577:
   cpes:
     - cpe: cpe:2.3:a:sqlite:sqlite:*:*:*:*:*:*:*:*
