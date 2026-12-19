@@ -2588,7 +2588,7 @@
     "description": "12v Battery Voltage",
     "settings": {
       "unit": "V",
-      "class": "battery"
+      "class": "voltage"
     }
   },
   "MAF": {
@@ -2879,7 +2879,7 @@
     "description": "Ambient Temperature",
     "settings": {
       "unit": "°C",
-      "class": "none"
+      "class": "temperature"
     }
   },
   "TRAN_F_TEMP": {
