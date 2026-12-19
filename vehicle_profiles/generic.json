@@ -61,7 +61,7 @@
     {
       "pid": "01A61",
       "parameters": {
-        "ODOMETER": "[B3:B6]"
+        "ODOMETER": "[B3:B6]/10"
       }
     }
   ]
