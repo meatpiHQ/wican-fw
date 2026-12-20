@@ -1,6 +1,6 @@
 {
   "car_model": "VW: Atlas 2024-2026 (2.0 TSI, MQB)",
-  "comment": "Tested on a 2026 Atlas SE (2.0 TSI) through a WiCAN Pro, engine idling, on firmware 4.52 and 6.0.0-beta.19 (same expressions on both). All PIDs answer from the engine ECU (7E0/7E8). Not supported by this engine: 015C oil temp, 0110 MAF. ODOMETER from 01A6 is in 0.1 km and matched the instrument cluster (714/77E, UDS 222203, [B4:B6]) exactly. 01A4 (gear) is supported but only read 0 in Park, so it is left out until checked while driving. PIDs carry no trailing response-count digit: firmware 4.52 validates a response against its request only when the request has an even number of hex digits, so '010C1' skipped validation and the ECU's 7F 01 22 rejection at ignition-off was decoded as data. ATST32 (200 ms) keeps the cycle short without the count hint.",
+  "comment": "Tested on a 2026 Atlas SE (2.0 TSI) through a WiCAN Pro, engine idling, on firmware 4.52 and 6.0.0-beta.19 (same expressions on both). All PIDs answer from the engine ECU (7E0/7E8). Not supported by this engine: 015C oil temp, 0110 MAF. ODOMETER from 01A6 is in 0.1 km and matched the instrument cluster (714/77E, UDS 222203, [B4:B6]) exactly. 01A4 (gear) is supported but only read 0 in Park, so it is left out until checked while driving. PIDs carry no trailing response-count digit: firmware 4.52 validates a response against its request only when the request has an even number of hex digits, so '010C1' skipped validation and the ECU's 7F 01 22 rejection at ignition-off was decoded as data. ATST32 (200 ms) keeps the cycle short without the count hint. Additional rows (tested engine running on the same car) were adapted from OBDb's Volkswagen Atlas signal set, https://github.com/OBDb/Volkswagen-Atlas (CC BY-SA 4.0): transmission 7E1/7E9, gateway 710/77A (12 V battery), cluster 714/77E, climate 746/7B0 and TPMS 70B/775. The modules behind the gateway need ISO-TP flow control set explicitly (ATFCSH/ATFCSD300000/ATFCSM1). TPMS pressure is B7/5 psi on this car (matched the tire gauge at 35-36 psi); OBDb's Tiguan /40 scaling does not fit. 0170 boost is multi-frame: B8 is the second frame's PCI byte, so the value is (B7*256+B9)/32 kPa. GEAR_CODE is raw: 0 = P/N, 1 = R, 3-10 = gears 1-8. The engine refuses service 22 on 11-bit 7E0 (7F 22 11); its manufacturer DIDs answer only over 29-bit (FC0076/FE0076), which this profile does not use yet.",
   "init": "ATSP6;ATST32;",
   "pids": [
     {
@@ -106,6 +106,140 @@
       "pid_init": "ATSH7E0;ATCRA7E8;",
       "parameters": {
         "ODOMETER": "[B3:B6]/10"
+      }
+    },
+    {
+      "pid": "0101",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "MIL_ON": "(B3>>7)&1",
+        "DTC_COUNT": "B3&127"
+      }
+    },
+    {
+      "pid": "0131",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "DIST_SINCE_CLEAR": "[B3:B4]"
+      }
+    },
+    {
+      "pid": "0133",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "BARO": "B3"
+      }
+    },
+    {
+      "pid": "0149",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "ACCEL_PEDAL": "B3/2.55"
+      }
+    },
+    {
+      "pid": "013C",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "CAT_TEMP": "[B3:B4]/10-40"
+      }
+    },
+    {
+      "pid": "0144",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "LAMBDA_CMD": "[B3:B4]*2/65536"
+      }
+    },
+    {
+      "pid": "0170",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "BOOST_ABS": "(B7*256+B9)/32"
+      }
+    },
+    {
+      "pid": "222104",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TRAN_F_TEMP": "B4-40"
+      }
+    },
+    {
+      "pid": "22704F",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TRAN_F_TEMP_MAX": "B4-50"
+      }
+    },
+    {
+      "pid": "22210F",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "GEAR_CODE": "B4"
+      }
+    },
+    {
+      "pid": "222131",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TC_SLIP": "[S4:S5]"
+      }
+    },
+    {
+      "pid": "222AF7",
+      "pid_init": "ATSH710;ATFCSH710;ATFCSD300000;ATFCSM1;ATCRA77A;",
+      "parameters": {
+        "LV_A": "[S9:S11]/1000",
+        "LV_SOC": "B13",
+        "LV_TEMP": "B14-40",
+        "LV_CHG_TOTAL": "[B19:B22]/10",
+        "LV_DSCH_TOTAL": "(B23*16777216+[B25:B27])/10",
+        "LV_AGE_CAP": "B28",
+        "LV_AGE_POW": "B29",
+        "LV_CAPACITY": "B30"
+      }
+    },
+    {
+      "pid": "22224B",
+      "pid_init": "ATSH714;ATFCSH714;ATFCSD300000;ATFCSM1;ATCRA77E;",
+      "parameters": {
+        "OIL_WEAR": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "222613",
+      "pid_init": "ATSH746;ATFCSH746;ATFCSD300000;ATFCSM1;ATCRA7B0;",
+      "parameters": {
+        "CABIN_TEMPERATURE": "[S4:S5]/10"
+      }
+    },
+    {
+      "pid": "2218A0",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_FR": "B7/5"
+      }
+    },
+    {
+      "pid": "2218A1",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_FL": "B7/5"
+      }
+    },
+    {
+      "pid": "2218A2",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_RL": "B7/5"
+      }
+    },
+    {
+      "pid": "2218A3",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_RR": "B7/5"
       }
     }
   ]

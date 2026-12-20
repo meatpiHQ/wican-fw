@@ -1,4 +1,13 @@
 {
+  "ACCEL_PEDAL": {
+    "description": "Accelerator pedal position",
+    "settings": {
+      "unit": "%",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
   "AC_COMP": {
     "description": "AC Compressor (ON/OFF)",
     "settings": {
@@ -53,6 +62,15 @@
       "class": "none"
     }
   },
+  "BARO": {
+    "description": "Barometric pressure",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure",
+      "min": "0",
+      "max": "255"
+    }
+  },
   "BATT_CAPACITY": {
     "description": "EV Battery Capacity",
     "settings": {
@@ -67,6 +85,15 @@
       "class": "temperature",
       "min": "-40",
       "max": "80"
+    }
+  },
+  "BOOST_ABS": {
+    "description": "Turbocharger boost pressure, absolute",
+    "settings": {
+      "unit": "kPa",
+      "class": "pressure",
+      "min": "0",
+      "max": "400"
     }
   },
   "CABIN_TEMPERATURE": {
@@ -84,6 +111,15 @@
       "class": "battery",
       "min": "0",
       "max": "840"
+    }
+  },
+  "CAT_TEMP": {
+    "description": "Catalyst temperature, bank 1 sensor 1",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "1200"
     }
   },
   "CHARGER_CONNECTED": {
@@ -142,6 +178,15 @@
   },
   "DIST_MIL": {
     "description": "Distance Traveled with the Malfunction Indicator Lamp On",
+    "settings": {
+      "unit": "km",
+      "class": "distance",
+      "min": "0",
+      "max": "65535"
+    }
+  },
+  "DIST_SINCE_CLEAR": {
+    "description": "Distance traveled since trouble codes cleared",
     "settings": {
       "unit": "km",
       "class": "distance",
@@ -276,6 +321,15 @@
     "settings": {
       "unit": "none",
       "class": "none"
+    }
+  },
+  "GEAR_CODE": {
+    "description": "Transmission gear code as reported by the TCM (vehicle-specific, see profile comment)",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "20"
     }
   },
   "HUMIDITY": {
@@ -2550,6 +2604,15 @@
       "max": "1000000"
     }
   },
+  "LAMBDA_CMD": {
+    "description": "Commanded air-fuel equivalence ratio (lambda)",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "2"
+    }
+  },
   "LTFT": {
     "description": "Long Term Fuel Trim (bank 1)",
     "settings": {
@@ -2575,12 +2638,64 @@
       "class": "current"
     }
   },
+  "LV_AGE_CAP": {
+    "description": "12v Battery capacity health (aging)",
+    "settings": {
+      "unit": "%",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "LV_AGE_POW": {
+    "description": "12v Battery power health (aging)",
+    "settings": {
+      "unit": "%",
+      "class": "none",
+      "min": "0",
+      "max": "100"
+    }
+  },
+  "LV_CAPACITY": {
+    "description": "12v Battery capacity",
+    "settings": {
+      "unit": "Ah",
+      "class": "none",
+      "min": "0",
+      "max": "200"
+    }
+  },
+  "LV_CHG_TOTAL": {
+    "description": "12v Battery lifetime charge throughput",
+    "settings": {
+      "unit": "Ah",
+      "class": "none",
+      "min": "0"
+    }
+  },
+  "LV_DSCH_TOTAL": {
+    "description": "12v Battery lifetime discharge throughput",
+    "settings": {
+      "unit": "Ah",
+      "class": "none",
+      "min": "0"
+    }
+  },
   "LV_SOC": {
     "description": "12v Battery State of Charge",
     "settings": {
       "unit": "%",
       "class": "battery",
       "min": "0",
+      "max": "100"
+    }
+  },
+  "LV_TEMP": {
+    "description": "12v Battery Temperature",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
       "max": "100"
     }
   },
@@ -2642,6 +2757,15 @@
     "settings": {
       "unit": "%",
       "class": "none"
+    }
+  },
+  "OIL_WEAR": {
+    "description": "Engine oil wear (distance-equivalent reported by the instrument cluster)",
+    "settings": {
+      "unit": "km",
+      "class": "distance",
+      "min": "0",
+      "max": "65535"
     }
   },
   "OP_TIME": {
@@ -2859,6 +2983,13 @@
       "max": "100"
     }
   },
+  "TC_SLIP": {
+    "description": "Torque converter slip speed",
+    "settings": {
+      "unit": "RPM",
+      "class": "none"
+    }
+  },
   "THROTTLE": {
     "description": "throttle position",
     "settings": {
@@ -2887,6 +3018,15 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "TRAN_F_TEMP_MAX": {
+    "description": "Highest transmission fluid temperature recorded",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-50",
+      "max": "205"
     }
   },
   "TYRE_P_FL": {
