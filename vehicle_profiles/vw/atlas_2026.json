@@ -1,6 +1,6 @@
 {
   "car_model": "VW: Atlas 2024-2026 (2.0 TSI, MQB)",
-  "comment": "Tested on a 2026 Atlas SE (2.0 TSI) through a WiCAN Pro, engine idling, on firmware 4.52 and 6.0.0-beta.19 (same expressions on both). All PIDs answer from the engine ECU (7E0/7E8). Not supported by this engine: 015C oil temp, 0110 MAF. ODOMETER from 01A6 is in 0.1 km and matched the instrument cluster (714/77E, UDS 222203, [B4:B6]) exactly. 01A4 (gear) is supported but only read 0 in Park, so it is left out until checked while driving. PIDs carry no trailing response-count digit: firmware 4.52 validates a response against its request only when the request has an even number of hex digits, so '010C1' skipped validation and the ECU's 7F 01 22 rejection at ignition-off was decoded as data. ATST32 (200 ms) keeps the cycle short without the count hint. Additional rows (tested engine running on the same car) were adapted from OBDb's Volkswagen Atlas signal set, https://github.com/OBDb/Volkswagen-Atlas (CC BY-SA 4.0): transmission 7E1/7E9, gateway 710/77A (12 V battery), cluster 714/77E, climate 746/7B0 and TPMS 70B/775. The modules behind the gateway need ISO-TP flow control set explicitly (ATFCSH/ATFCSD300000/ATFCSM1). TPMS pressure is B7/5 psi on this car (matched the tire gauge at 35-36 psi); OBDb's Tiguan /40 scaling does not fit. 0170 boost is multi-frame: B8 is the second frame's PCI byte, so the value is (B7*256+B9)/32 kPa. GEAR_CODE is raw: 0 = P/N, 1 = R, 3-10 = gears 1-8. The engine refuses service 22 on 11-bit 7E0 (7F 22 11); its manufacturer DIDs answer only over 29-bit (FC0076/FE0076), which this profile uses for oil temperature only: DID 20A1 (signed, 0.1 °C) over FC0076/FE0076 at 29 bits. It climbed 74 to 81 °C over 7 minutes at idle while coolant held at 85-86 °C. The older oil DIDs (11BD, 1102, 10A7, 179E) answer 7F 22 31 on this engine.",
+  "comment": "Tested on a 2026 Atlas SE (2.0 TSI) through a WiCAN Pro, engine idling, on firmware 4.52 and 6.0.0-beta.19 (same expressions on both). All PIDs answer from the engine ECU (7E0/7E8). Not supported by this engine: 015C oil temp, 0110 MAF. ODOMETER from 01A6 is in 0.1 km and matched the instrument cluster (714/77E, UDS 222203, [B4:B6]) exactly. 01A4 (gear) is supported but only read 0 in Park, so it is left out until checked while driving. PIDs carry no trailing response-count digit: firmware 4.52 validates a response against its request only when the request has an even number of hex digits, so '010C1' skipped validation and the ECU's 7F 01 22 rejection at ignition-off was decoded as data. ATST32 (200 ms) keeps the cycle short without the count hint. Additional rows (tested engine running on the same car) were adapted from OBDb's Volkswagen Atlas signal set, https://github.com/OBDb/Volkswagen-Atlas (CC BY-SA 4.0): transmission 7E1/7E9, gateway 710/77A (12 V battery), cluster 714/77E, climate 746/7B0 and TPMS 70B/775. The modules behind the gateway need ISO-TP flow control set explicitly (ATFCSH/ATFCSD300000/ATFCSM1). TPMS (70B/775) DIDs 18A0-18A3 are one record per wheel (FR, FL, RL, RR): the sensor's 4-byte ID, a position index, then pressure in 0.1 bar at B12 (psi = B12*1.450377, so about 1.45 psi steps) and tire temperature at B13 (degC + 40). Confirmed on a 20-minute drive: as the tires warmed 8 to 17 degC, pressure rose 2.5 to 2.7 bar (36 to 39 psi). Parked, the sensors stop sending: pressure holds its last value and B13 reads 0xA7 (no reading). An earlier version of this profile used B7/5, which is a byte of the sensor ID, not a pressure. 0170 boost is multi-frame: B8 is the second frame's PCI byte, so the value is (B7*256+B9)/32 kPa. GEAR_CODE is raw: 0 = P/N, 1 = R, 3-10 = gears 1-8. The engine refuses service 22 on 11-bit 7E0 (7F 22 11); its manufacturer DIDs answer only over 29-bit (FC0076/FE0076), which this profile uses for oil temperature only: DID 20A1 (signed, 0.1 °C) over FC0076/FE0076 at 29 bits. It climbed 74 to 81 °C over 7 minutes at idle while coolant held at 85-86 °C. The older oil DIDs (11BD, 1102, 10A7, 179E) answer 7F 22 31 on this engine.",
   "init": "ATSP6;ATST32;",
   "pids": [
     {
@@ -218,28 +218,32 @@
       "pid": "2218A0",
       "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
       "parameters": {
-        "TYRE_P_FR": "B7/5"
+        "TYRE_P_FR": "B12*1.450377",
+        "TYRE_T_FR": "B13-40"
       }
     },
     {
       "pid": "2218A1",
       "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
       "parameters": {
-        "TYRE_P_FL": "B7/5"
+        "TYRE_P_FL": "B12*1.450377",
+        "TYRE_T_FL": "B13-40"
       }
     },
     {
       "pid": "2218A2",
       "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
       "parameters": {
-        "TYRE_P_RL": "B7/5"
+        "TYRE_P_RL": "B12*1.450377",
+        "TYRE_T_RL": "B13-40"
       }
     },
     {
       "pid": "2218A3",
       "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
       "parameters": {
-        "TYRE_P_RR": "B7/5"
+        "TYRE_P_RR": "B12*1.450377",
+        "TYRE_T_RR": "B13-40"
       }
     },
     {
