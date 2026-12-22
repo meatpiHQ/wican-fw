@@ -1,0 +1,26 @@
+{
+  "car_model": "BMW: i4 (2023)",
+  "note": "Offline examples only. Untested on vehicle. SOC, HV_V, HV_A.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/BMW-i4/blob/3f481a7fa590741252c2ce1f4b411b1e76a5475c/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATAT0;ATCEA07;ATTAF1;ATFCSH6F1;ATSH6F1;ATFCSD07300000;ATFCSM1;ATCRA607;",
+  "pids": [
+    {
+      "pid": "22E5CE",
+      "parameters": {
+        "SOC": "[B6:B7]/100"
+      }
+    },
+    {
+      "pid": "22E54D",
+      "parameters": {
+        "HV_V": "[B5:B6]/100"
+      }
+    },
+    {
+      "pid": "22E561",
+      "parameters": {
+        "HV_A": "[S10:S11]*(-1)/100"
+      }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "car_model": "Polestar: 2",
+  "note": "Offline examples only. Untested on vehicle. SOH, HV_V, HV_A.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Polestar-2/blob/4f6d5e5b7cf595793be5d4e78bebb1862506ae8f/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSP7;ATSHD01635;ATCP1D;ATCRA1EC6AE80;ATFCSH1DD01635;ATFCSD300000;ATFCSM1;",
+  "pids": [
+    {
+      "pid": "22496D",
+      "parameters": {
+        "SOH": "[B4:B7]/100"
+      }
+    },
+    {
+      "pid": "224803",
+      "parameters": {
+        "HV_V": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "224802",
+      "parameters": {
+        "HV_A": "[S4:S5]/10"
+      }
+    }
+  ]
+}

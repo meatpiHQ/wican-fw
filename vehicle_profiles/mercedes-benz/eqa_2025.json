@@ -1,0 +1,26 @@
+{
+  "car_model": "Mercedes-Benz: EQA (2025)",
+  "note": "Offline examples only. Untested on vehicle. SOC, LV_V, COOLANT_TMP.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Mercedes-Benz-EQA/blob/277b4d3a192097c8302e75a245cfbb1cb8707f9b/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSH7E5;ATCRA7ED;",
+  "pids": [
+    {
+      "pid": "226050",
+      "parameters": {
+        "SOC": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "222005",
+      "parameters": {
+        "LV_V": "B4*25.9/255"
+      }
+    },
+    {
+      "pid": "222526",
+      "parameters": {
+        "COOLANT_TMP": "[S4:S5]*1250/10000"
+      }
+    }
+  ]
+}
