@@ -1,0 +1,26 @@
+{
+  "car_model": "Audi: e-tron",
+  "note": "Offline examples only. Untested on vehicle. SOC, HV_T_MIN, HV_T_MAX.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Audi-e-tron/blob/1dfc155cb107ece88b8ee7408fb0307436311baf/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSP7;ATCP17;ATSHFC007B;ATFCSH17FC007B;ATCRA17FE007B;",
+  "pids": [
+    {
+      "pid": "22028C",
+      "parameters": {
+        "SOC": "B4*100/250"
+      }
+    },
+    {
+      "pid": "221E0F",
+      "parameters": {
+        "HV_T_MIN": "B4-100"
+      }
+    },
+    {
+      "pid": "221E0E",
+      "parameters": {
+        "HV_T_MAX": "B4-100"
+      }
+    }
+  ]
+}

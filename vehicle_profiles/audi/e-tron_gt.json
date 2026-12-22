@@ -1,0 +1,14 @@
+{
+  "car_model": "Audi: e-tron GT (2022)",
+  "note": "Offline examples only. Untested on vehicle. SOC.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Audi-e-tron-GT/blob/8e025f9eba21e4882be26ba1affa3f078a51cae9/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSP7;ATCP17;ATSHFC007B;ATFCSH17FC007B;ATCRA17FE007B;",
+  "pids": [
+    {
+      "pid": "22028C",
+      "parameters": {
+        "SOC": "B4*100/250"
+      }
+    }
+  ]
+}

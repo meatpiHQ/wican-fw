@@ -1,0 +1,26 @@
+{
+  "car_model": "Ford: Mustang Mach-E",
+  "note": "Offline examples only. Untested on vehicle. SOC, HV_V, BATT_TEMP.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Ford-Mustang-Mach-E/blob/d70f32ed7028af62955f0f14afbee19de58e3277/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSH7E4;ATCRA7EC;",
+  "pids": [
+    {
+      "pid": "224801",
+      "parameters": {
+        "SOC": "[B4:B5]/500"
+      }
+    },
+    {
+      "pid": "22480D",
+      "parameters": {
+        "HV_V": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "224800",
+      "parameters": {
+        "BATT_TEMP": "B4-50"
+      }
+    }
+  ]
+}

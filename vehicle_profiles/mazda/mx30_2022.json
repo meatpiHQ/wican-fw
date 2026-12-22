@@ -1,0 +1,32 @@
+{
+  "car_model": "Mazda: MX-30 (2022)",
+  "note": "Offline examples only. Untested on vehicle. SOC, HV_V, LV_V, ODOMETER.",
+  "comment": "Signal definitions adapted to WiCAN syntax from https://github.com/OBDb/Mazda-MX-30/blob/a9d8f3cf3c3db38689e3a40a19f177367655cccb/signalsets/v3/default.json by OBDb contributors (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/).",
+  "init": "ATSH723;ATCRA72B;",
+  "pids": [
+    {
+      "pid": "22D914",
+      "parameters": {
+        "SOC": "[B4:B5]/10"
+      }
+    },
+    {
+      "pid": "22480D",
+      "parameters": {
+        "HV_V": "[B4:B5]*10/1000"
+      }
+    },
+    {
+      "pid": "22D90E",
+      "parameters": {
+        "LV_V": "[B4:B5]*100/10000"
+      }
+    },
+    {
+      "pid": "22DD01",
+      "parameters": {
+        "ODOMETER": "[B4:B6]"
+      }
+    }
+  ]
+}
