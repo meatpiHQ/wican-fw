@@ -1,0 +1,66 @@
+{
+  "car_model": "Peugeot: e-2008",
+  "note": "WiCAN PRO only. Enable the CAN interface (500 kbit/s, listen-only off), otherwise no broadcast frames arrive. Filters tested during AC charging. All values drop to 0 shortly before the bus goes to sleep.",
+  "init": "ATSP6;ATST96;",
+  "pids": [
+    {
+      "pid": "22D49C1",
+      "pid_init": "ATSH6A6;ATCRA686;",
+      "parameters": {
+        "ODOMETER": "(B4*16777216+B5*65536+B6*256+B7)"
+      }
+    }
+  ],
+  "filters": [
+    {
+      "frame_id": "0x3A8",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "SOC": "[B4:B5]/512"
+      }
+    },
+    {
+      "frame_id": "0x522",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "BATT_TEMP": "B4-40",
+        "CHARGE_TIME_R": "(B6&15)*256+B7",
+        "DCDC_TEMP": "B0-40"
+      }
+    },
+    {
+      "frame_id": "0x782",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "CHARGING": "(B6&4)/4"
+      }
+    },
+    {
+      "frame_id": "0x348",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "IGNITION": "(B6&64)/64"
+      }
+    },
+    {
+      "frame_id": "0x454",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "SOH": "(B2&15)*8+(B3&224)/32"
+      }
+    },
+    {
+      "frame_id": "0x5C3",
+      "monitor_ms": 2500,
+      "period_ms": 5000,
+      "parameters": {
+        "HV_V": "(B0*8+(B1&224)/32)/4"
+      }
+    }
+  ]
+}
