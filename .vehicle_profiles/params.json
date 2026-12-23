@@ -101,6 +101,15 @@
       "class": "power"
     }
   },
+  "CHARGE_TIME_R": {
+    "description": "Remaining Charge Time",
+    "settings": {
+      "unit": "min",
+      "class": "duration",
+      "min": "0",
+      "max": "4000"
+    }
+  },
   "CHARGING": {
     "description": "Is EV Charging",
     "settings": {
@@ -138,6 +147,15 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "DCDC_TEMP": {
+    "description": "DC/DC converter temperature (HV to 12 V)",
+    "settings": {
+      "unit": "°C",
+      "class": "temperature",
+      "min": "-40",
+      "max": "150"
     }
   },
   "DIST_MIL": {
@@ -2619,7 +2637,8 @@
     "settings": {
       "class": "distance",
       "unit": "km",
-      "min": "0"
+      "min": "0",
+      "max": "1000000"
     }
   },
   "ODOMETER_MI": {
