@@ -1,0 +1,250 @@
+{
+  "car_model": "VW: Atlas 2024-2026 (2.0 TSI, MQB)",
+  "comment": "Tested on a 2026 Atlas SE (2.0 TSI) through a WiCAN Pro, engine idling, on firmware 4.52 and 6.0.0-beta.19 (same expressions on both). All PIDs answer from the engine ECU (7E0/7E8). Not supported by this engine: 015C oil temp, 0110 MAF. ODOMETER from 01A6 is in 0.1 km and matched the instrument cluster (714/77E, UDS 222203, [B4:B6]) exactly. 01A4 (gear) is supported but only read 0 in Park, so it is left out until checked while driving. PIDs carry no trailing response-count digit: firmware 4.52 validates a response against its request only when the request has an even number of hex digits, so '010C1' skipped validation and the ECU's 7F 01 22 rejection at ignition-off was decoded as data. ATST32 (200 ms) keeps the cycle short without the count hint. Additional rows (tested engine running on the same car) were adapted from OBDb's Volkswagen Atlas signal set, https://github.com/OBDb/Volkswagen-Atlas (CC BY-SA 4.0): transmission 7E1/7E9, gateway 710/77A (12 V battery), cluster 714/77E, climate 746/7B0 and TPMS 70B/775. The modules behind the gateway need ISO-TP flow control set explicitly (ATFCSH/ATFCSD300000/ATFCSM1). TPMS (70B/775) DIDs 18A0-18A3 are one record per wheel (FR, FL, RL, RR): the sensor's 4-byte ID, a position index, then pressure in 0.1 bar at B12 (psi = B12*1.450377, so about 1.45 psi steps) and tire temperature at B13 (degC + 40). Confirmed on a 20-minute drive: as the tires warmed 8 to 17 degC, pressure rose 2.5 to 2.7 bar (36 to 39 psi). Parked, the sensors stop sending: pressure holds its last value and B13 reads 0xA7 (no reading). An earlier version of this profile used B7/5, which is a byte of the sensor ID, not a pressure. 0170 boost is multi-frame: B8 is the second frame's PCI byte, so the value is (B7*256+B9)/32 kPa. GEAR_CODE is raw: 0 = P/N, 1 = R, 3-10 = gears 1-8. The engine refuses service 22 on 11-bit 7E0 (7F 22 11); its manufacturer DIDs answer only over 29-bit (FC0076/FE0076). There DID 20A1 is the oil temperature (signed, 0.1 °C): it climbed 74 to 81 °C over 7 minutes at idle while coolant held at 85-86 °C. The older oil DIDs (11BD, 1102, 10A7, 179E) answer 7F 22 31 on this engine. The 20A1 row is left out of this profile for now: on 6.0.0-beta.19 a 29-bit row's protocol, priority and flow control carry over to the 11-bit rows after it in the same row type, and every non-engine row stops answering after the first round (meatpiHQ/wican-fw#1144). It will be added back once a release has the fix. Until then it can be added by hand as a row of type custom.",
+  "init": "ATSP6;ATST32;",
+  "pids": [
+    {
+      "pid": "010C",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "ENGINE_RPM": "[B3:B4]/4"
+      }
+    },
+    {
+      "pid": "010D",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "SPEED": "B3"
+      }
+    },
+    {
+      "pid": "0105",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "COOLANT_TMP": "B3-40"
+      }
+    },
+    {
+      "pid": "012F",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "FUEL": "B3/2.55"
+      }
+    },
+    {
+      "pid": "0142",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "LV_V": "[B3:B4]/1000"
+      }
+    },
+    {
+      "pid": "0146",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "TMP_A": "B3-40"
+      }
+    },
+    {
+      "pid": "010F",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "INTAKE_AIR_TMP": "B3-40"
+      }
+    },
+    {
+      "pid": "0104",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "ENGINE_LOAD": "B3/2.55"
+      }
+    },
+    {
+      "pid": "0111",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "THROTTLE": "B3/2.55"
+      }
+    },
+    {
+      "pid": "0106",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "STFT": "(B3/1.28)-100"
+      }
+    },
+    {
+      "pid": "0107",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "LTFT": "(B3/1.28)-100"
+      }
+    },
+    {
+      "pid": "010E",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "TIMING_ADV": "(B3/2)-64"
+      }
+    },
+    {
+      "pid": "0123",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "FUEL_PRESSURE": "[B3:B4]*10"
+      }
+    },
+    {
+      "pid": "0121",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "DIST_MIL": "[B3:B4]"
+      }
+    },
+    {
+      "pid": "01A6",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "ODOMETER": "[B3:B6]/10"
+      }
+    },
+    {
+      "pid": "0101",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "MIL_ON": "(B3>>7)&1",
+        "DTC_COUNT": "B3&127"
+      }
+    },
+    {
+      "pid": "0131",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "DIST_SINCE_CLEAR": "[B3:B4]"
+      }
+    },
+    {
+      "pid": "0133",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "BARO": "B3"
+      }
+    },
+    {
+      "pid": "0149",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "ACCEL_PEDAL": "B3/2.55"
+      }
+    },
+    {
+      "pid": "013C",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "CAT_TEMP": "[B3:B4]/10-40"
+      }
+    },
+    {
+      "pid": "0144",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "LAMBDA_CMD": "[B3:B4]*2/65536"
+      }
+    },
+    {
+      "pid": "0170",
+      "pid_init": "ATSH7E0;ATCRA7E8;",
+      "parameters": {
+        "BOOST_ABS": "(B7*256+B9)/32"
+      }
+    },
+    {
+      "pid": "222104",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TRAN_F_TEMP": "B4-40"
+      }
+    },
+    {
+      "pid": "22704F",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TRAN_F_TEMP_MAX": "B4-50"
+      }
+    },
+    {
+      "pid": "22210F",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "GEAR_CODE": "B4"
+      }
+    },
+    {
+      "pid": "222131",
+      "pid_init": "ATSH7E1;ATCRA7E9;",
+      "parameters": {
+        "TC_SLIP": "[S4:S5]"
+      }
+    },
+    {
+      "pid": "222AF7",
+      "pid_init": "ATSH710;ATFCSH710;ATFCSD300000;ATFCSM1;ATCRA77A;",
+      "parameters": {
+        "LV_A": "[S9:S11]/1000",
+        "LV_SOC": "B13",
+        "LV_TEMP": "B14-40",
+        "LV_CHG_TOTAL": "[B19:B22]/10",
+        "LV_DSCH_TOTAL": "(B23*16777216+[B25:B27])/10",
+        "LV_AGE_CAP": "B28",
+        "LV_AGE_POW": "B29",
+        "LV_CAPACITY": "B30"
+      }
+    },
+    {
+      "pid": "22224B",
+      "pid_init": "ATSH714;ATFCSH714;ATFCSD300000;ATFCSM1;ATCRA77E;",
+      "parameters": {
+        "OIL_WEAR": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "222613",
+      "pid_init": "ATSH746;ATFCSH746;ATFCSD300000;ATFCSM1;ATCRA7B0;",
+      "parameters": {
+        "CABIN_TEMPERATURE": "[S4:S5]/10"
+      }
+    },
+    {
+      "pid": "2218A0",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_FR": "B12*1.450377",
+        "TYRE_T_FR": "B13-40"
+      }
+    },
+    {
+      "pid": "2218A1",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_FL": "B12*1.450377",
+        "TYRE_T_FL": "B13-40"
+      }
+    },
+    {
+      "pid": "2218A2",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_RL": "B12*1.450377",
+        "TYRE_T_RL": "B13-40"
+      }
+    },
+    {
+      "pid": "2218A3",
+      "pid_init": "ATSH70B;ATFCSH70B;ATFCSD300000;ATFCSM1;ATCRA775;",
+      "parameters": {
+        "TYRE_P_RR": "B12*1.450377",
+        "TYRE_T_RR": "B13-40"
+      }
+    }
+  ]
+}
