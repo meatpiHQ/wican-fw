@@ -1,0 +1,162 @@
+{
+  "car_model": "Renault: 5 E-TECH",
+  "note": "PIDs checked on one 2026 car with the 52 kWh battery, profile not yet tried on a WiCAN",
+  "init": "ATSP7;ATCP18;ATST96;",
+  "pids": [
+    {
+      "pid": "2290021",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "SOC": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "2290011",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "SOC_R": "([B4:B5]-300)/100"
+      }
+    },
+    {
+      "pid": "2290031",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "SOH": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "2290061",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_V": "[B4:B7]/1024"
+      }
+    },
+    {
+      "pid": "2292841",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_A": "0-([S4:S7]/1000)"
+      }
+    },
+    {
+      "pid": "2291C81",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_CAPACITY_R": "[B4:B6]/1000"
+      }
+    },
+    {
+      "pid": "2292431",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "KWH_CHARGED": "[B4:B7]/1000"
+      }
+    },
+    {
+      "pid": "2292451",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "KWH_DISCHARGED": "[B4:B7]/1000"
+      }
+    },
+    {
+      "pid": "2290121",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "BATT_TEMP": "([B4:B5]/16)-40"
+      }
+    },
+    {
+      "pid": "2290131",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_T_MIN": "([B4:B5]/16)-40"
+      }
+    },
+    {
+      "pid": "2290141",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_T_MAX": "([B4:B5]/16)-40"
+      }
+    },
+    {
+      "pid": "2290071",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MAX": "[B4:B5]/1024"
+      }
+    },
+    {
+      "pid": "2290091",
+      "pid_init": "ATSHDADBF1;ATCRA18DAF1DB;",
+      "parameters": {
+        "HV_C_V_MIN": "[B4:B5]/1024"
+      }
+    },
+    {
+      "pid": "2201F01",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "SPEED": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "22F4A61",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "ODOMETER": "[B4:B7]/10"
+      }
+    },
+    {
+      "pid": "22F4461",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "TMP_A": "B4-40"
+      }
+    },
+    {
+      "pid": "2201291",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "LV_V": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "2202961",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "PARK_BRAKE": "B4"
+      }
+    },
+    {
+      "pid": "22305A1",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "CHARGER_CONNECTED": "B4:0|B4:1",
+        "CHARGING_DC": "B4:1"
+      }
+    },
+    {
+      "pid": "2230501",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "CHARGING": "B4"
+      }
+    },
+    {
+      "pid": "22304E1",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "AC_C_V": "[B4:B5]"
+      }
+    },
+    {
+      "pid": "2230521",
+      "pid_init": "ATSHDADAF1;ATCRA18DAF1DA;",
+      "parameters": {
+        "AC_C_C": "B4"
+      }
+    }
+  ]
+}
