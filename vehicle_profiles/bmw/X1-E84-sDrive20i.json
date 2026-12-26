@@ -1,0 +1,15 @@
+{
+  "car_model": "BMW: X1 E84 sDrive20i N20",
+  "note": "Mode 01 readings verified on a 2013 model with WiCAN PRO",
+  "init": "ATSP6;",
+  "extends": "generic.json",
+  "pids": [
+    {
+      "pid": "remove",
+      "parameters": {
+        "FUEL_PRESSURE": "",
+        "ODOMETER": ""
+      }
+    }
+  ]
+}
