@@ -101,6 +101,15 @@
       "class": "power"
     }
   },
+  "CHARGE_TIME_R": {
+    "description": "Remaining Charge Time",
+    "settings": {
+      "unit": "min",
+      "class": "duration",
+      "min": "0",
+      "max": "4093"
+    }
+  },
   "CHARGING": {
     "description": "Is EV Charging",
     "settings": {
@@ -115,6 +124,15 @@
       "unit": "",
       "class": "plug",
       "type": "binary_sensor"
+    }
+  },
+  "CHARGING_MODE": {
+    "description": "EV Charging Mode (0=AC, 1=DC, 2=Not charging)",
+    "settings": {
+      "unit": "",
+      "class": "none",
+      "min": "0",
+      "max": "2"
     }
   },
   "CHARGING_R_A": {
