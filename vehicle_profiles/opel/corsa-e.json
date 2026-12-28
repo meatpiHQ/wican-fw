@@ -1,0 +1,143 @@
+{
+  "car_model": "Opel: Corsa-e",
+  "note": "WiCAN PRO passive CAN filters provide live SoC, HV voltage and charging status even while AC charging with ignition off.",
+  "init": "ATSP6;ATST96;",
+  "pids": [
+    {
+      "pid": "22D8601",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "SOH": "[B5:B6]/16"
+      }
+    },
+    {
+      "pid": "22D8161",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_A": "([B4:B7]/64)-1200"
+      }
+    },
+    {
+      "pid": "22D8651",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_KWH_R": "[B4:B5]*15.625"
+      }
+    },
+    {
+      "pid": "22D86F1",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_C_V_MIN": "[B4:B5]/1000"
+      }
+    },
+    {
+      "pid": "22D8701",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_C_V_MAX": "[B4:B5]/1000"
+      }
+    },
+    {
+      "pid": "22D8771",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_T_A": "([B4:B5]/10)-40"
+      }
+    },
+    {
+      "pid": "22D8171",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_T_MAX": "([B4:B5]/10)-40"
+      }
+    },
+    {
+      "pid": "22D87D1",
+      "pid_init": "ATSH6B4;ATFCSH6B4;ATFCSD300000;ATFCSM1;ATCRA694;",
+      "parameters": {
+        "HV_T_MIN": "([B4:B5]/10)-40"
+      }
+    },
+    {
+      "pid": "22D49C1",
+      "pid_init": "ATSH6A6;ATFCSH6A6;ATFCSD300000;ATFCSM1;ATCRA686;",
+      "parameters": {
+        "ODOMETER": "[S4:S7]"
+      }
+    },
+    {
+      "pid": "22D8021",
+      "pid_init": "ATSH6A2;ATFCSH6A2;ATFCSD300000;ATFCSM1;ATCRA682;",
+      "parameters": {
+        "SPEED": "[B4:B5]/128"
+      }
+    },
+    {
+      "pid": "22D8EF1",
+      "pid_init": "ATSH6A2;ATFCSH6A2;ATFCSD300000;ATFCSM1;ATCRA682;",
+      "parameters": {
+        "BATT_TEMP": "B4"
+      }
+    },
+    {
+      "pid": "22D8FB1",
+      "pid_init": "ATSH6A2;ATFCSH6A2;ATFCSD300000;ATFCSM1;ATCRA682;",
+      "parameters": {
+        "COOLANT_TMP": "[S4:S5]*0.1"
+      }
+    },
+    {
+      "pid": "22D4341",
+      "pid_init": "ATSH6A2;ATFCSH6A2;ATFCSD300000;ATFCSM1;ATCRA682;",
+      "parameters": {
+        "OUTSIDE_TEMPERATURE": "S4"
+      }
+    }
+  ],
+  "filters": [
+    {
+      "frame_id": "0x5C3",
+      "monitor_ms": 1000,
+      "parameters": {
+        "SOC": "((B2&3)*256+B3)*0.1",
+        "HV_V": "(B0*8+(B1>>5))*0.25"
+      }
+    },
+    {
+      "frame_id": "0x3CE",
+      "monitor_ms": 1000,
+      "parameters": {
+        "AC_COMP": "B4:4"
+      }
+    },
+    {
+      "frame_id": "0x489",
+      "monitor_ms": 1000,
+      "parameters": {
+        "GEAR": "B0&15"
+      }
+    },
+    {
+      "frame_id": "0x3AD",
+      "monitor_ms": 1000,
+      "parameters": {
+        "PARK_BRAKE": "B3&15"
+      }
+    },
+    {
+      "frame_id": "0x462",
+      "monitor_ms": 1000,
+      "parameters": {
+        "CHARGING_MODE": "B0>>5"
+      }
+    },
+    {
+      "frame_id": "0x522",
+      "monitor_ms": 1000,
+      "parameters": {
+        "CHARGE_TIME_R": "(B6&15)*256+B7"
+      }
+    }
+  ]
+}
