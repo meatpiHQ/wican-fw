@@ -53,6 +53,13 @@
       "class": "none"
     }
   },
+  "AVERAGED_CELL_CAPACITY": {
+    "description": "Averaged cell capacity",
+    "settings": {
+      "unit": "As",
+      "class": "none"
+    }
+  },
   "BATT_CAPACITY": {
     "description": "EV Battery Capacity",
     "settings": {
@@ -2518,6 +2525,13 @@
       "max": "1"
     }
   },
+  "INITIAL_BATT_CAPACITY": {
+    "description": "Battery capacity when it left the factory",
+    "settings": {
+      "unit": "Ah",
+      "class": "none"
+    }
+  },
   "INTAKE_AIR_TEMP_2": {
     "description": "Air Intake Temperature 2",
     "settings": {
@@ -2530,6 +2544,20 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "ISO_K_OHM_BATTERY": {
+    "description": "Isolation Resistance of the Battery",
+    "settings": {
+      "unit": "kOhm",
+      "class": "none"
+    }
+  },
+  "ISO_K_OHM_VEHICLE": {
+    "description": "Isolation Resistance of the Vehicle",
+    "settings": {
+      "unit": "kOhm",
+      "class": "none"
     }
   },
   "KWH_CHARGED": {
@@ -2598,6 +2626,13 @@
       "class": "none"
     }
   },
+  "MAXIMUM_CELL_CAPACITY": {
+    "description": "Maximum cell capacity",
+    "settings": {
+      "unit": "As",
+      "class": "none"
+    }
+  },
   "MIL_ON": {
     "description": "Malfunction Indicator Lamp (check engine) on",
     "settings": {
@@ -2605,6 +2640,13 @@
       "class": "none",
       "min": "0",
       "max": "1"
+    }
+  },
+  "MINIMUM_CELL_CAPACITY": {
+    "description": "Minimum cell capacity",
+    "settings": {
+      "unit": "As",
+      "class": "none"
     }
   },
   "OCTANE_RATIO_L": {
@@ -2770,6 +2812,13 @@
       "class": "power"
     }
   },
+  "REMAINING_SWITCH_CYCLES": {
+    "description": "Remaining contactor switch cycles",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
   "RESISTANCE": {
     "description": "Isolation Resistance",
     "settings": {
@@ -2827,11 +2876,144 @@
       "max": "105"
     }
   },
+  "SOH_MODULE_1": {
+    "description": "SOH of each Module 1",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_10": {
+    "description": "SOH of each Module 10",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_11": {
+    "description": "SOH of each Module 11",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_12": {
+    "description": "SOH of each Module 12",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_13": {
+    "description": "SOH of each Module 13",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_14": {
+    "description": "SOH of each Module 14",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_15": {
+    "description": "SOH of each Module 15",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_16": {
+    "description": "SOH of each Module 16",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_17": {
+    "description": "SOH of each Module 17",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_18": {
+    "description": "SOH of each Module 18",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_2": {
+    "description": "SOH of each Module 2",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_3": {
+    "description": "SOH of each Module 3",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_4": {
+    "description": "SOH of each Module 4",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_5": {
+    "description": "SOH of each Module 5",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_6": {
+    "description": "SOH of each Module 6",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_7": {
+    "description": "SOH of each Module 7",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_8": {
+    "description": "SOH of each Module 8",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
+  "SOH_MODULE_9": {
+    "description": "SOH of each Module 9",
+    "settings": {
+      "unit": "%",
+      "class": "percentage"
+    }
+  },
   "SPEED": {
     "description": "Vehicle Speed",
     "settings": {
       "unit": "km/h",
       "class": "speed"
+    }
+  },
+  "STEERING_WHEEL_PADDLES": {
+    "description": "State of the steering wheel paddles",
+    "settings": {
+      "unit": "",
+      "class": "none"
     }
   },
   "STEER_ANGLE": {
@@ -2954,6 +3136,13 @@
     "settings": {
       "unit": "°C",
       "class": "temperature"
+    }
+  },
+  "VOICE_OFF": {
+    "description": "State of the voice recognition off button on the steering wheel",
+    "settings": {
+      "unit": "",
+      "class": "none"
     }
   },
   "WASTEGATE": {
