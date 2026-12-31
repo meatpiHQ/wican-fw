@@ -1,0 +1,137 @@
+{
+  "car_model": "Mercedes-Benz: EQV",
+  "init": "",
+  "pids": [
+    {
+      "pid": "03220004",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH612;ATCRA482;",
+      "parameters": {
+        "ODOMETER": "[B4:B6]/10"
+      }
+    },
+    {
+      "pid": "0322FD22",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "OUTSIDE_TEMPERATURE": "B5/2-40",
+        "HV_T_A": "(B15*256+B17)/2-40",
+        "HV_A": "(B20*16777216+B21*65536+B22*256+B23)/10-3276.6",
+        "HV_V": "[B25:B26]/10",
+        "HV_C_V_MAX": "[B29:B30]/1000",
+        "HV_C_V_MIN": "(B31*256+B33)/1000",
+        "SOC": "[B34:B35]/10",
+        "SOC_D": "([B34:B35]-71)*100/897"
+      }
+    },
+    {
+      "pid": "03220322",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "KWH_CHARGED": "(B5*16777216+B6*65536+B7*256+B9)/10/1000",
+        "KWH_DISCHARGED": "(B10*16777216+B11*65536+B12*256+B13)/10/1000"
+      }
+    },
+    {
+      "pid": "03220209",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "ISO_K_OHM_BATTERY": "[B9:B10]",
+        "ISO_K_OHM_VEHICLE": "[B11:B12]"
+      }
+    },
+    {
+      "pid": "0322FD23",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "SOH_MODULE_1": "[B6:B7]/10",
+        "SOH_MODULE_2": "[B9:B10]/10",
+        "SOH_MODULE_3": "[B11:B12]/10",
+        "SOH_MODULE_4": "[B13:B14]/10",
+        "SOH_MODULE_5": "(B15*256+B17)/10",
+        "SOH_MODULE_6": "[B18:B19]/10",
+        "SOH_MODULE_7": "[B20:B21]/10",
+        "SOH_MODULE_8": "[B22:B23]/10",
+        "SOH_MODULE_9": "[B25:B26]/10",
+        "SOH_MODULE_10": "[B27:B28]/10",
+        "SOH_MODULE_11": "[B29:B30]/10",
+        "SOH_MODULE_12": "(B31*256+B33)/10",
+        "SOH_MODULE_13": "[B34:B35]/10",
+        "SOH_MODULE_14": "[B36:B37]/10",
+        "SOH_MODULE_15": "[B38:B39]/10",
+        "SOH_MODULE_16": "[B41:B42]/10",
+        "SOH_MODULE_17": "[B43:B44]/10",
+        "SOH_MODULE_18": "[B45:B46]/10"
+      }
+    },
+    {
+      "pid": "03220310",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "MAXIMUM_CELL_CAPACITY": "[B5:B6]*100",
+        "MINIMUM_CELL_CAPACITY": "(B7*256+B9)*100",
+        "AVERAGED_CELL_CAPACITY": "[B10:B11]*100"
+      }
+    },
+    {
+      "pid": "03220319",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "REMAINING_SWITCH_CYCLES": "[B4:B5]/100"
+      }
+    },
+    {
+      "pid": "03220302",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "INITIAL_BATT_CAPACITY": "[B4:B6]/360"
+      }
+    },
+    {
+      "pid": "03220303",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "BATT_CAPACITY": "[B4:B6]/36"
+      }
+    },
+    {
+      "pid": "03220309",
+      "pid_init": "ATSP6;ATCAF0;ATST0F;ATFCSM0;ATSH7E7;ATCRA7EF;",
+      "parameters": {
+        "SOH": "100-B4"
+      }
+    },
+    {
+      "pid": "0322FD60",
+      "pid_init": "ATSP6;ATCAF0;ATST04;ATSH622;ATCRA484;ATFCSH622;ATFCSD300000;ATFCSM1;",
+      "parameters": {
+        "STEERING_WHEEL_PADDLES": "(B12&24)/8"
+      }
+    }
+  ],
+  "filters": [
+    {
+      "frame_id": "0x34F",
+      "monitor_ms": 1000,
+      "period_ms": 5000,
+      "parameters": {
+        "RANGE": "((B6&7)*256)+B7"
+      }
+    },
+    {
+      "frame_id": "0x3F6",
+      "monitor_ms": 200,
+      "period_ms": 10,
+      "parameters": {
+        "VOICE_OFF": "B1:5"
+      }
+    },
+    {
+      "frame_id": "0x0DD",
+      "monitor_ms": 1000,
+      "period_ms": 1000,
+      "parameters": {
+        "PARK_BRAKE": "B0&7"
+      }
+    }
+  ]
+}
