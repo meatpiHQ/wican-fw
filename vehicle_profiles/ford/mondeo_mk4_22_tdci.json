@@ -215,6 +215,34 @@
       }
     },
     {
+      "pid": "22F4691",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "EGR_A_CMD": "B6*100/255"
+      }
+    },
+    {
+      "pid": "22DE00",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "DPF_REGEN_MINUTES": "B15*256+B17"
+      }
+    },
+    {
+      "pid": "222B001",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "BRAKE_SWITCHES": "B4"
+      }
+    },
+    {
+      "pid": "22F44A1",
+      "pid_init": "ATSH7E0;STCAFCP7E0,7E8;",
+      "parameters": {
+        "ACCEL_PEDAL_E": "B4*100/255"
+      }
+    },
+    {
       "pid": "221E3F1",
       "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
       "parameters": {
@@ -233,6 +261,13 @@
       "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
       "parameters": {
         "TRAN_RATIO_CMD": "[B4:B5]/1000"
+      }
+    },
+    {
+      "pid": "221E161",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "TRAN_RATIO_MEAS": "[B4:B5]/4096"
       }
     },
     {
@@ -264,6 +299,13 @@
       }
     },
     {
+      "pid": "22DD871",
+      "pid_init": "ATSH7E1;STCAFCP7E1,7E9;",
+      "parameters": {
+        "NEUTRAL_CTRL_REQ": "B4"
+      }
+    },
+    {
       "pid": "2240281",
       "pid_init": "ATSH726;STCAFCP726,72E;",
       "parameters": {
@@ -289,6 +331,20 @@
       "pid_init": "ATSH726;STCAFCP726,72E;",
       "parameters": {
         "FUEL_LEVEL_SENSOR": "[B4:B5]*5000/1023"
+      }
+    },
+    {
+      "pid": "22DD051",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "OUTSIDE_TEMPERATURE": "B4-40"
+      }
+    },
+    {
+      "pid": "22DD041",
+      "pid_init": "ATSH726;STCAFCP726,72E;",
+      "parameters": {
+        "CABIN_TEMPERATURE": "B4-40"
       }
     }
   ]

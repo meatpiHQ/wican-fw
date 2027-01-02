@@ -6,6 +6,13 @@
       "class": "none"
     }
   },
+  "ACCEL_PEDAL_E": {
+    "description": "Accelerator Pedal Position E",
+    "settings": {
+      "unit": "%",
+      "class": "none"
+    }
+  },
   "AC_COMP": {
     "description": "AC Compressor (ON/OFF)",
     "settings": {
@@ -90,6 +97,13 @@
       "class": "temperature",
       "min": "-40",
       "max": "80"
+    }
+  },
+  "BRAKE_SWITCHES": {
+    "description": "Brake Pedal Switches, raw (0 released, 192 pressed)",
+    "settings": {
+      "unit": "none",
+      "class": "none"
     }
   },
   "CABIN_TEMPERATURE": {
@@ -226,6 +240,13 @@
       "class": "pressure"
     }
   },
+  "DPF_REGEN_MINUTES": {
+    "description": "Engine Running Time Since Last DPF Regeneration",
+    "settings": {
+      "unit": "min",
+      "class": "none"
+    }
+  },
   "DPF_SENSOR_VOLTAGE": {
     "description": "Diesel Particulate Filter Differential Pressure Sensor Voltage Bank 1",
     "settings": {
@@ -261,6 +282,13 @@
       "class": "none",
       "min": "0",
       "max": "127"
+    }
+  },
+  "EGR_A_CMD": {
+    "description": "Commanded EGR A Duty Cycle/Position",
+    "settings": {
+      "unit": "%",
+      "class": "none"
     }
   },
   "ENGINE_FAN_D": {
@@ -2744,6 +2772,13 @@
       "max": "65"
     }
   },
+  "NEUTRAL_CTRL_REQ": {
+    "description": "Neutral Control Requested (0 not active, 1 active)",
+    "settings": {
+      "unit": "none",
+      "class": "none"
+    }
+  },
   "OCTANE_RATIO_L": {
     "description": "Learned Octane Ratio",
     "settings": {
@@ -3049,6 +3084,13 @@
   },
   "TRAN_RATIO_CMD": {
     "description": "Commanded Transmission Gear Ratio",
+    "settings": {
+      "unit": "",
+      "class": "none"
+    }
+  },
+  "TRAN_RATIO_MEAS": {
+    "description": "Measured Transmission Gear Ratio",
     "settings": {
       "unit": "",
       "class": "none"
